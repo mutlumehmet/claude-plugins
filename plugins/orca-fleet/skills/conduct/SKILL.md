@@ -178,6 +178,13 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" lock take --by "<your name>
 ```
 
 Exit 1 means another fleet holds it: wait for the next round and try again; never merge without it.
+**Run `lock take` on its own line and check its exit code; never pipe it before `&&`**
+(`lock take ... | tail -1 && gh pr merge` merges even when the take was refused, because the pipe
+returns `tail`'s exit code). Why: one lane merged a PR without the lock that way. A refused take
+also prints `REFUSED: lock NOT taken` as its last line. Lock commands find the project by its
+`.claude/orca-strator.json` (from the current folder, else the folder the session started in), so
+a release run from a worktree of another repo frees the right lock, and says where the lock is
+when it cannot.
 After the merge, release it once the merge commit is on the branch (`lock release --by "<your
 name>"`); keep it until main CI is green when the rules file asks merges to wait for that. A lock
 left by a closed session expires (45 minutes by default); only the Admiral breaks one early.

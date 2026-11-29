@@ -101,7 +101,9 @@ Run `fleets.py list` and `peers --json`. Then:
   it is recorded, which window waits on it and what is stuck behind it. A session that peers shows
   `waiting` with no such line: name it too.
 - **Merge lock:** `fleets.py lock show`. Held past its time by a session that is gone: break it
-  (`lock break --by "<your name>"`) and tell that fleet's orchestrator.
+  (`lock break --by "<your name>"`) and tell that fleet's orchestrator. When you take it yourself,
+  run `lock take` on its own and check its exit code; never pipe it before `&&` (the pipe hides a
+  refusal and the merge runs without the lock).
 - **Clashes:** two fleets touching the same files, two migrations in flight, a red default branch
   after merges from two fleets. Message both orchestrators with what you saw and a proposed order;
   settle it, or ask the person when it is a scope call.

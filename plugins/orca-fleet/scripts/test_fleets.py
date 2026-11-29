@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for fleets.py (lock, claims, project key). Run: python3 -I plugins/orca-fleet/scripts/test_fleets.py"""
 
+import json
 import os
 import subprocess
 import sys
@@ -80,6 +81,88 @@ class Fleets(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", SCRIPT, "--project", other, "lock", "show"],
                            capture_output=True, text=True, env=env, timeout=20)
         self.assertEqual(r.stdout.strip(), "Free.")
+
+
+    # ---------- closing: the active account dir is also matched by the ~/.claude-* glob ----------
+
+    def fake_home(self):
+        """Four account dirs; the active one (CLAUDE_CONFIG_DIR) holds a live session record whose
+        pid is this test process, plus one account dir that is a symlink to another."""
+        home = tempfile.mkdtemp()
+        for name in (".claude", ".claude-a", ".claude-b", ".claude-c"):
+            os.makedirs(os.path.join(home, name, "sessions"))
+        os.symlink(os.path.join(home, ".claude-b"), os.path.join(home, ".claude-d"))
+        rec = {"pid": os.getpid(), "sessionId": "target-1", "name": "Lane 7 #1 · demo", "cwd": self.project}
+        with open(os.path.join(home, ".claude-b", "sessions", f"{os.getpid()}.json"), "w") as f:
+            json.dump(rec, f)
+        return home
+
+    def close_from(self, home, seat, target):
+        env = dict(os.environ, ORCA_FLEETS_DIR=self.store, ORCA_FLEETS_TEST_SESSION="closer", HOME=home,
+                   CLAUDE_CONFIG_DIR=os.path.join(home, seat))
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "--project", self.project, "close", target,
+                            "--by", "test"], capture_output=True, text=True, env=env, timeout=20)
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    def test_close_finds_one_session_from_every_account(self):
+        home = self.fake_home()
+        for seat in (".claude", ".claude-a", ".claude-b", ".claude-c", ".claude-d"):
+            for target in ("Lane 7 #1 · demo", "target-1", str(os.getpid())):
+                code, out = self.close_from(home, seat, target)
+                # Found exactly once; it then refuses only because the pid is this test, not Claude Code.
+                self.assertNotIn("match", out, (seat, target))
+                self.assertNotIn("No live session", out, (seat, target))
+                self.assertIn("does not look like Claude Code", out, (seat, target))
+                self.assertEqual(code, 1)
+
+    # ---------- merge lock: which project, and a refused take ----------
+
+    def git_repo(self, with_config):
+        root = tempfile.mkdtemp()
+        subprocess.run(["git", "init", "-q", root], check=True)
+        if with_config:
+            os.makedirs(os.path.join(root, ".claude"))
+            with open(os.path.join(root, ".claude", "orca-strator.json"), "w") as f:
+                f.write("{}")
+        return os.path.realpath(root)
+
+    def run_in(self, cwd, *args, session="s1", launch=None):
+        env = dict(os.environ, ORCA_FLEETS_DIR=self.store, ORCA_FLEETS_TEST_SESSION=session)
+        if launch:
+            env["ORCA_FLEETS_TEST_CWD"] = launch
+        r = subprocess.run([sys.executable, "-I", SCRIPT, *args], cwd=cwd, capture_output=True, text=True,
+                           env=env, timeout=20)
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    def test_lock_follows_the_project_not_a_worktree_of_another_repo(self):
+        project = self.git_repo(with_config=True)
+        other = self.git_repo(with_config=False)  # e.g. a worktree of the app repo
+        self.assertEqual(self.run_in(project, "lock", "take", "--by", "Lane 1", launch=project)[0], 0)
+        code, out = self.run_in(other, "lock", "show", launch=project)
+        self.assertIn("Held by Lane 1", out)
+        self.assertEqual(self.run_in(other, "lock", "release", "--by", "Lane 1", launch=project)[0], 0)
+        self.assertEqual(self.run_in(project, "lock", "show", launch=project)[1], "Free.")
+
+    def test_release_from_the_wrong_project_says_where_the_lock_is(self):
+        project = self.git_repo(with_config=True)
+        other = self.git_repo(with_config=False)
+        self.run_in(project, "lock", "take", "--by", "Lane 1")
+        code, out = self.run_in(other, "lock", "release", "--by", "Lane 1")  # no launch folder known
+        self.assertEqual(code, 1)
+        self.assertNotIn("Already free", out)
+        self.assertIn("holds one by Lane 1", out)
+        self.assertIn("Held by Lane 1", self.run_in(project, "lock", "show")[1])
+
+    def test_refused_take_stops_a_scripted_merge(self):
+        self.run_it("lock", "take", "--by", "Lane A", "--pr", "5")
+        env = dict(os.environ, ORCA_FLEETS_DIR=self.store, ORCA_FLEETS_TEST_SESSION="s2")
+        take = f"{sys.executable} -I {SCRIPT} --project {self.project} lock take --by 'Lane B'"
+        r = subprocess.run(["bash", "-c", f"{take} && echo MERGED"], capture_output=True, text=True, env=env)
+        self.assertNotIn("MERGED", r.stdout)
+        self.assertNotEqual(r.returncode, 0)
+        # and the piped form at least shows the refusal as its last line
+        r = subprocess.run(["bash", "-c", f"{take} 2>/dev/null | tail -1"], capture_output=True, text=True, env=env)
+        self.assertTrue(r.stdout.strip().startswith("REFUSED: lock NOT taken"), r.stdout)
 
 
 if __name__ == "__main__":

@@ -95,6 +95,10 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   project's validation passed on that head), then on the next line the Done when lines this PR
   makes hold and any still left (see Done when). If the rules let lanes merge their own, merge, then
   send `merged #<N> as <sha>`.
+- **Merging yourself** (only with a grant the rules file allows): take the merge lock first with
+  `fleets.py lock take` on its own line and check its exit code; never pipe it before `&&`
+  (`lock take ... | tail -1 && gh pr merge` merges even when the take was refused). Release it
+  after the merge.
 - **Merged and visible to people?** Add a ledger row (`files.ledger`) for the checkers.
 - **Job registry:** when `.claude/orca-strator.json` has `jobRegistry` (a description of where the
   project lists everything that runs on its own, for example a Notion data source), every cron,

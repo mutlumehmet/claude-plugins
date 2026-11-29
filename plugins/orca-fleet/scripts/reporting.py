@@ -45,7 +45,15 @@ def config_dirs():
     env = os.environ.get("CLAUDE_CONFIG_DIR")
     dirs = [env] if env else []
     home = str(Path.home())
-    return dirs + [os.path.join(home, ".claude")] + sorted(glob.glob(os.path.join(home, ".claude-*")))
+    out, seen = [], set()
+    # The active account's dir is also matched by the glob, and an account dir can be a symlink to
+    # another: keep each real folder once, or every session on it is counted twice.
+    for d in dirs + [os.path.join(home, ".claude")] + sorted(glob.glob(os.path.join(home, ".claude-*"))):
+        real = os.path.realpath(d)
+        if real not in seen and os.path.isdir(real):
+            seen.add(real)
+            out.append(d)
+    return out
 
 
 def this_session():
