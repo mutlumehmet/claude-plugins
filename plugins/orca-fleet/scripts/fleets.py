@@ -21,12 +21,17 @@ Usage:
   fleets.py claim <resource> <value> --by "<name>" [--fleet <id>]
   fleets.py next <resource> --floor <n> --by "<name>" [--fleet <id>] [--width 4]
   fleets.py claims [<resource>] [--json]
-  fleets.py close "<session title or id>" --by "<name>" [--fleet <id>]
+  fleets.py close "<session title, id or pid>" --by "<name>" [--fleet <id>]
 
 `register` reads this session's own name, address and id (from reporting.py), so nobody types an
 address; it refuses to replace a holder that is still running unless `--takeover` (a successor at a
 handover). `--project <folder>` on any command picks the project; the default is the main checkout
-of the repo the current folder is in (every worktree shares it), else the folder itself.
+of the repo the current folder is in (every worktree shares it) when it holds
+`.claude/orca-strator.json`, else the folder this session was started in when that one does (a lane
+in a worktree of another repo still uses its project's lock), else the current folder's checkout.
+
+Never pipe `lock take` before `&&` (`lock take ... | tail -1 && merge`): the pipe hides the exit
+code and the merge runs without the lock. Run it on its own and check its exit code.
 
 `close` checks the caller: in a project with several fleets only the Admiral, or a registered
 orchestrator closing a session of its own fleet, may close; never this session, the Admiral, a
@@ -76,6 +81,26 @@ def project_root(given=None):
     return os.path.realpath(folder)
 
 
+def has_config(root):
+    return (Path(root) / ".claude" / "orca-strator.json").is_file()
+
+
+def command_project(given=None):
+    """The project this command acts on. `--project` wins. Otherwise the current folder's main
+    checkout when it holds the fleet config; else the folder this session was started in (a lane
+    started in the project often runs commands from a worktree of another repo, and the merge lock
+    must not follow it there); else the current folder's main checkout, as before."""
+    if given:
+        return project_root(given)
+    here = project_root()
+    if has_config(here):
+        return here
+    launch = (me() or {}).get("cwd")
+    if launch and has_config(project_root(launch)):
+        return project_root(launch)
+    return here
+
+
 def project_dir(root):
     """`<basename>-<8 hex>`: readable, and two folders with the same name never share a directory."""
     key = re.sub(r"[^a-z0-9]+", "-", os.path.basename(root).lower()).strip("-") or "project"
@@ -117,9 +142,10 @@ def now():
 def me():
     fake = os.environ.get("ORCA_FLEETS_TEST_SESSION")  # tests only: act as this session id
     if fake:
-        return {"name": f"test {fake}", "address": None, "sessionId": fake}
+        return {"name": f"test {fake}", "address": None, "sessionId": fake,
+                "cwd": os.environ.get("ORCA_FLEETS_TEST_CWD")}
     rec = reporting.this_session()
-    return reporting.identity(rec) if rec else None
+    return dict(reporting.identity(rec), cwd=rec.get("cwd")) if rec else None
 
 
 def live_ids():
@@ -238,14 +264,28 @@ def cmd_lock(d, a):
             if held and not expired and held.get("session") != sid and held["by"] != a.by:
                 print(f"Held by {held['by']}{' for #' + str(held['pr']) if held.get('pr') else ''}; "
                       f"wait and try again, or ask them.", file=sys.stderr)
+                # Last line on stdout too, so a reader of `| tail -1` sees it. Never pipe `lock take`
+                # before `&&`: the pipe hides this exit code and the merge runs without the lock.
+                print(f"REFUSED: lock NOT taken (held by {held['by']}). Do not merge.")
                 return 1
             write(path, {"by": a.by, "session": sid, "fleet": a.fleet, "pr": a.pr, "takenAt": now(),
                          "expiresAt": now() + 60 * a.ttl})
             note = f" (took over an expired lock from {held['by']})" if held and expired and held["by"] != a.by else ""
             print(f"Lock taken by {a.by} for {a.ttl} min{note}.")
+            if not has_config(a.root):
+                print(f"Note: {a.root} has no .claude/orca-strator.json, so this lock is only seen by commands run "
+                      f"for this folder. Pass --project <the fleet's project> if the fleets share another one.",
+                      file=sys.stderr)
             return 0
         if a.action == "release":
             if not held:
+                elsewhere = other_locks(d, (me() or {}).get("sessionId"), a.by)
+                if elsewhere:
+                    for o, h in elsewhere:
+                        print(f"No lock in this project ({d.name}), but {o.name} holds one by {h['by']}"
+                              f"{' for #' + str(h['pr']) if h.get('pr') else ''}. Run the release from "
+                              f"that project's folder, or pass --project.", file=sys.stderr)
+                    return 1
                 print("Already free.")
                 return 0
             sid = (me() or {}).get("sessionId")
@@ -272,6 +312,23 @@ def cmd_lock(d, a):
                 print("Already free.")
             return 0
     return 2
+
+
+def other_locks(d, sid, by):
+    """Locks held in other project dirs by this session or this name: a release run from the wrong
+    folder must say so, not print "Already free" while the real lock stays."""
+    out = []
+    for o in sorted(ROOT.glob("*/merge.lock")):
+        if o.parent == d:
+            continue
+        h = read(o, None)
+        if not isinstance(h, dict):
+            continue
+        # By session when the lock records one: the same name can be used in an unrelated project
+        mine = (h.get("session") == sid) if h.get("session") else h.get("by") == by
+        if h.get("expiresAt", 0) > now() and mine:
+            out.append((o.parent, h))
+    return out
 
 
 # ---------- numbered claims ----------
@@ -326,7 +383,7 @@ def cmd_claims(d, a):
 
 def live_sessions():
     """Every live session's pid record, across every account's config dir."""
-    out = []
+    out, seen = [], set()
     for cfg in reporting.config_dirs():
         for f in glob.glob(os.path.join(cfg, "sessions", "*.json")):
             rec = read(f, None)
@@ -336,13 +393,17 @@ def live_sessions():
                 os.kill(rec["pid"], 0)
             except OSError:
                 continue
+            key = (rec["sessionId"], rec["pid"])
+            if key in seen:  # one process, seen through two account dirs
+                continue
+            seen.add(key)
             out.append(rec)
     return out
 
 
 def find_session(target, sessions):
-    """By session id, by exact title, then by base and #n (so a label change still matches)."""
-    exact = [r for r in sessions if target in (r.get("sessionId"), r.get("name"))]
+    """By session id, pid, exact title, then by base and #n (so a label change still matches)."""
+    exact = [r for r in sessions if target in (r.get("sessionId"), r.get("name"), str(r.get("pid")))]
     if exact:
         return exact
     base, n, _ = names.parse(target)
@@ -375,7 +436,7 @@ def cmd_close(d, a):
         print("That is the Admiral; only the person closes it.", file=sys.stderr)
         return 1
     their = reporting_of(rec["sessionId"])
-    root = project_root(a.project)
+    root = command_project(a.project)
     target_root = project_root(rec.get("cwd")) if rec.get("cwd") else None
     if target_root != root:
         print(f"{rec.get('name')} works in another project ({rec.get('cwd') or 'unknown folder'}); not closing.",
@@ -480,7 +541,8 @@ def main():
     p.add_argument("--fleet")
 
     a = ap.parse_args()
-    d = project_dir(project_root(a.project))
+    a.root = command_project(a.project)
+    d = project_dir(a.root)
     return {"register": cmd_register, "retire": cmd_retire, "list": cmd_list, "lock": cmd_lock,
             "claim": cmd_claim, "next": cmd_next, "claims": cmd_claims, "close": cmd_close}[a.cmd](d, a)
 
