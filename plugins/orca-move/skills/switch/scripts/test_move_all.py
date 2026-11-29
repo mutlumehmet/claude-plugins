@@ -485,14 +485,19 @@ class TranscriptCrons(unittest.TestCase):
             (t1, self.use("b", "CronCreate", {"cron": "7 * * * *", "prompt": "/status", "recurring": True})),
             (t1, self.result("b", "Scheduled recurring job bbbbbbbb (Every hour)")),
             (t1, self.use("c", "CronCreate", {"cron": "9 13 * * *", "prompt": "/once", "recurring": False})),
-            (t1, self.result("c", [{"type": "text", "text": "Scheduled one-shot job cccccccc"}])),
+            (t1, self.result("c", [{"type": "text", "text": "Scheduled one-shot task cccccccc (9 13 * * *). It will fire once then auto-delete."}])),
+            (t1, self.use("g", "CronCreate", {"cron": "0 9 31 12 *", "prompt": "/remind", "recurring": False})),
+            (t1, self.result("g", "Scheduled one-shot task dddddddd (0 9 31 12 *). It will fire once then auto-delete.")),
+            (t1, self.use("h", "CronCreate", {"cron": "0 9 1 1 *", "prompt": "/fired", "recurring": False})),
+            (t1, self.result("h", "Scheduled one-shot task eeeeeeee (0 9 1 1 *). It will fire once then auto-delete.")),
             (t1, self.use("d", "CronDelete", {"id": "cccccccc"})),
             (t1, self.use("e", "SendMessage", {"to": "uds:/tmp/x.sock", "message": "hi"})),
             (t1, self.use("f", "SendMessage", {"to": "main", "message": "hi"})),
         ])
         start = datetime(2026, 11, 29, 11, tzinfo=timezone.utc).timestamp() * 1000
         crons, sent = move.transcript_events(str(self.cfg), self.sid, start)
-        self.assertEqual([c["id"] for c in crons], ["bbbbbbbb"])  # aaaa was before this process, cccc deleted
+        # aaaa was before this process, cccc deleted, eeee (1 Jan) already fired; dddd (31 Dec) pending
+        self.assertEqual(sorted(c["id"] for c in crons), ["bbbbbbbb", "dddddddd"])
         self.assertEqual(sent, ["uds:/tmp/x.sock"])
         rec = {"sessionId": self.sid, "name": "Lane 3 #1 · demo", "startedAt": start}
         saved = move.reporting_of

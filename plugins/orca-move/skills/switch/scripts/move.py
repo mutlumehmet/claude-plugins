@@ -738,7 +738,7 @@ def transcript_events(cfg_dir, sid, since_ms):
     try:
         with open(hits[0], encoding="utf-8", errors="replace") as f:
             for line in f:
-                if "Cron" not in line and "SendMessage" not in line and "job " not in line:
+                if "Cron" not in line and "SendMessage" not in line and "job " not in line and "task " not in line:
                     continue
                 try:
                     d = json.loads(line)
@@ -765,13 +765,30 @@ def transcript_events(cfg_dir, sid, since_ms):
                         if name != "CronCreate":
                             continue
                         text = json.dumps(c.get("content"))
-                        m = re.search(r"job ([0-9a-f]{6,})", text)
+                        # recurring: "Scheduled recurring job <id>"; one-shot: "Scheduled one-shot task <id>"
+                        m = re.search(r"(?:job|task) ([0-9a-f]{6,})", text)
                         if m:
                             crons[m.group(1)] = {"id": m.group(1), "cron": inp.get("cron"), "prompt": inp.get("prompt"),
                                                  "recurring": inp.get("recurring", True)}
     except OSError:
         return None, []
-    return [c for k, c in crons.items() if k not in gone], sent
+    return [c for k, c in crons.items() if k not in gone and not fired(c)], sent
+
+
+def fired(c, now=None):
+    """A one-shot whose time has passed fired and deleted itself (no CronDelete is written)."""
+    if c.get("recurring", True):
+        return False
+    parts = str(c.get("cron") or "").split()
+    if len(parts) != 5 or not all(p.isdigit() for p in parts[:4]):
+        return False
+    from datetime import datetime
+    now = now or datetime.now()
+    try:
+        at = datetime(now.year, int(parts[3]), int(parts[2]), int(parts[1]), int(parts[0]))
+    except ValueError:
+        return False
+    return at <= now
 
 
 def cron_lines(crons):
