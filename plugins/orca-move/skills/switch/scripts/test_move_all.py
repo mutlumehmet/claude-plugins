@@ -495,9 +495,9 @@ class TranscriptCrons(unittest.TestCase):
             (t1, self.use("f", "SendMessage", {"to": "main", "message": "hi"})),
         ])
         start = datetime(2026, 11, 29, 11, tzinfo=timezone.utc).timestamp() * 1000
-        crons, sent = move.transcript_events(str(self.cfg), self.sid, start)
-        # aaaa was before this process, cccc deleted, eeee (1 Jan) already fired; dddd (31 Dec) pending
-        self.assertEqual(sorted(c["id"] for c in crons), ["bbbbbbbb", "dddddddd"])
+        crons, sent = move.transcript_events(str(self.cfg), self.sid, start, now=datetime(2026, 11, 30, 9))
+        # aaaa was before this process, cccc deleted; dddd (31 Dec) and eeee (1 Jan, so next year) pending
+        self.assertEqual(sorted(c["id"] for c in crons), ["bbbbbbbb", "dddddddd", "eeeeeeee"])
         self.assertEqual(sent, ["uds:/tmp/x.sock"])
         rec = {"sessionId": self.sid, "name": "Lane 3 #1 · demo", "startedAt": start}
         saved = move.reporting_of
@@ -510,6 +510,16 @@ class TranscriptCrons(unittest.TestCase):
         self.assertNotIn("unknown", note.split("## Background work")[0])
         self.assertIn("Orch #2 (uds:/tmp/o.sock)", note)
         self.assertIn("uds:/tmp/x.sock", note)
+
+    def test_a_one_shot_runs_the_first_time_after_it_was_made(self):
+        made = datetime(2026, 12, 30, 12).timestamp() * 1000
+        jan = {"cron": "0 9 2 1 *", "recurring": False, "at": made}
+        self.assertFalse(move.fired(jan, datetime(2026, 12, 31, 9)))
+        self.assertTrue(move.fired(jan, datetime(2027, 1, 2, 10)))
+        dec = {"cron": "0 9 30 12 *", "recurring": False, "at": datetime(2026, 12, 29, 12).timestamp() * 1000}
+        self.assertFalse(move.fired(dec, datetime(2026, 12, 30, 8)))
+        self.assertTrue(move.fired(dec, datetime(2027, 1, 2, 10)))
+        self.assertFalse(move.fired({"cron": "0 9 2 1 *", "recurring": True, "at": made}, datetime(2030, 1, 1)))
 
     def test_no_transcript_says_unknown(self):
         note = move.note_text({"sessionId": self.sid, "startedAt": 0}, "s", "t", str(self.cfg))

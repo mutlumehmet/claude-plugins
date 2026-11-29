@@ -725,7 +725,7 @@ def reread(cfg_dir, rec):
         return rec
 
 
-def transcript_events(cfg_dir, sid, since_ms):
+def transcript_events(cfg_dir, sid, since_ms, now=None):
     """Tool calls this process made, read from its transcript (entries at or after since_ms, the
     process start): ([crons still scheduled], [addresses it sent messages to]). A cron is
     {"id", "cron", "prompt", "recurring"}. Session crons live only in memory, but every CronCreate
@@ -769,14 +769,16 @@ def transcript_events(cfg_dir, sid, since_ms):
                         m = re.search(r"(?:job|task) ([0-9a-f]{6,})", text)
                         if m:
                             crons[m.group(1)] = {"id": m.group(1), "cron": inp.get("cron"), "prompt": inp.get("prompt"),
-                                                 "recurring": inp.get("recurring", True)}
+                                                 "recurring": inp.get("recurring", True), "at": at}
     except OSError:
         return None, []
-    return [c for k, c in crons.items() if k not in gone and not fired(c)], sent
+    return [c for k, c in crons.items() if k not in gone and not fired(c, now)], sent
 
 
 def fired(c, now=None):
-    """A one-shot whose time has passed fired and deleted itself (no CronDelete is written)."""
+    """A one-shot whose time has passed fired and deleted itself (no CronDelete is written). Its
+    run is the first time the pinned minute, hour, day and month come round after it was created
+    (so a January date set in December is next year), judged in local time like the cron itself."""
     if c.get("recurring", True):
         return False
     parts = str(c.get("cron") or "").split()
@@ -784,11 +786,14 @@ def fired(c, now=None):
         return False
     from datetime import datetime
     now = now or datetime.now()
+    made = datetime.fromtimestamp(c["at"] / 1000) if c.get("at") else now
     try:
-        at = datetime(now.year, int(parts[3]), int(parts[2]), int(parts[1]), int(parts[0]))
+        run = datetime(made.year, int(parts[3]), int(parts[2]), int(parts[1]), int(parts[0]))
+        if run < made.replace(second=0, microsecond=0):
+            run = run.replace(year=made.year + 1)
     except ValueError:
         return False
-    return at <= now
+    return run <= now
 
 
 def cron_lines(crons):
