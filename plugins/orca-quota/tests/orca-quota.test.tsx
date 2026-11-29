@@ -6,10 +6,10 @@ const NOW = Date.parse('2026-10-26T12:00:00Z')
 const IN_2H = '2026-10-26T14:00:00Z'
 
 // Stands for Claude Code: an in-memory disk, the environment, a store and toasts
-function engine(on, { env = {}, files = {} } = {}) {
+function engine(on, { env = {}, files = {}, watch = { exitCode: 3, stdout: 'a: nothing\nstay: waits' } } = {}) {
   const disk: Record<string, string> = { ...files }
   const store: Record<string, unknown> = {}
-  const seen = { toasts: [] as string[], moves: [] as string[], moveInstalled: true as boolean }
+  const seen = { toasts: [] as string[], moves: [] as string[], handovers: [] as string[], moveInstalled: true as boolean }
   on('env.get', ($, e) => ({ value: ({ HOME, ...env })[e.name] }))
   on('fs.read', ($, e) => (e.path in disk ? { value: disk[e.path] } : { deny: 'ENOENT' }) as never)
   on('fs.write', ($, e) => { disk[e.path] = e.text; return { value: undefined } })
@@ -24,14 +24,20 @@ function engine(on, { env = {}, files = {} } = {}) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.measure', ($, e) => ({ changed: e.changed }))
   on('ui.toast', ($, e) => { seen.toasts.push(e.text); return { value: undefined } })
-  on('command.list', () => ({ value: (seen.moveInstalled === false ? [] : [{ name: 'orca-move:switch' }]) as never }))
+  on('command.list', () => ({ value: (seen.moveInstalled === false ? [] : [{ name: 'orca-move:switch' }, { name: 'orca-fleet:hand-over' }]) as never }))
   on('command.run', { command: 'orca-move:switch' }, ($, e) => { seen.moves.push(String(e.args)); return { text: '' } as never })
+  on('command.run', { command: 'orca-fleet:hand-over' }, ($, e) => { seen.handovers.push(String(e.args)); return { text: '' } as never })
+  on('session.id', () => ({ value: 'sid-1' }))
   on('clock.after', () => ({ value: undefined }))
   // The refresh timer: the test fires one period by calling seen.tick()
   const ticks: Array<() => void> = []
   on('clock.every', () => new Promise(r => { ticks.push(() => r({ value: undefined } as never)) }) as never)
   const runs = [] as Array<{ argv: readonly string[]; env: Record<string, string> }>
-  on('process.run', ($, e) => { runs.push({ argv: e.argv, env: (e.init?.env ?? {}) as Record<string, string> }); return { value: { exitCode: 0, stdout: 'ok', stderr: '' } } as never })
+  on('process.run', ($, e) => {
+    runs.push({ argv: e.argv, env: (e.init?.env ?? {}) as Record<string, string> })
+    if (e.argv.includes('watch')) return { value: { stderr: '', ...watch } } as never
+    return { value: { exitCode: 0, stdout: 'ok', stderr: '' } } as never
+  })
   on('ui.log', () => ({ value: undefined }))
   return { disk, seen, runs, tick: async () => { ticks.shift()?.(); await new Promise(r => setTimeout(r, 20)) } }
 }
@@ -260,70 +266,70 @@ test('auto move: off by default, only warns', async ($, on) => {
   expect(seen.toasts[0]).toContain('b is at 5%')
 })
 
-test('auto move on: at the warning level it runs orca-move:switch to the twin with room, once', async ($, on) => {
-  const { seen } = engine(on, { files: { [Q + '/b.json']: row('b', 'default', 3) } })
+const MOVES = HOME + '/.config/orca-strator/moves'
+const MOVE_PY = { [MOVES + '/move-py']: '/plugins/orca-move/skills/switch/scripts/move.py\n' }
+const watchRuns = runs => runs.filter(r => r.argv.includes('watch'))
+
+test('auto move on: past 85% of the 5h window it asks watch.py about this session only', async ($, on) => {
+  const { runs } = engine(on, { files: { [Q + '/b.json']: row('b', 'default', 3), ...MOVE_PY } })
   expect((await $.command.run({ command: 'quota', args: 'auto on' })).text).toContain('Auto move on')
   expect((await $.command.run({ command: 'quota', args: 'auto on' })).text).toBe('Auto move is already on.')
-  await measure($, limits(95))
+  await measure($, limits(84))
   await settle()
-  expect(seen.moves).toEqual(['b'])
-  expect(seen.toasts.some(t => t.includes('Moving this session to b'))).toBe(true)
-  await measure($, limits(20))
-  await measure($, limits(96))
-  await settle()
-  expect(seen.moves).toEqual(['b'])
-})
-
-test('auto move does not move to a twin that is itself over the limit', async ($, on) => {
-  const { seen } = engine(on, { files: { [Q + '/b.json']: row('b', 'default', 93) } })
-  await $.command.run({ command: 'quota', args: 'auto on' })
-  await measure($, limits(95))
-  await settle()
-  expect(seen.moves).toEqual([])
-})
-
-test('shared config turns auto move on for every account; /quota auto off overrides it here', async ($, on) => {
-  const { seen } = engine(on, {
-    files: {
-      [HOME + '/.config/orca-strator/config.yaml']: 'auto_move: true\nwarn_percent: 80\n',
-      [Q + '/b.json']: row('b', 'default', 3),
-    },
-  })
-  await measure($, limits(85))
-  await settle()
-  expect(seen.moves).toEqual(['b'])
-  const r = await $.command.run({ command: 'quota', args: 'auto off' })
-  expect(r.text).toContain('Auto move off')
-})
-
-const MOVES = HOME + '/.config/orca-strator/moves'
-
-test('auto move with move-all: the first session moves the whole account in one run', async ($, on) => {
-  const { seen, runs } = engine(on, {
-    files: { [Q + '/b.json']: row('b', 'default', 3), [MOVES + '/move-py']: '/plugins/orca-move/skills/switch/scripts/move.py\n' },
-  })
-  await $.command.run({ command: 'quota', args: 'auto on' })
+  expect(watchRuns(runs)).toEqual([])
   await measure($, limits(86))
   await settle()
-  const all = runs.filter(r => r.argv.includes('move-all'))
-  expect(all.length).toBe(1)
-  expect(all[0].argv).toEqual(['python3', '-I', '/plugins/orca-move/skills/switch/scripts/move.py', 'move-all', 'b', '--account', 'default', '--wait', '60'])
-  expect(seen.moves).toEqual([])
-  expect(seen.toasts.some(t => t.includes('Moving every session of default to b'))).toBe(true)
+  expect(watchRuns(runs).length).toBe(1)
+  expect(watchRuns(runs)[0].argv).toEqual(['python3', '-I', '/plugins/orca-move/skills/switch/scripts/watch.py', 'watch', '--account', 'default', '--session', 'sid-1'])
+  expect(runs.some(r => r.argv.includes('move-all'))).toBe(false)
 })
 
-test('auto move with move-all: a session that finds the account already claimed leaves it to that run', async ($, on) => {
-  const { seen, runs } = engine(on, {
-    files: {
-      [Q + '/b.json']: row('b', 'default', 3),
-      [MOVES + '/move-py']: '/plugins/orca-move/skills/switch/scripts/move.py\n',
-      [MOVES + '/move-all-default.json']: JSON.stringify({ at: NOW - 60000, by: 'default:other' }),
-    },
-  })
+test('watch says move: this idle session runs orca-move:switch, once', async ($, on) => {
+  const { seen } = engine(on, { files: MOVE_PY, watch: { exitCode: 0, stdout: 'default: acting\nmove b' } })
   await $.command.run({ command: 'quota', args: 'auto on' })
   await measure($, limits(90))
   await settle()
-  expect(runs.filter(r => r.argv.includes('move-all'))).toEqual([])
+  expect(seen.moves).toEqual(['b'])
+  expect(seen.handovers).toEqual([])
+  await measure($, limits(91))
+  await settle()
+  expect(seen.moves).toEqual(['b'])
+})
+
+test('watch says ask: this busy session is asked to hand over to the twin, not moved', async ($, on) => {
+  const { seen } = engine(on, { files: MOVE_PY, watch: { exitCode: 0, stdout: 'default: acting\nask b' } })
+  await $.command.run({ command: 'quota', args: 'auto on' })
+  await measure($, limits(90))
+  await settle()
+  expect(seen.handovers).toEqual(['start --account b'])
   expect(seen.moves).toEqual([])
-  expect(seen.toasts.some(t => t.includes('already moving every session'))).toBe(true)
+})
+
+test('watch says stay or refuses: nothing moves, a refusal is shown', async ($, on) => {
+  const a = engine(on, { files: MOVE_PY })
+  await $.command.run({ command: 'quota', args: 'auto on' })
+  await measure($, limits(90))
+  await settle()
+  expect(a.seen.moves).toEqual([])
+  expect(a.seen.handovers).toEqual([])
+})
+
+test('a refused watch (stale reading) moves nothing and says so', async ($, on) => {
+  const { seen } = engine(on, { files: MOVE_PY, watch: { exitCode: 1, stdout: 'default: refused: reading is 20 min old' } })
+  await $.command.run({ command: 'quota', args: 'auto on' })
+  await measure($, limits(90))
+  await settle()
+  expect(seen.moves).toEqual([])
+  expect(seen.toasts.some(t => t.includes('refused'))).toBe(true)
+})
+
+test('shared config turns auto move on for every account; /quota auto off overrides it here', async ($, on) => {
+  const { runs } = engine(on, {
+    files: { [HOME + '/.config/orca-strator/config.yaml']: 'auto_move: true\nhandover_percent: 80\n', ...MOVE_PY },
+  })
+  await measure($, limits(81))
+  await settle()
+  expect(watchRuns(runs).length).toBe(1)
+  const r = await $.command.run({ command: 'quota', args: 'auto off' })
+  expect(r.text).toContain('Auto move off')
 })

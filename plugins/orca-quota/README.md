@@ -17,7 +17,7 @@ A Claude Code mod that shows the 5-hour and 7-day usage of every Claude account 
 - **Resets**: a window whose reset time has passed shows 0%, even if no session has reported since.
 
 - **Auto refresh (on by default)**: an account on this machine with no session open for over an hour gets one tiny headless prompt (`claude -p` on Haiku, in that account's own config dir) every hour or so, so its reading stays current. Each run costs that account a few tokens and starts its 5-hour window if none is running. `/quota refresh off` turns it off.
-- **Auto move (opt in)**: with `/quota auto on`, the first session of an account to pass the warning level moves the whole account to the twin with most room: it claims the account (a claim file in `~/.config/orca-strator/moves/`, so the other sessions leave it alone) and runs [`orca-move`](../orca-move)'s `move-all`, which ends and resumes every session of the account in its own tab, this one last, before any of them reaches the hard limit. With an older orca-move (no `move-all`), it moves just this session with `/orca-move:switch <twin>`. Off by default; it moves once per session, and never to a twin that is itself over the warning level.
+- **Auto move (opt in)**: with `/quota auto on`, once this account passes `handover_percent` (85% by default) of its 5-hour window, each session asks [`orca-move`](../orca-move)'s `watch.py` what to do and acts on its own line only. An idle session with no background command, no local server and under `max_context_tokens` (300K) moves with `/orca-move:switch <twin>`. A busy session (working, or running a background command) is asked once per 5-hour window to hand over to a fresh session on the twin (`/orca-fleet:hand-over start --account <twin>`), at its next safe point. Every other session waits for the reset. Nothing moves when the reading is missing or over 15 minutes old, when the reset is under 45 minutes away, back within 2 hours of a move, or when no twin has a fresh reading under `place_stop_percent` (75%) of its 5-hour and 70% of its 7-day window. A whole account is never moved at once. Off by default; `watch.py seats` shows which accounts may take new sessions.
 
 Without auto move it never switches accounts: it warns, and you move with `/orca-move:switch`.
 
@@ -34,7 +34,7 @@ Without auto move it never switches accounts: it warns, and you move with `/orca
 /quota refresh off   never run anything in another account
 ```
 
-Defaults for every account can live in `~/.config/orca-strator/config.yaml` as `auto_move: true`, `warn_percent: 85` and `auto_refresh: false` (the `/orca` setup screen writes them). `/quota warn`, `/quota auto`, `/quota refresh` and the fold are kept per config directory (per account), in Claude Code's plugin store.
+Defaults for every account can live in `~/.config/orca-strator/config.yaml` as `auto_move: true`, `warn_percent: 85`, `auto_refresh: false`, `handover_percent: 85`, `place_stop_percent: 75` and `max_context_tokens: 300000` (the `/orca` setup screen writes them). `/quota warn`, `/quota auto`, `/quota refresh` and the fold are kept per config directory (per account), in Claude Code's plugin store.
 
 ## How the numbers get there
 
@@ -83,7 +83,7 @@ The accounts file:
 - **Keeps**: one small JSON file per account in `~/.config/orca-strator/quota/` (percent and reset time per window, and when it was read), and one claim file per refreshed account in `quota/refresh/` (when and by which session); the warning level, auto move, auto refresh, the fold and whether the first-run tip was shown, in Claude Code's plugin store.
 - **Does**: draws the band, answers `/quota`, shows the warning toast and, once, a tip saying where the controls are.
 - **Hooks**: `session.start` (registers `/quota`, saves the first reading), `session.measure` (saves and warns when the usage changes), `command.run` for `/quota`, `ui.render` on the band above the prompt.
-- **Runs**: `claude -p "Reply with the single word: ok" --model haiku` in another account's config dir, with auto refresh on (the default), at most once an hour per account, for an account idle over an hour. `/orca-move:switch <twin>`, only with `/quota auto on`, once per session, when this account passes the warning level.
+- **Runs**: `claude -p "Reply with the single word: ok" --model haiku` in another account's config dir, with auto refresh on (the default), at most once an hour per account, for an account idle over an hour. `watch.py watch --account <this> --session <this>` from orca-move, only with `/quota auto on`, while this account is past `handover_percent` of its 5-hour window (on each new reading and every 10 minutes); then, once per session, `/orca-move:switch <twin>` or `/orca-fleet:hand-over start --account <twin>` as it says.
 - **Never**: reads login tokens or credentials, calls any API itself (the refresh prompt goes through Claude Code, signed in as that account), refreshes an account never read, switches accounts unless you turned auto move on, or sends anything else anywhere.
 - **Privacy**: see [PRIVACY.md](../../PRIVACY.md).
 

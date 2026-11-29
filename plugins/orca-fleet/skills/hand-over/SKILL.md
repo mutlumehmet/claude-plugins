@@ -1,7 +1,7 @@
 ---
 name: hand-over
 description: Hands this session's work to a fresh session before its context fills. It writes a handoff note from its role's template (orchestrator, lane or checker), and with "start" opens the successor in a new terminal tab (a new session, never a fork) that reads the note, reports in, and takes over; this session stops once the successor confirms. Use when context passes about 70 to 85%, when an orchestrator says "write your handoff note" or "hand over now", or the user says "hand over", "handover", "start a fresh session", "write the handoff", "context is full".
-argument-hint: "[start]"
+argument-hint: "[start] [--account <id>]"
 ---
 
 # Hand over to a fresh session
@@ -86,8 +86,10 @@ working; update the note again just before starting the successor.
    An orchestrator of one of several fleets passes `--fleet <id>` and its prompt starts
    `/orca-fleet:conduct --fleet <id>`.
 
-   It opens a new Terminal window in the same account. Elsewhere it prints the command and copies
-   it, for the person to paste.
+   It opens a new Terminal window in the same account. With `--account <id>` in this skill's
+   arguments (orca-quota's seat watcher passes it when this account nears its 5-hour limit), add
+   `--account <id>` to the command, so the successor starts on that account. Elsewhere it prints
+   the command and copies it, for the person to paste.
 4. Tell whoever you report to (a lane or checker; an independent lane tells the person) or the
    fleet (the orchestrator does this through the successor's `conduct`): "<you> hands over to
    <successor>, note <path>."
