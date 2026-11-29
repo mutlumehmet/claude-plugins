@@ -163,6 +163,11 @@ its work is done, or when the person asks:
 
 Never close a session that is `waiting` on the person, or one mid-merge.
 
+**A file many PRs need gets one owner.** When three or more PRs wait on the same file (a guide, a
+shared list), give that file to one lane and take it out of the other PRs; do not queue them. The
+other PRs leave a note naming the owning lane. Why: one fleet merged five PRs one at a time for
+two days because each edited the same guide, and every merge meant a re-merge and a full CI rerun.
+
 ## Merging with other fleets on the same branch
 
 With several fleets, every merge into the shared default branch takes the **merge lock** first, so
@@ -231,6 +236,17 @@ down at the start, and checked at the end, catches both.
    Why: a trial of compacting the Admiral instead of handing it over was proposed with six measures
    but no owner, no check date and no reminder, so nothing would have judged it once the proposing
    session ended.
+8. **When the goal is to match a reference (a sample, a design, an old system's output), line 1 is
+   the whole thing seen for real.** Before the first detail PR, a checker builds one real instance
+   of each kind in the test environment, the way a user would, and puts it next to the reference;
+   the gap list from that look is the work list, grouped per kind, not per difference. Repeat the
+   look after every merge that changes what is seen, and report 'last real look: <date>, <link>'
+   in every status. An automated match check does not replace it: state what the check does not
+   compare (styles, data that comes from real records) next to every 'check passes'. A blocker
+   that stops the real look (credit, a sign-in, missing data) is re-tested each status round and
+   raised to the person the same round; it is never carried forward as a reason.
+   Why: a fleet merged look changes for two days against a structure-only check and saw its first
+   real instance only when the person asked; it showed four gaps at once.
 
 ## Status answers the person may act on
 
