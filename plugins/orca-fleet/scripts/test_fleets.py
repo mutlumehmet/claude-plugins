@@ -92,8 +92,11 @@ class Fleets(unittest.TestCase):
         for name in (".claude", ".claude-a", ".claude-b", ".claude-c"):
             os.makedirs(os.path.join(home, name, "sessions"))
         os.symlink(os.path.join(home, ".claude-b"), os.path.join(home, ".claude-d"))
-        rec = {"pid": os.getpid(), "sessionId": "target-1", "name": "Lane 7 #1 · demo", "cwd": self.project}
-        with open(os.path.join(home, ".claude-b", "sessions", f"{os.getpid()}.json"), "w") as f:
+        # A sleep child: its command line can never contain "claude", so close never signals it
+        self.child = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(self.child.kill)
+        rec = {"pid": self.child.pid, "sessionId": "target-1", "name": "Lane 7 #1 · demo", "cwd": self.project}
+        with open(os.path.join(home, ".claude-b", "sessions", f"{self.child.pid}.json"), "w") as f:
             json.dump(rec, f)
         return home
 
@@ -107,13 +110,23 @@ class Fleets(unittest.TestCase):
     def test_close_finds_one_session_from_every_account(self):
         home = self.fake_home()
         for seat in (".claude", ".claude-a", ".claude-b", ".claude-c", ".claude-d"):
-            for target in ("Lane 7 #1 · demo", "target-1", str(os.getpid())):
+            for target in ("Lane 7 #1 · demo", "target-1", str(self.child.pid)):
                 code, out = self.close_from(home, seat, target)
                 # Found exactly once; it then refuses only because the pid is this test, not Claude Code.
                 self.assertNotIn("match", out, (seat, target))
                 self.assertNotIn("No live session", out, (seat, target))
                 self.assertIn("does not look like Claude Code", out, (seat, target))
                 self.assertEqual(code, 1)
+        self.assertIsNone(self.child.poll())
+
+    def test_config_dirs_lists_each_real_folder_once(self):
+        home = self.fake_home()
+        code = ("import sys, os; sys.path.insert(0, %r); import reporting; "
+                "print(' '.join(os.path.realpath(d) for d in reporting.config_dirs()))" % HERE)
+        env = dict(os.environ, HOME=home, CLAUDE_CONFIG_DIR=os.path.join(home, ".claude-b"))
+        out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, env=env).stdout.split()
+        self.assertEqual(len(out), 4, out)
+        self.assertEqual(len(out), len(set(out)))
 
     # ---------- merge lock: which project, and a refused take ----------
 
@@ -152,6 +165,13 @@ class Fleets(unittest.TestCase):
         self.assertNotIn("Already free", out)
         self.assertIn("holds one by Lane 1", out)
         self.assertIn("Held by Lane 1", self.run_in(project, "lock", "show")[1])
+
+    def test_release_does_not_point_at_a_namesake_in_another_project(self):
+        project = self.git_repo(with_config=True)
+        other = self.git_repo(with_config=True)
+        self.run_in(project, "lock", "take", "--by", "Lane 1", session="sx")
+        code, out = self.run_in(other, "lock", "release", "--by", "Lane 1", session="sy")
+        self.assertEqual((code, out), (0, "Already free."))
 
     def test_refused_take_stops_a_scripted_merge(self):
         self.run_it("lock", "take", "--by", "Lane A", "--pr", "5")

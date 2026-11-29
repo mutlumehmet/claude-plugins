@@ -272,6 +272,10 @@ def cmd_lock(d, a):
                          "expiresAt": now() + 60 * a.ttl})
             note = f" (took over an expired lock from {held['by']})" if held and expired and held["by"] != a.by else ""
             print(f"Lock taken by {a.by} for {a.ttl} min{note}.")
+            if not has_config(a.root):
+                print(f"Note: {a.root} has no .claude/orca-strator.json, so this lock is only seen by commands run "
+                      f"for this folder. Pass --project <the fleet's project> if the fleets share another one.",
+                      file=sys.stderr)
             return 0
         if a.action == "release":
             if not held:
@@ -318,8 +322,11 @@ def other_locks(d, sid, by):
         if o.parent == d:
             continue
         h = read(o, None)
-        if isinstance(h, dict) and h.get("expiresAt", 0) > now() and \
-                ((sid and h.get("session") == sid) or h.get("by") == by):
+        if not isinstance(h, dict):
+            continue
+        # By session when the lock records one: the same name can be used in an unrelated project
+        mine = (h.get("session") == sid) if h.get("session") else h.get("by") == by
+        if h.get("expiresAt", 0) > now() and mine:
             out.append((o.parent, h))
     return out
 
@@ -386,9 +393,10 @@ def live_sessions():
                 os.kill(rec["pid"], 0)
             except OSError:
                 continue
-            if rec["sessionId"] in seen:  # one session, seen through two account dirs
+            key = (rec["sessionId"], rec["pid"])
+            if key in seen:  # one process, seen through two account dirs
                 continue
-            seen.add(rec["sessionId"])
+            seen.add(key)
             out.append(rec)
     return out
 
@@ -533,7 +541,8 @@ def main():
     p.add_argument("--fleet")
 
     a = ap.parse_args()
-    d = project_dir(command_project(a.project))
+    a.root = command_project(a.project)
+    d = project_dir(a.root)
     return {"register": cmd_register, "retire": cmd_retire, "list": cmd_list, "lock": cmd_lock,
             "claim": cmd_claim, "next": cmd_next, "claims": cmd_claims, "close": cmd_close}[a.cmd](d, a)
 
