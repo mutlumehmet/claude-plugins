@@ -443,6 +443,73 @@ class Preflight(unittest.TestCase):
         self.assertEqual(move.preflight_checks("s", "t", ["/p"], fix=True), ([], []))
         self.assertFalse(mark.exists())
 
+    def test_a_connector_missing_on_either_side_is_reported(self):
+        self.seat(self.src)
+        self.health = {str(self.s): {"claude.ai Gmail": "ok", "miro": "ok"},
+                       str(self.t): {"miro": "ok", "extra-tool": "ok"}}
+        todo, fixed = move.preflight_checks("s", "t", ["/p"])
+        self.assertEqual(len(todo), 1)
+        self.assertIn("missing on t, working on s: claude.ai Gmail", todo[0])
+        self.assertTrue(any(f.startswith("note: t has servers s does not: extra-tool") for f in fixed))
+        # a server that fails on the source is not a gap the move makes
+        self.health[str(self.s)]["claude.ai Gmail"] = "auth"
+        self.assertEqual(move.preflight_checks("s", "t", ["/p"])[0], [])
+
+
+class TranscriptCrons(unittest.TestCase):
+    """move-all lists a session's crons and the sessions it messaged from its transcript."""
+
+    def setUp(self):
+        self.cfg = Path(tempfile.mkdtemp())
+        (self.cfg / "projects" / "-p").mkdir(parents=True)
+        self.sid = "11111111-0000-4000-8000-000000000000"
+
+    def write(self, entries):
+        with open(self.cfg / "projects" / "-p" / f"{self.sid}.jsonl", "w") as f:
+            for at, content in entries:
+                f.write(json.dumps({"timestamp": at, "message": {"content": content}}) + "\n")
+
+    @staticmethod
+    def use(i, name, inp):
+        return [{"type": "tool_use", "id": i, "name": name, "input": inp}]
+
+    @staticmethod
+    def result(i, text):
+        return [{"type": "tool_result", "tool_use_id": i, "content": text}]
+
+    def test_live_crons_minus_deleted_since_process_start(self):
+        t0, t1 = "2026-11-29T10:00:00.000Z", "2026-11-29T12:00:00.000Z"
+        self.write([
+            (t0, self.use("a", "CronCreate", {"cron": "1 * * * *", "prompt": "/old", "recurring": True})),
+            (t0, self.result("a", "Scheduled recurring job aaaaaaaa (Every hour)")),
+            (t1, self.use("b", "CronCreate", {"cron": "7 * * * *", "prompt": "/status", "recurring": True})),
+            (t1, self.result("b", "Scheduled recurring job bbbbbbbb (Every hour)")),
+            (t1, self.use("c", "CronCreate", {"cron": "9 13 * * *", "prompt": "/once", "recurring": False})),
+            (t1, self.result("c", [{"type": "text", "text": "Scheduled one-shot job cccccccc"}])),
+            (t1, self.use("d", "CronDelete", {"id": "cccccccc"})),
+            (t1, self.use("e", "SendMessage", {"to": "uds:/tmp/x.sock", "message": "hi"})),
+            (t1, self.use("f", "SendMessage", {"to": "main", "message": "hi"})),
+        ])
+        start = datetime(2026, 11, 29, 11, tzinfo=timezone.utc).timestamp() * 1000
+        crons, sent = move.transcript_events(str(self.cfg), self.sid, start)
+        self.assertEqual([c["id"] for c in crons], ["bbbbbbbb"])  # aaaa was before this process, cccc deleted
+        self.assertEqual(sent, ["uds:/tmp/x.sock"])
+        rec = {"sessionId": self.sid, "name": "Lane 3 #1 · demo", "startedAt": start}
+        saved = move.reporting_of
+        move.reporting_of = lambda sid: {"kind": "orchestrator", "name": "Orch #2", "address": "uds:/tmp/o.sock"}
+        try:
+            note = move.note_text(rec, "s", "t", str(self.cfg))
+        finally:
+            move.reporting_of = saved
+        self.assertIn("- `7 * * * *`, recurring, prompt: /status", note)
+        self.assertNotIn("unknown", note.split("## Background work")[0])
+        self.assertIn("Orch #2 (uds:/tmp/o.sock)", note)
+        self.assertIn("uds:/tmp/x.sock", note)
+
+    def test_no_transcript_says_unknown(self):
+        note = move.note_text({"sessionId": self.sid, "startedAt": 0}, "s", "t", str(self.cfg))
+        self.assertIn("## Crons\nunknown", note)
+
 
 class SelfMove(unittest.TestCase):
     """The helper after this session's own exit: a new window unless it already reopened."""

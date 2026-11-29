@@ -571,7 +571,7 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
     # online MCP logins: one sign-in per seat, by the person. Only servers that work on the source
     # count: a connector nobody signed in to anywhere is not a gap the move makes.
     if health and t.get("oauthAccount"):
-        auth, bad, where = set(), set(), {}
+        auth, bad, where, absent, extra = set(), set(), {}, set(), set()
         for cwd in sorted(set(cwds)) or [str(HOME)]:
             states = mcp_health(tdir, cwd)
             if states is None:
@@ -583,6 +583,12 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
                     continue
                 (auth if state == "auth" else bad).add(name)
                 where.setdefault(name, cwd)
+            # Both ways: a server working on the source that the target does not list at all (an
+            # account connector such as "claude.ai Gmail" is added per account, not per folder)
+            for name, state in before.items():
+                if state == "ok" and name not in states:
+                    absent.add(name)
+            extra.update(n for n in states if before and n not in before)
         if auth:
             cwd = where[sorted(auth)[0]]
             todo.append(f"sign in once on {target}: {', '.join(sorted(auth))}. Open a window, "
@@ -590,6 +596,12 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
         if bad:
             todo.append(f"failing on {target} but working on {src}: {', '.join(sorted(bad))} "
                         "(a key missing from the environment?)")
+        if absent:
+            todo.append(f"missing on {target}, working on {src}: {', '.join(sorted(absent))} (an account "
+                        f"connector is added in that account's own settings; a local server is copied by --fix "
+                        f"or added with `claude mcp add` as {target})")
+        if extra:
+            fixed.append(f"note: {target} has servers {src} does not: {', '.join(sorted(extra))}")
     # a seat moved to for the first time: run the person's own hook (config `after_new_seat`)
     seen = SEATS_SEEN.read_text().split() if SEATS_SEEN.exists() else []
     hook = read_config().get("after_new_seat")
@@ -612,7 +624,7 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
 def print_preflight(src, target, todo, fixed):
     print(f"preflight {src} -> {target}: " + ("clean" if not todo else f"{len(todo)} to do"))
     for line in fixed:
-        print("fixed: " + line)
+        print(line if line.startswith("note: ") else "fixed: " + line)
     for i, line in enumerate(todo, 1):
         print(f"{i}. {line}")
 
@@ -713,6 +725,60 @@ def reread(cfg_dir, rec):
         return rec
 
 
+def transcript_events(cfg_dir, sid, since_ms):
+    """Tool calls this process made, read from its transcript (entries at or after since_ms, the
+    process start): ([crons still scheduled], [addresses it sent messages to]). A cron is
+    {"id", "cron", "prompt", "recurring"}. Session crons live only in memory, but every CronCreate
+    and CronDelete is in the transcript, so a move from outside can list them."""
+    hits = glob.glob(os.path.join(cfg_dir, "projects", "*", f"{sid}.jsonl"))
+    if not hits:
+        return None, []
+    from datetime import datetime
+    calls, crons, gone, sent = {}, {}, set(), []
+    try:
+        with open(hits[0], encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if "Cron" not in line and "SendMessage" not in line and "job " not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                try:
+                    at = datetime.fromisoformat(str(d.get("timestamp")).replace("Z", "+00:00")).timestamp() * 1000
+                except ValueError:
+                    at = 0
+                if since_ms and at < since_ms:
+                    continue
+                content = (d.get("message") or {}).get("content")
+                for c in content if isinstance(content, list) else []:
+                    if c.get("type") == "tool_use" and c.get("name") in ("CronCreate", "CronDelete", "SendMessage"):
+                        calls[c.get("id")] = (c["name"], c.get("input") or {})
+                        if c["name"] == "CronDelete":
+                            gone.add(str((c.get("input") or {}).get("id")))
+                        if c["name"] == "SendMessage":
+                            to = str((c.get("input") or {}).get("to") or "")
+                            if to.startswith("uds:") and to not in sent:
+                                sent.append(to)
+                    elif c.get("type") == "tool_result" and c.get("tool_use_id") in calls:
+                        name, inp = calls[c["tool_use_id"]]
+                        if name != "CronCreate":
+                            continue
+                        text = json.dumps(c.get("content"))
+                        m = re.search(r"job ([0-9a-f]{6,})", text)
+                        if m:
+                            crons[m.group(1)] = {"id": m.group(1), "cron": inp.get("cron"), "prompt": inp.get("prompt"),
+                                                 "recurring": inp.get("recurring", True)}
+    except OSError:
+        return None, []
+    return [c for k, c in crons.items() if k not in gone], sent
+
+
+def cron_lines(crons):
+    return "".join(f"- `{c['cron']}`, {'recurring' if c['recurring'] else 'once'}, prompt: {c['prompt']}\n"
+                   for c in crons)
+
+
 def reporting_of(sid):
     try:
         return json.loads((REPORTING / f"{sid}.json").read_text())
@@ -720,26 +786,34 @@ def reporting_of(sid):
         return {}
 
 
-def note_text(rec, src, target):
+def note_text(rec, src, target, src_dir=None):
     sid = rec["sessionId"]
     title = rec.get("name") or sid
     rep = reporting_of(sid)
+    crons, sent = transcript_events(src_dir, sid, rec.get("startedAt")) if src_dir else (None, [])
     line = rep.get("kind") or "unknown"
     if rep.get("name"):
         line += f": {rep['name']}"
     if rep.get("address"):
         line += f" ({rep['address']}, check with peers, it may have moved too)"
-    tell = f"- {rep['name']}: \"{title} moved to {target}. New address: <this session's uds address>\"" if rep.get("name") else "none known"
+    msg = f"\"{title} moved to {target}. New address: <this session's uds address>\""
+    tell = [f"- {rep['name']} ({rep.get('address') or 'address from peers'}): {msg}"] if rep.get("name") else []
+    # Everyone this process sent a message to: they would keep writing to the dead address
+    tell += [f"- {a} (check with peers, it may have moved too): {msg}" for a in sent if a != rep.get("address")]
+    if crons is None:
+        cron_text = ("unknown: move-all could not read this session's transcript. "
+                     "Rebuild them from the project's .claude/orca-strator.json by role (see after-move).\n")
+    else:
+        cron_text = (cron_lines(crons) or "none\n") + \
+            "(read from the transcript by move-all: every CronCreate since this process started, minus CronDelete)\n"
     return (f"# Move note: {title}, {src} -> {target}, {time.strftime('%d %b %Y %H:%M')} (move-all)\n\n"
-            "## Crons\n"
-            "unknown: moved from outside by move-all, which cannot read a session's crons. "
-            "Rebuild them from the project's .claude/orca-strator.json by role (see after-move).\n\n"
+            "## Crons\n" + cron_text + "\n"
             "## Background work\n"
             "unknown: anything that ran in the background ended with the old process. "
             "Look at the end of the transcript and start again what is still needed.\n\n"
             f"## Reports to\n{line}\n\n"
             f"## Fleet\n{rep.get('fleet') or 'none recorded'}\n\n"
-            f"## Tell after the move\n{tell}\n\n"
+            f"## Tell after the move\n{chr(10).join(tell) or 'none known'}\n\n"
             "## Waiting on\nwhatever the transcript says this session was doing.\n")
 
 
@@ -811,7 +885,7 @@ def prepare(rec, src, target, accs):
     (MOVES / f"{sid[:8]}.json").write_text(json.dumps(p, indent=2))
     note = Path(p["note"])
     if not note.exists():  # a note the session wrote itself (switch) is better than ours
-        note.write_text(note_text(rec, src, target))
+        note.write_text(note_text(rec, src, target, src_dir))
     add_sections(note, rec, src_dir, cwd)
     return p
 
@@ -940,7 +1014,7 @@ def move_all(target, account=None, wait=60, force=False, dry=False, assume_limit
             note = MOVES / f"{me_sid}.md"
             if not note.exists():
                 MOVES.mkdir(parents=True, exist_ok=True)
-                note.write_text(note_text(me, src, target))
+                note.write_text(note_text(me, src, target, src_dir))
             add_sections(note, me, src_dir, first_cwd(src_dir, me_sid, me.get("cwd") or str(HOME)))
             go(target, skip_preflight=True)
             counts["moved"] += 1
