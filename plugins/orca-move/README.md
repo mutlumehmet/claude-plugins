@@ -59,7 +59,7 @@ python3 -I <orca-move>/skills/switch/scripts/watch.py watch [--account <id>] [--
 `seats` lists every account with its 5-hour and 7-day use, the age of its reading, and whether a new session may start there (fresh reading, 5-hour under `place_stop_percent`, 75% by default, 7-day under 70%). `watch` decides, for every live session of the account (listed with orca-peers in the C locale), what it should do once the account passes `handover_percent` (85%) of its 5-hour window, busiest first:
 
 - **move**: idle, no background command, nothing under it listening on a TCP port, under `max_context_tokens` (300000).
-- **ask**: busy (working, or running a background command): hand over to a fresh session on the twin, once per account per 5-hour window.
+- **ask**: busy (working, or running a background command): hand over to a fresh session on the twin, once per session per 5-hour window.
 - **wait**: everything else (idle but heavy, serving, waiting on the person) waits for the reset.
 - **stay**: moved in the last 2 hours.
 

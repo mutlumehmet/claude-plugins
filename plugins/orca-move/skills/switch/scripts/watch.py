@@ -16,17 +16,19 @@ Rules (config.yaml keys, defaults in brackets):
     - an IDLE session with no background command, no local server and under
       max_context_tokens [300000] is moved to the target;
     - a BUSY session (working, or running a background command) is asked to hand over to a fresh
-      session on the target, once per account per 5-hour window (an "episode");
+      session on the target, once per session per 5-hour window of the account (an "episode");
     - every other session (idle but heavy, waiting on the person) waits for the reset.
   Guards: a missing or stale reading (over 15 minutes old) refuses, never reads as 0%; nothing is
   moved or asked when the reset is under 45 minutes away; a session moved in the last 2 hours
-  stays; the target must be a twin with a fresh reading under place_stop_percent of its 5-hour
+  stays; the target must be a twin with a reading under 75 minutes old (orca-quota refreshes an
+  idle account hourly), under place_stop_percent of its 5-hour
   window (or none on its plan) and under 70% of its 7-day window, or nothing moves and the person
   is told. Sessions are listed with orca-peers in the C locale; an empty list is a failure.
   Every decision that acts is logged to ~/.config/orca-strator/moves/watch.log (one JSON a line).
 
 Exit codes: 0 decided (for --session: that session moves or is asked), 3 that session stays or
-waits, 1 refused (stale reading, no sessions listed), 2 bad input.
+waits, 4 nothing can move because no twin has room (tell the person), 1 refused (stale reading,
+no sessions listed), 2 bad input. With --session only that session's action is logged.
 """
 
 import glob
@@ -46,6 +48,7 @@ MOVES = ORCA / "moves"
 CONFIG = ORCA / "config.yaml"
 
 STALE_S = 15 * 60
+TARGET_STALE_S = 75 * 60  # a twin nobody uses is refreshed hourly by orca-quota, so allow that
 RESET_SOON_S = 45 * 60
 STAY_S = 2 * 3600
 WEEKLY_MAX = 70
@@ -112,7 +115,7 @@ def accounts():
 
 
 def placeable(rd, cfg):
-    if not rd["fresh"]:
+    if rd["age"] is None or rd["age"] > TARGET_STALE_S:
         return False, rd["why"] or "no fresh reading"
     if rd["five"] is not None and rd["five"] >= cfg["place_stop_percent"]:
         return False, f"5h at {rd['five']:.0f}%"
@@ -209,7 +212,10 @@ def decide(src, sessions, readings, fams, log, now, cfg, serving):
     if rd["five"] < cfg["handover_percent"]:
         head["verdict"] = f"5h at {rd['five']:.0f}%, under {cfg['handover_percent']}%: nothing to do"
         return head
-    if rd["fiveReset"] and rd["fiveReset"] - now < RESET_SOON_S:
+    if not rd["fiveReset"]:
+        head["verdict"] = "refused: the 5-hour reading has no reset time"
+        return head
+    if rd["fiveReset"] - now < RESET_SOON_S:
         head["verdict"] = f"5h resets in {(rd['fiveReset'] - now) // 60:.0f} min: everyone waits for it"
         return head
     if not sessions:
@@ -243,11 +249,13 @@ def decide(src, sessions, readings, fams, log, now, cfg, serving):
     return head
 
 
-def log_actions(head, now):
+def log_actions(head, now, only=None):
+    """Logs the move and ask rows; with only, that session's row alone: every other session runs
+    the watcher for itself, and a row logged here for it would mark it asked or moved already."""
     MOVES.mkdir(parents=True, exist_ok=True)
     with open(MOVES / "watch.log", "a") as f:
         for r in head["rows"]:
-            if r["action"] in ("move", "ask"):
+            if r["action"] in ("move", "ask") and (only is None or r["session"] == only):
                 f.write(json.dumps({"at": now, "account": head["account"], "to": head["target"],
                                     "episode": head.get("episode"), **r}) + "\n")
 
@@ -291,7 +299,7 @@ def main(argv):
         return 1
     head = decide(src, sessions, readings, fams, read_log(), now, cfg, serves)
     if not ("--dry-run" in argv):
-        log_actions(head, now)
+        log_actions(head, now, opt("--session"))
     if "--json" in argv:
         print(json.dumps(head, indent=2))
     else:
@@ -306,7 +314,9 @@ def main(argv):
         line = f"{row['action']} {head['target']}" if row and row["action"] in ("move", "ask") else \
             f"stay: {row['why'] if row else head['verdict']}"
         print(line)
-        return 0 if row and row["action"] in ("move", "ask") else 3
+        if row and row["action"] in ("move", "ask"):
+            return 0
+        return 4 if head["verdict"].startswith("no twin") else 3
     return 0
 
 

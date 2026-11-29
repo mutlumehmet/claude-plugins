@@ -28,6 +28,7 @@ function engine(on, { env = {}, files = {}, watch = { exitCode: 3, stdout: 'a: n
   on('command.run', { command: 'orca-move:switch' }, ($, e) => { seen.moves.push(String(e.args)); return { text: '' } as never })
   on('command.run', { command: 'orca-fleet:hand-over' }, ($, e) => { seen.handovers.push(String(e.args)); return { text: '' } as never })
   on('session.id', () => ({ value: 'sid-1' }))
+  on('fs.exists', ($, e) => ({ value: e.path in disk || e.path.endsWith('watch.py') }))
   on('clock.after', () => ({ value: undefined }))
   // The refresh timer: the test fires one period by calling seen.tick()
   const ticks: Array<() => void> = []
@@ -321,6 +322,17 @@ test('a refused watch (stale reading) moves nothing and says so', async ($, on) 
   await settle()
   expect(seen.moves).toEqual([])
   expect(seen.toasts.some(t => t.includes('refused'))).toBe(true)
+})
+
+test('no twin with room: told once, nothing moves', async ($, on) => {
+  const { seen } = engine(on, { files: MOVE_PY, watch: { exitCode: 4, stdout: 'stay: no twin with room' } })
+  await $.command.run({ command: 'quota', args: 'auto on' })
+  await measure($, limits(90))
+  await settle()
+  await measure($, limits(91))
+  await settle()
+  expect(seen.moves).toEqual([])
+  expect(seen.toasts.filter(t => t.includes('no twin has room')).length).toBe(1)
 })
 
 test('shared config turns auto move on for every account; /quota auto off overrides it here', async ($, on) => {

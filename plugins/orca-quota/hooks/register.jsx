@@ -71,7 +71,7 @@ export function register(on) {
       $.clock.after(REFRESH_FIRST_MS, () => { void refreshIdle($) })
       $.clock.every(REFRESH_EVERY_MS, () => { void refreshIdle($) })
       // Session states change without a new reading (a busy session goes idle): ask again while over
-      $.clock.every(WATCH_EVERY_MS, () => { if (auto && overHandover()) void watchSelf($) })
+      $.clock.every(WATCH_EVERY_MS, async () => { await load($, true); if (auto && overHandover(await $.clock.now())) void watchSelf($) })
     }
     return next(e)
   })
@@ -82,7 +82,7 @@ export function register(on) {
       await save($, e.rateLimits)
       await warn($, e.rateLimits)
       lastLimits = e.rateLimits || []
-      if (auto && overHandover()) $.clock.after(1000, () => { void watchSelf($) })
+      if (auto && overHandover(await $.clock.now())) $.clock.after(1000, () => { void watchSelf($) })
     }
     return next(e)
   })
@@ -320,9 +320,22 @@ async function claimFile($, path, now) {
 
 let lastLimits = []
 
-function overHandover() {
-  const w = lastLimits.find(x => x.kind === 'five_hour')
-  return Boolean(w) && w.percentUsed >= handoverAt
+// Over when this account's shared reading (written by any of its sessions) is past the level and
+// its window has not reset; an idle session with no turn of its own still sees it
+let toldAt = {} // message -> time it was last shown, so a repeated refusal toasts once an hour
+function overHandover(now) {
+  const row = (cache.rows || []).find(r => r.id === (me && me.id))
+  const w = row && row.windows && row.windows.five_hour
+  if (w && !(w.resetsAt && Date.parse(w.resetsAt) <= now)) return w.percent >= handoverAt
+  const l = lastLimits.find(x => x.kind === 'five_hour')
+  return Boolean(l) && !(l.resetsAt && Date.parse(l.resetsAt) <= now) && l.percentUsed >= handoverAt
+}
+
+async function tellOnce($, text) {
+  const now = await $.clock.now()
+  if (toldAt[text] && now - toldAt[text] < STALE_MS) return
+  toldAt[text] = now
+  $.ui.toast(text, { timeoutMs: 15000 })
 }
 
 // Asks orca-move's watch.py (next to move.py, whose path orca-move writes to moves/move-py) what
@@ -332,14 +345,18 @@ async function watchSelf($) {
   if (moving || watching || child) return
   watching = true
   try {
+    // /quota auto off in another session of this account counts here too
+    const a = await $.store.get('auto')
+    if (typeof a === 'boolean') auto = a
+    if (!auto) return
     const moves = home + '/.config/orca-strator/moves'
     let script = ''
     try { script = String(await $.fs.read(moves + '/move-py')).trim() } catch {}
-    if (!script.endsWith('move.py')) {
-      $.ui.toast('Auto move needs orca-move (it writes where its scripts live). Install it, or move with /orca-move:switch.', { timeoutMs: 15000 })
+    const watchPy = script.replace(/move\.py$/, 'watch.py')
+    if (!script.endsWith('move.py') || !(await $.fs.exists(watchPy))) {
+      await tellOnce($, me.id + ' is past ' + handoverAt + '% of its 5h limit, but auto move needs orca-move 0.4.0 or later (watch.py not found). Update orca-move, or move with /orca-move:switch.')
       return
     }
-    const watchPy = script.replace(/move\.py$/, 'watch.py')
     const sid = await $.session.id()
     let ran
     try {
@@ -352,7 +369,15 @@ async function watchSelf($) {
     const last = lines[lines.length - 1] || ''
     $.ui.log('orca-quota watch: ' + ran.stdout + ran.stderr, { to: 'debug' })
     if (ran.exitCode === 1) {
-      $.ui.toast(me.id + ': the seat watcher refused (' + (lines[0] || 'no reason') + '). Nothing moves; check /quota.', { timeoutMs: 15000 })
+      await tellOnce($, me.id + ': the seat watcher refused (' + (lines[0] || 'no reason') + '). Nothing moves; check /quota.')
+      return
+    }
+    if (ran.exitCode === 4) {
+      await tellOnce($, me.id + ' is past ' + handoverAt + '% of its 5h limit and no twin has room: every session waits for the reset.')
+      return
+    }
+    if (ran.exitCode !== 0 && ran.exitCode !== 3) {
+      await tellOnce($, me.id + ': the seat watcher failed (exit ' + ran.exitCode + '). Nothing moves; check /quota.')
       return
     }
     const m = last.match(/^(move|ask) (\S+)$/)

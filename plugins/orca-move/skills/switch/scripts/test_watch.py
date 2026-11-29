@@ -79,13 +79,16 @@ class Decide(unittest.TestCase):
     def test_empty_session_list_is_a_failure(self):
         self.assertTrue(run({"a": rd(95), "b": rd(10), "c": rd(10)}, sessions=[])["verdict"].startswith("refused"))
 
+    def test_a_twin_read_within_the_hour_is_a_target(self):
+        self.assertEqual(run({"a": rd(95), "b": rd(5, age=50 * 60), "c": rd(None, seven=71)})["target"], "b")
+
     def test_target_must_be_under_its_own_limits(self):
         # b over 75% of its 5h, c over 70% weekly: no target, nothing moves or is asked
         head = run({"a": rd(95), "b": rd(80), "c": rd(None, seven=71)})
         self.assertIsNone(head["target"])
         self.assertEqual(head["rows"], [])
         # a stale twin is no target either
-        self.assertIsNone(run({"a": rd(95), "b": rd(5, age=3600), "c": rd(None, seven=71)})["target"])
+        self.assertIsNone(run({"a": rd(95), "b": rd(5, age=2 * 3600), "c": rd(None, seven=71)})["target"])
 
     def test_nothing_moves_back_within_two_hours(self):
         log = [{"at": NOW - 3600, "session": "idle-light", "action": "move"}]
@@ -145,6 +148,18 @@ class EndToEnd(unittest.TestCase):
         with open(os.path.join(self.dir, "moves", "watch.log")) as f:
             asks = [json.loads(l) for l in f if '"ask"' in l and "s-busy" in l]
         self.assertEqual(len(asks), 1)
+
+    def test_one_session_does_not_silence_the_others(self):
+        self.assertEqual(self.run_it("watch", "--account", "a", "--session", "s-idle")[0], 0)
+        code, out = self.run_it("watch", "--account", "a", "--session", "s-busy")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.endswith("ask b"), out)
+
+    def test_no_twin_with_room_exits_4(self):
+        with open(os.path.join(self.dir, "quota", "b.json"), "w") as f:
+            json.dump({"id": "b", "family": "a", "readAt": (NOW - 3 * 3600) * 1000,
+                       "windows": {"seven_day": {"percent": 1, "resetsAt": iso(NOW + 86400)}}}, f)
+        self.assertEqual(self.run_it("watch", "--account", "a", "--session", "s-busy")[0], 4)
 
     def test_idle_light_session_is_moved(self):
         code, out = self.run_it("watch", "--account", "a", "--session", "s-idle", "--dry-run")
