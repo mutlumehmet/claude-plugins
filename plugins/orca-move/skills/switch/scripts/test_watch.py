@@ -155,6 +155,13 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertTrue(out.endswith("ask b"), out)
 
+    def test_a_plain_watch_run_logs_nothing(self):
+        self.assertEqual(self.run_it("watch", "--account", "a")[0], 0)
+        self.assertEqual(self.run_it("watch", "--account", "a", "--session")[0], 0)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "moves", "watch.log")))
+        code, out = self.run_it("watch", "--account", "a", "--session", "s-busy")
+        self.assertTrue(out.endswith("ask b"), out)
+
     def test_no_twin_with_room_exits_4(self):
         with open(os.path.join(self.dir, "quota", "b.json"), "w") as f:
             json.dump({"id": "b", "family": "a", "readAt": (NOW - 3 * 3600) * 1000,

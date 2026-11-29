@@ -28,7 +28,8 @@ Rules (config.yaml keys, defaults in brackets):
 
 Exit codes: 0 decided (for --session: that session moves or is asked), 3 that session stays or
 waits, 4 nothing can move because no twin has room (tell the person), 1 refused (stale reading,
-no sessions listed), 2 bad input. With --session only that session's action is logged.
+no sessions listed), 2 bad input. Only a --session run logs, and only that session's action: a
+plain watch run is a look and writes nothing, so it cannot mark other sessions asked or moved.
 """
 
 import glob
@@ -249,13 +250,13 @@ def decide(src, sessions, readings, fams, log, now, cfg, serving):
     return head
 
 
-def log_actions(head, now, only=None):
-    """Logs the move and ask rows; with only, that session's row alone: every other session runs
-    the watcher for itself, and a row logged here for it would mark it asked or moved already."""
+def log_actions(head, now, only):
+    """Logs that session's move or ask row alone: every other session runs the watcher for
+    itself, and a row logged here for it would mark it asked or moved already."""
     MOVES.mkdir(parents=True, exist_ok=True)
     with open(MOVES / "watch.log", "a") as f:
         for r in head["rows"]:
-            if r["action"] in ("move", "ask") and (only is None or r["session"] == only):
+            if r["action"] in ("move", "ask") and r["session"] == only:
                 f.write(json.dumps({"at": now, "account": head["account"], "to": head["target"],
                                     "episode": head.get("episode"), **r}) + "\n")
 
@@ -298,7 +299,7 @@ def main(argv):
         print("refused: orca-peers could not be run")
         return 1
     head = decide(src, sessions, readings, fams, read_log(), now, cfg, serves)
-    if not ("--dry-run" in argv):
+    if opt("--session") and "--dry-run" not in argv:
         log_actions(head, now, opt("--session"))
     if "--json" in argv:
         print(json.dumps(head, indent=2))

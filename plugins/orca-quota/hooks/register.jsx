@@ -31,7 +31,7 @@ let accounts = [] // [{ id, configDir, family }] from accounts_file, when set
 let dir = null
 let cache = { at: 0, rows: [] }
 let warned = {} // window kind -> true while over the threshold
-let auto = false // /quota auto on: move this session by itself at the warning level
+let auto = false // /quota auto on: move this session by itself at handover_percent
 let moving = false // one automatic move or hand-over request per session
 let watching = false
 const WATCH_EVERY_MS = 10 * 60000
@@ -331,10 +331,12 @@ function overHandover(now) {
   return Boolean(l) && !(l.resetsAt && Date.parse(l.resetsAt) <= now) && l.percentUsed >= handoverAt
 }
 
-async function tellOnce($, text) {
+// key: what makes two toasts the same; defaults to the text. Pass a stable key when the text
+// carries a changing detail (a reading's age), or the toast repeats every tick.
+async function tellOnce($, text, key = text) {
   const now = await $.clock.now()
-  if (toldAt[text] && now - toldAt[text] < STALE_MS) return
-  toldAt[text] = now
+  if (toldAt[key] && now - toldAt[key] < STALE_MS) return
+  toldAt[key] = now
   $.ui.toast(text, { timeoutMs: 15000 })
 }
 
