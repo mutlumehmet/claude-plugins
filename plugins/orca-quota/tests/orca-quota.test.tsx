@@ -324,6 +324,19 @@ test('a refused watch (stale reading) moves nothing and says so', async ($, on) 
   expect(seen.toasts.some(t => t.includes('refused'))).toBe(true)
 })
 
+test('a refusal whose reason changes every tick (the reading ages) is shown once', async ($, on) => {
+  const watch = { exitCode: 1, stdout: 'default: refused: reading for a is 20 min old' }
+  const { seen } = engine(on, { files: MOVE_PY, watch })
+  await $.command.run({ command: 'quota', args: 'auto on' })
+  await measure($, limits(90))
+  await settle()
+  watch.stdout = 'default: refused: reading for a is 30 min old'
+  await measure($, limits(91))
+  await settle()
+  expect(seen.moves).toEqual([])
+  expect(seen.toasts.filter(t => t.includes('refused')).length).toBe(1)
+})
+
 test('no twin with room: told once, nothing moves', async ($, on) => {
   const { seen } = engine(on, { files: MOVE_PY, watch: { exitCode: 4, stdout: 'stay: no twin with room' } })
   await $.command.run({ command: 'quota', args: 'auto on' })

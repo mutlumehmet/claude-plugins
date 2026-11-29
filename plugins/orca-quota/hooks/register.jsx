@@ -371,7 +371,7 @@ async function watchSelf($) {
     const last = lines[lines.length - 1] || ''
     $.ui.log('orca-quota watch: ' + ran.stdout + ran.stderr, { to: 'debug' })
     if (ran.exitCode === 1) {
-      await tellOnce($, me.id + ': the seat watcher refused (' + (lines[0] || 'no reason') + '). Nothing moves; check /quota.')
+      await tellOnce($, me.id + ': the seat watcher refused (' + (lines[0] || 'no reason') + '). Nothing moves; check /quota.', me.id + ':refused')
       return
     }
     if (ran.exitCode === 4) {
