@@ -138,8 +138,9 @@ stuck. There is no lane limit in the plugin; the person says when the machine sl
 **Start** with `successor.py` (a new session, never a fork):
 
 ```bash
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_hook.py" --new "Lane [<fleet> ]<N> · <label>" --cwd "<project folder>"
 python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --name "Lane [<fleet> ]<N> · <label>" \
-  --cwd "<project folder>" --reports-to orchestrator [--fleet <id>] \
+  --cwd "<project folder>" --reports-to orchestrator [--fleet <id>] --state-file "<path printed above>" \
   --prompt "/orca-fleet:join-lane <brief or handoff note>"
 ```
 
@@ -296,7 +297,8 @@ Then check the merge queue (messages "ready to merge #N, head <sha>, SAFE") and 
 branch with `watch-ci` if it is installed. Merge only as the rules file allows, and with several
 fleets only while you hold the merge lock. Close any session that handed over and whose successor
 has reported in (see Starting and closing lanes). Report each piece of work
-against its Done when list (lines that hold, lines left).
+against its Done when list (lines that hold, lines left). Run your own state audit (see State file)
+and fix every MISSING line before you give the status.
 
 Before any line goes under 'waiting on you' (a sign-in, a code, a click, a test), and again every
 round it is still there, do three checks. (1) Route round it: is there a way that needs nothing from
@@ -315,6 +317,24 @@ Give the person a status of at most six lines, and only when something changed i
 them; other fleets' news stays out (see Talking to other fleets). Open questions for the person
 (yours and your lanes', from the decision channel) go in that status, one line each, so they are
 seen without a box.
+
+## State file
+
+Your role keeps one state file (path printed by the SessionStart hook when it is registered, and
+kept in your session record; a handover keeps the same file). It is how the person's asks survive
+a compaction or a handover. If it does not exist yet:
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_hook.py" --new "<your name>"`.
+
+- **Same turn, before replying:** an ask in their words, a yes you are waiting on, work in flight,
+  a draft not sent, a question to someone else, a standing yes (only the kinds the project lists in
+  `stateFile.standingYesKinds`, with your session id and the time), a decision, a rule learned. Cite
+  each of their messages by its 8-character id. The open-items file stays the master; link its ids.
+- A message of theirs that holds no ask still gets cited, under "Reviewed, no ask".
+- **Audit** each report or status round: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_audit.py" --mark`.
+  Every MISSING line is fixed in the file the same turn (it stays listed until it is).
+- Working in a worktree: record it once, `state_hook.py --set worktree=<path> --set branch=<name>`.
+- A standing yes printed as expired is asked again before acting on it. Only a compaction carries
+  one; a new, resumed or moved session asks again.
 
 ## `nudge` round
 

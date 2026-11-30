@@ -224,5 +224,26 @@ class FindWatch(unittest.TestCase):
         self.assertIsNone(successor.watch_script(os.path.join(base, "mkt/orca-fleet/0.5.14/scripts")))
 
 
+class StateEnv(unittest.TestCase):
+    def test_env_goes_into_command(self):
+        line = successor.command("Lane 38 #5", "p", "/p", extra_env={"ORCA_STATE_FILE": "/s/lane 38.md", "ORCA_ROLE": "lane"})
+        self.assertIn("ORCA_ROLE=lane ORCA_STATE_FILE='/s/lane 38.md' command claude", line)
+
+    def test_handover_sets_previous_session(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.NamedTemporaryFile(suffix=".md") as f, \
+                mock.patch.object(successor.reporting, "this_session",
+                                  return_value={"name": "Lane 38 #4 · page access", "sessionId": "abc"}):
+            env = successor.state_env("Lane 38 #5 · page access", f.name, "v1", "/p")
+            self.assertEqual(env["ORCA_PREVIOUS_SESSION"], "abc")
+            self.assertEqual((env["ORCA_ROLE"], env["ORCA_FLEET"]), ("lane", "v1"))
+            env = successor.state_env("Lane 39 · other work", f.name, None, "/p")
+            self.assertNotIn("ORCA_PREVIOUS_SESSION", env)
+
+    def test_no_state_file_no_env(self):
+        self.assertEqual(successor.state_env("some chat", None, None, "/nonexistent"), {})
+
+
 if __name__ == "__main__":
     unittest.main()

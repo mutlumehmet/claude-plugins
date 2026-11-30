@@ -38,6 +38,11 @@ refused, is one JSON line in ~/.config/orca-strator/moves/place.log (not on --dr
 orca-move installed, or when no account has a quota reading at all (orca-quota not set up), it says
 so and starts as before. `successor.py --seats [--json]` prints that seat table by itself.
 
+--state-file <path> gives the new session its state file (see state_hook.py): the command carries
+ORCA_STATE_FILE, ORCA_ROLE (from --name), ORCA_FLEET (from --fleet) and, when the new name has the
+same base as this session's (a handover), ORCA_PREVIOUS_SESSION with this session's id. Without
+--state-file, a fleet name still gets its role's state file path when that file exists.
+
 Outside macOS Terminal.app (or with --dry-run) it does not open anything: it prints the command
 and copies it to the clipboard, for the person to paste in a new terminal tab.
 """
@@ -57,6 +62,7 @@ sys.dont_write_bytecode = True  # no __pycache__ in the plugin's folder
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 import names  # noqa: E402
 import reporting  # noqa: E402
+import session_record  # noqa: E402
 
 CONFIG = Path("~/.config/orca-strator/config.yaml").expanduser()
 PLACE_LOG = Path("~/.config/orca-strator/moves/place.log").expanduser()
@@ -175,9 +181,28 @@ def reports_to_line(kind, fleet=None):
     return f'reports-to: parent "{name}" {me["address"]} session:{me["sessionId"]}{tail}'
 
 
-def command(name, prompt, cwd, account_prefix=None, remote_control=True):
+def state_env(name, state_file, fleet, cwd):
+    """{ORCA_*: value} for the new session, or {} when it has no state file."""
+    path = state_file
+    if not path:
+        guess = session_record.state_file_for(name, cwd)
+        path = str(guess) if guess and guess.is_file() else None
+    if not path:
+        return {}
+    out = {"ORCA_STATE_FILE": os.path.abspath(os.path.expanduser(path)), "ORCA_ROLE": session_record.role_of(name)}
+    if fleet:
+        out["ORCA_FLEET"] = fleet
+    me = reporting.this_session()
+    if me and me.get("name") and names.parse(me["name"])[0] == names.parse(name)[0]:
+        out["ORCA_PREVIOUS_SESSION"] = me["sessionId"]
+    return out
+
+
+def command(name, prompt, cwd, account_prefix=None, remote_control=True, extra_env=None):
     cfg = os.environ.get("CLAUDE_CONFIG_DIR")
     env = f"CLAUDE_CONFIG_DIR={shlex.quote(cfg)} " if cfg and account_prefix is None else ""
+    for k, v in sorted((extra_env or {}).items()):
+        env += f"{k}={shlex.quote(v)} "
     dev = os.environ.get("CLAUDE_CODE_PLUGIN_DIRS")  # plugins loaded from folders while developing
     if dev:
         env += f"CLAUDE_CODE_PLUGIN_DIRS={shlex.quote(dev)} "
@@ -212,6 +237,7 @@ def main():
     ap.add_argument("--account")
     ap.add_argument("--reports-to", choices=reporting.KINDS)
     ap.add_argument("--fleet")
+    ap.add_argument("--state-file")
     ap.add_argument("--remote-control", dest="remote_control", action="store_true", default=True)
     ap.add_argument("--no-remote-control", dest="remote_control", action="store_false")
     ap.add_argument("--any-seat", action="store_true", help="start even on an account the seat check refuses")
@@ -251,7 +277,8 @@ def main():
         return 3
     if ok is None:
         print(f"Note: {reason}.", file=sys.stderr)
-    line = command(a.name, prompt, os.path.abspath(os.path.expanduser(a.cwd)), prefix, a.remote_control)
+    cwd = os.path.abspath(os.path.expanduser(a.cwd))
+    line = command(a.name, prompt, cwd, prefix, a.remote_control, state_env(a.name, a.state_file, a.fleet, cwd))
     decision = "override" if ok is False else "started"
     if not a.dry_run and os.environ.get("TERM_PROGRAM") == "Apple_Terminal" and open_tab(line):
         log_place(dict(entry, decision=decision))
