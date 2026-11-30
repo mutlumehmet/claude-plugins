@@ -72,7 +72,9 @@ class Main(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             code = successor.main()
         self.assertEqual(code, 0)
-        return out.getvalue().strip().splitlines()[-1]
+        lines = out.getvalue().strip().splitlines()
+        self.assertTrue(lines[-1].startswith("compaction trial: "), lines[-1])
+        return lines[-2]  # the command; the trial line always comes last
 
     def test_every_path_passes_the_name(self):
         for extra in ([], ["--account", "twin"], ["--fleet", "v1"], ["--account", "twin", "--fleet", "v1"]):
@@ -280,6 +282,65 @@ class StateEnv(unittest.TestCase):
             line = successor.command("Admiral #21", "p", d, autocompact=srm.trial_window("Admiral #21", d))
             self.assertIn("--autocompact 550000 ", line)
             self.assertNotIn("--autocompact", successor.command("Lane 9", "p", d))
+
+    def test_trial_line_in_and_out_with_reasons(self):
+        import tempfile, json as _j, session_record as srm
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as d:
+            cfg = P(d) / ".claude" / "orca-strator.json"
+            cfg.parent.mkdir()
+            cfg.write_text("{}")
+            out = lambda n, f=None, pr="p": successor.trial_line(
+                successor.command(n, pr, d, autocompact=srm.trial_window(n, d, f)), n, d, pr, f)
+            self.assertEqual(out("Admiral #21"), "compaction trial: OUT (no compactTrial in the project config)")
+            cfg.write_text(_j.dumps({"compactTrial": {"window": 550000, "roles": ["admiral"], "fleets": ["structure"]}}))
+            self.assertEqual(out("Admiral #21"), "compaction trial: IN (--autocompact 550000)")
+            self.assertEqual(out("Orchestrator structure #5", "structure"), "compaction trial: IN (--autocompact 550000)")
+            self.assertEqual(out("Orchestrator v1 #44", "v1"), "compaction trial: OUT (its role or fleet is not listed in compactTrial)")
+            # a prompt or name that mentions the flag never reads as IN
+            self.assertTrue(out("Lane 9 #2", pr="restart with --autocompact 550000 please").startswith("compaction trial: OUT"))
+            self.assertTrue(out("Orchestrator v1 #44", "v1", pr="--autocompact 550000").startswith("compaction trial: OUT"))
+            # an orchestrator with no fleet, an old-style name: the reason says what to fix
+            self.assertIn("pass --fleet", out("Orchestrator #5"))
+            self.assertIn("rename it", out("sprint 18 orchestrator", "structure"))
+            self.assertIn("a lane never takes part", out("Lane 9 #2", "structure"))
+            cfg.write_text(_j.dumps({"compactTrial": {"window": "abc", "roles": ["admiral"]}}))
+            self.assertEqual(out("Admiral #21"), "compaction trial: OUT (compactTrial window is not a positive number: fix the project config)")
+            cfg.write_text('{"compactTrial": {"window": Infinity, "roles": ["admiral"]}}')
+            self.assertTrue(out("Admiral #21").startswith("compaction trial: OUT (compactTrial window"))
+
+    def test_trial_line_is_the_last_line_printed(self):
+        import tempfile, json as _j
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as d:
+            (P(d) / ".claude").mkdir()
+            (P(d) / ".claude" / "orca-strator.json").write_text(_j.dumps(
+                {"compactTrial": {"window": 550000, "roles": ["admiral"]}}))
+            with mock.patch.object(sys, "argv", ["successor.py", "--name", "Admiral #23", "--cwd", d,
+                                                "--prompt", "p", "--dry-run"]), \
+                    mock.patch.object(successor, "seat_check", return_value=(None, "no readings", None, [])), \
+                    mock.patch.object(successor, "reexec_newest", return_value=None), \
+                    mock.patch.object(successor.subprocess, "run"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(successor.main(), 0)
+        self.assertEqual(out.getvalue().strip().splitlines()[-1], "compaction trial: IN (--autocompact 550000)")
+
+    def test_trial_line_last_when_a_tab_opens(self):
+        import tempfile, json as _j
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as d:
+            (P(d) / ".claude").mkdir()
+            (P(d) / ".claude" / "orca-strator.json").write_text(_j.dumps({"compactTrial": {"window": 550000, "roles": ["admiral"]}}))
+            with mock.patch.object(sys, "argv", ["successor.py", "--name", "Admiral #23", "--cwd", d, "--prompt", "p"]), \
+                    mock.patch.dict(os.environ, {"TERM_PROGRAM": "Apple_Terminal"}), \
+                    mock.patch.object(successor, "seat_check", return_value=(True, "room", None, [])), \
+                    mock.patch.object(successor, "reexec_newest", return_value=None), \
+                    mock.patch.object(successor, "open_tab", return_value=True), \
+                    mock.patch.object(successor, "log_place"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(successor.main(), 0)
+        lines = out.getvalue().strip().splitlines()
+        self.assertEqual(lines, ["Opened a new Terminal window for Admiral #23.", "compaction trial: IN (--autocompact 550000)"])
 
     def test_no_state_file_no_env(self):
         self.assertEqual(successor.state_env("some chat", None, None, "/nonexistent"), {})

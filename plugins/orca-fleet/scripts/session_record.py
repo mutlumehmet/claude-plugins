@@ -177,7 +177,7 @@ def trial_window(name, cwd, fleet=None):
     t = compact_trial(cwd)
     try:
         window = int(t.get("window") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None  # a typo in the config never stops a handover: no trial
     if window <= 0:
         return None
