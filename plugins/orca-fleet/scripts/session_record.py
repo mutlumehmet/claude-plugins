@@ -149,7 +149,7 @@ def compact_trial(cwd):
         return {}
     try:
         t = json.loads((root / CONFIG_NAME).read_text()).get("compactTrial") or {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         return {}
     return t if isinstance(t, dict) else {}
 
@@ -159,17 +159,34 @@ def trial_window(name, cwd, fleet=None):
     `admiral`) and orchestrators (when `roles` lists `orchestrator`, or `fleets` lists their fleet)
     take part; lanes and checkers never do."""
     t = compact_trial(cwd)
-    window = t.get("window")
-    if not window:
+    try:
+        window = int(t.get("window") or 0)
+    except (TypeError, ValueError):
+        return None  # a typo in the config never stops a handover: no trial
+    if window <= 0:
         return None
     role = role_of(name)
     roles = [r.lower() for r in (t.get("roles") or []) if isinstance(r, str)]
     fleets = [f for f in (t.get("fleets") or []) if isinstance(f, str)]
     if role == "admiral" and "admiral" in roles:
-        return int(window)
+        return window
     if role == "orchestrator" and ("orchestrator" in roles or (fleet or names.fleet_of(name or "")) in fleets):
-        return int(window)
+        return window
     return None
+
+
+def trial_session_window(name, cwd, rec=None):
+    """The window a session runs the trial with. The project config decides whenever one is found
+    (removing `compactTrial` stops the trial for everyone); a session record is used only where no
+    project config can be found, and only for the Admiral or an orchestrator. Lanes and checkers: None."""
+    if role_of(name) not in ("admiral", "orchestrator"):
+        return None
+    if project_root(cwd):
+        return trial_window(name, cwd, (rec or {}).get("fleet"))
+    try:
+        return int((rec or {}).get("trialWindow") or 0) or None
+    except (TypeError, ValueError):
+        return None
 
 
 def device():

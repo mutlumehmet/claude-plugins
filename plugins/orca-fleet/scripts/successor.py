@@ -44,7 +44,8 @@ same base as this session's (a handover), ORCA_PREVIOUS_SESSION with this sessio
 --state-file, a fleet name still gets its role's state file path when that file exists.
 
 A project config `compactTrial` ({"window": 550000, "roles": ["admiral"], "fleets": ["<id>"]}) adds
-`--autocompact <window>` for the Admiral and for orchestrators of the listed fleets (lanes never),
+`--autocompact <window>` for the Admiral (`roles` lists `admiral`) and for orchestrators (`roles` lists
+`orchestrator`, or `fleets` lists their fleet; lanes and checkers never),
 so they compact early instead of handing over (see state_hook.py and the conduct skill).
 
 Outside macOS Terminal.app (or with --dry-run) it does not open anything: it prints the command

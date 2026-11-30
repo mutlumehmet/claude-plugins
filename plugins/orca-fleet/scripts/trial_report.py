@@ -84,17 +84,19 @@ def rows(since):
 
 
 def in_trial(name, cwd):
-    """The trial window for this session name: the project config's, else a live record's."""
-    w = sr.trial_window(name, cwd)
-    if w:
-        return w
+    """The trial window for this session name, or None. The project config decides when one is
+    found; a record counts only where none is (see session_record.trial_session_window)."""
+    if sr.project_root(cwd):
+        return sr.trial_session_window(name, cwd)
     for p in sr.RECORDS_DIR.glob("*.json"):
         try:
             rec = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        if rec.get("name") == name and (rec.get("trialWindow") or rec.get("autocompact")):
-            return int(rec.get("trialWindow") or rec.get("autocompact"))
+        if isinstance(rec, dict) and rec.get("name") == name:
+            w = sr.trial_session_window(name, cwd, rec)
+            if w:
+                return w
     return None
 
 

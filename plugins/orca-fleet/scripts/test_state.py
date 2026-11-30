@@ -299,6 +299,26 @@ class Hook(Tmp):
         self.assertEqual(trial_report.in_trial("Orchestrator structure #4", str(self.project)), 550000)
         self.assertIsNone(trial_report.in_trial("Lane structure 680 #2", str(self.project)))
 
+    def test_lane_never_gets_a_trial_window(self):
+        stdin = json.dumps({"session_id": SID, "source": "startup", "cwd": str(self.project)})
+        who = {"name": "Lane structure 9 #2", "sessionId": SID, "pid": 55}
+        with mock.patch.object(state_hook.reporting, "this_session", return_value=who), \
+                mock.patch.object(state_hook, "autocompact_of", return_value=550000):
+            state_hook.run_hook(stdin, {})
+        self.assertNotIn("trialWindow", sr.load(SID))
+        self.assertIsNone(sr.trial_session_window("Lane structure 9 #2", str(self.project), {"trialWindow": 550000}))
+
+    def test_config_decides_over_the_record(self):
+        cfg = self.project / ".claude" / "orca-strator.json"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads(cfg.read_text()) if cfg.exists() else {}
+        data.pop("compactTrial", None)
+        cfg.write_text(json.dumps(data))
+        self.assertIsNone(sr.trial_session_window("Admiral #3", str(self.project), {"trialWindow": 550000}))
+        data["compactTrial"] = {"window": "abc", "roles": ["admiral"]}
+        cfg.write_text(json.dumps(data))
+        self.assertIsNone(sr.trial_window("Admiral #3", str(self.project)))
+
     def test_trial_report_rejects_a_bad_since(self):
         import trial_report
         with mock.patch.object(sys, "argv", ["trial_report.py", "--since", "nonsense"]), \

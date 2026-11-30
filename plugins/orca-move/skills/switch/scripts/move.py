@@ -187,65 +187,94 @@ def session_name(rec, cfg_dir):
     return clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
 
 
-def record_autocompact(sid):
-    """The window orca-fleet's session record holds for this session (`trialWindow`, else the
-    older `autocompact` key), or None."""
+RECORDS = "~/.config/orca-strator/records"
+# Same patterns as orca-fleet's names.py (orca-move cannot import orca-fleet): keep them in step.
+_NAME = re.compile(r"^\s*(?P<base>[^#\u00b7]*?)\s*(?:#\s*(?P<n>\d+)\s*)?(?:\u00b7\s*(?P<label>.*?))?\s*$")
+_ORCH = re.compile(r"^Orchestrator\s+(?P<fleet>[a-z][a-z0-9-]*)$")
+
+
+def _record(sid):
     try:
-        rec = json.loads(Path("~/.config/orca-strator/records", f"{os.path.basename(sid)}.json").expanduser().read_text())
-        v = rec.get("trialWindow") or rec.get("autocompact")
-        return int(v) if v else None
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None
+        rec = json.loads(Path(RECORDS, f"{os.path.basename(sid)}.json").expanduser().read_text())
+        return rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
 
 
-def config_trial_window(name, cwd):
-    """The `compactTrial` window the project config gives this session name, or None: the Admiral
-    when `roles` lists `admiral`, an orchestrator when `roles` lists `orchestrator` or `fleets`
-    lists its fleet. Lanes and checkers never. A small copy of orca-fleet's `trial_window`, since
-    orca-move cannot import orca-fleet."""
-    if not name or not cwd:
-        return None
-    base = re.split(r"\s+#\d+", name.split("\u00b7")[0].strip())[0].strip()
-    words = base.split()
-    if not words:
-        return None
-    first = words[0].lower()
-    if first not in ("admiral", "orchestrator"):
-        return None
+def _role_and_fleet(name):
+    m = _NAME.match(name or "")
+    base = (m.group("base") if m else (name or "")).strip()
+    first = base.split()[0].lower() if base.split() else ""
+    om = _ORCH.match(base)
+    return first, (om.group("fleet") if om else None)
+
+
+def _project_config(cwd):
+    """(found, compactTrial dict) for the nearest .claude/orca-strator.json at or above cwd."""
+    if not cwd:
+        return False, {}
     try:
         p = Path(cwd).expanduser().resolve()
     except (OSError, RuntimeError):
-        return None
+        return False, {}
     for d in [p] + list(p.parents):
         f = d / ".claude" / "orca-strator.json"
         if f.is_file():
             try:
                 t = json.loads(f.read_text()).get("compactTrial") or {}
-            except (OSError, ValueError):
-                return None
-            break
-    else:
+            except (OSError, ValueError, AttributeError):
+                t = {}
+            return True, (t if isinstance(t, dict) else {})
+    return False, {}
+
+
+def config_trial_window(name, cwd, fleet=None):
+    """The `compactTrial` window the project config gives this session name, or None: the Admiral
+    when `roles` lists `admiral`, an orchestrator when `roles` lists `orchestrator` or `fleets`
+    lists its fleet. Lanes and checkers never. A copy of orca-fleet's `trial_window`."""
+    return _config_window(name, _project_config(cwd)[1], fleet)
+
+
+def _config_window(name, t, fleet=None):
+    role, name_fleet = _role_and_fleet(name)
+    if role not in ("admiral", "orchestrator"):
         return None
-    if not isinstance(t, dict) or not t.get("window"):
+    try:
+        window = int(t.get("window") or 0)
+    except (TypeError, ValueError):
+        return None
+    if window <= 0:
         return None
     roles = [r.lower() for r in (t.get("roles") or []) if isinstance(r, str)]
     fleets = [x for x in (t.get("fleets") or []) if isinstance(x, str)]
-    fleet = words[1] if first == "orchestrator" and len(words) == 2 else None
-    try:
-        window = int(t["window"])
-    except (TypeError, ValueError):
-        return None
-    if first == "admiral" and "admiral" in roles:
+    if role == "admiral" and "admiral" in roles:
         return window
-    if first == "orchestrator" and ("orchestrator" in roles or (fleet and fleet in fleets)):
+    if role == "orchestrator" and ("orchestrator" in roles or (fleet or name_fleet) in fleets):
         return window
     return None
 
 
+def record_autocompact(sid):
+    """The window orca-fleet's session record keeps for this session (`trialWindow`), or None."""
+    try:
+        return int(_record(sid).get("trialWindow") or 0) or None
+    except (TypeError, ValueError):
+        return None
+
+
 def trial_autocompact(sid, name=None, cwd=None):
-    """The window to resume with: the record's, else the config's for this name (a trial session
-    whose record predates the trial, or has none, is enrolled on its first move)."""
-    return record_autocompact(sid) or config_trial_window(name, cwd)
+    """The window to resume with, or None. The project config decides whenever one is found, so
+    removing `compactTrial` stops the trial on the next move; the record counts only where no
+    project config is found. Only the Admiral and orchestrators, never lanes or checkers."""
+    rec = _record(sid)
+    name = name or rec.get("name")
+    cwd = cwd or rec.get("cwd")
+    if _role_and_fleet(name)[0] not in ("admiral", "orchestrator"):
+        return None
+    found, t = _project_config(cwd)
+    if found:
+        return _config_window(name, t, rec.get("fleet"))
+    return record_autocompact(sid)
 
 
 def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):

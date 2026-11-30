@@ -314,14 +314,45 @@ class Resume(unittest.TestCase):
                 move.record_autocompact = real
 
     def test_body_keeps_the_trial_autocompact_window(self):
+        import tempfile, json as _j
         move.read_config = lambda: {}
-        real = move.record_autocompact
+        recs = {"abc": {"name": "Admiral #20", "trialWindow": 550000},
+                "lane": {"name": "Lane structure 680 #2 \u00b7 state file", "trialWindow": 550000},
+                "orch": {"name": "Orchestrator #3", "fleet": "structure"}}
+        real = move._record
         try:
-            move.record_autocompact = lambda sid: 550000 if sid == "abc" else None
+            move._record = lambda sid: recs.get(sid, {})
+            # no project config anywhere above /p: the record decides, for the Admiral only
             self.assertIn("--autocompact 550000 --resume abc", move.resume_body("/p", "/seat", "abc"))
             self.assertNotIn("--autocompact", move.resume_body("/p", "/seat", "xyz"))
+            self.assertNotIn("--autocompact", move.resume_body("/p", "/seat", "lane"))
+            with tempfile.TemporaryDirectory() as d:
+                os.makedirs(os.path.join(d, ".claude"))
+                cfg = os.path.join(d, ".claude", "orca-strator.json")
+                with open(cfg, "w") as f:
+                    _j.dump({"rules": "x"}, f)
+                # a config without compactTrial stops the trial, whatever the record says
+                self.assertNotIn("--autocompact", move.resume_body(d, "/seat", "abc"))
+                with open(cfg, "w") as f:
+                    _j.dump({"compactTrial": {"window": 550000, "fleets": ["structure"]}}, f)
+                # an old-style orchestrator name takes its fleet from the record
+                self.assertIn("--autocompact 550000", move.resume_body(d, "/seat", "orch", name="Orchestrator #3"))
+                with open(cfg, "w") as f:
+                    _j.dump({"compactTrial": {"window": "abc", "roles": ["admiral"]}}, f)
+                self.assertNotIn("--autocompact", move.resume_body(d, "/seat", "abc"))
+                with open(cfg, "w") as f:
+                    _j.dump([1, 2], f)
+                self.assertNotIn("--autocompact", move.resume_body(d, "/seat", "abc"))
         finally:
-            move.record_autocompact = real
+            move._record = real
+
+    def test_name_shapes_match_orca_fleet(self):
+        t = {"window": 550000, "roles": ["admiral"], "fleets": ["structure"]}
+        for name, want in [("Admiral#21", 550000), ("Orchestrator structure # 5", 550000),
+                           ("orchestrator structure #5", None), ("Orchestrator structure #5 \u00b7 roll up", 550000),
+                           ("Admiral #21 \u00b7 roll up", 550000), ("sprint 26 orchestrator", None),
+                           ("Checker A #17", None), ("", None), (None, None)]:
+            self.assertEqual(move._config_window(name, t), want, name)
 
     def test_body_sources_the_env_file_and_adds_chrome(self):
         move.read_config = lambda: {"resume_env_file": "/x/secrets.env"}
