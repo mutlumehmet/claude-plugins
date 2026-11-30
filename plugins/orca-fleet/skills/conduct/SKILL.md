@@ -321,6 +321,13 @@ only your fleet's). For each, report state and `context`:
   "compacting (window <n>)" and send no handover message. It still hands over on a named trigger
   (the person asks, a seat move fails, the trial is stopped). Lanes and checkers always hand over.
 
+**A yes on a head that moved.** Unless the rules file says otherwise, the person's yes to "merge
+when every check passes" still covers a PR whose head changed after the validator ran only when
+every commit after the yes only adds or fixes tests or resolves a merge conflict, a fresh validator
+run on the new head says SAFE, and the new commits add none of the kinds the rules file says to ask
+about first. Anything else stops and asks the person again, and red CI always stops. This is about
+when a yes already given still holds; the rules file still decides who may merge what.
+
 Then check the merge queue (messages "ready to merge #N, head <sha>, SAFE") and CI on the default
 branch with `watch-ci` if it is installed. Merge only as the rules file allows, and with several
 fleets only while you hold the merge lock. Close any session that handed over and whose successor

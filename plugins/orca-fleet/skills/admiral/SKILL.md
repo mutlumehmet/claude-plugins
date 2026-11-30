@@ -227,6 +227,12 @@ merge or release the person said yes to here, you carry out yourself (take the m
 rules file, release the lock, tell the fleet's orchestrator "merged #N as <sha>, the person's yes in
 the Admiral window"). Never pass a yes on as a message for another session to act on: in its window
 that is a relayed yes, which never counts.
+Unless the rules file says otherwise, the person's yes to "merge when every check passes" still
+covers a PR whose head changed after the validator ran only when every commit after the yes only
+adds or fixes tests or resolves a merge conflict, a fresh validator run on the new head says SAFE,
+and the new commits add none of the kinds the rules file says to ask about first. Anything else
+stops and asks the person again, and red CI always stops. This is about when a yes already given
+still holds; the rules file still decides who may merge what.
 
 ## Loops
 
