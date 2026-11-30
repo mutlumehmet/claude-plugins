@@ -88,6 +88,10 @@ working; update the note again just before starting the successor.
      --prompt "/orca-fleet:<conduct|join-lane|join-checker|admiral> <note path>"
    ```
 
+   Start the successor from the newest cache folder, not the load-time plugin root: a session that
+   has run for a while may hold an older `${CLAUDE_PLUGIN_ROOT}` (from 0.5.22 the script switches to
+   the newest copy by itself; an older copy does not).
+
    `--state-file` takes the path from your session record (`state_hook.py --show` prints it); the
    successor's record links back to you, so its first audit also covers what was typed to you after
    your last round. Without it, a fleet name still finds its role's file.
