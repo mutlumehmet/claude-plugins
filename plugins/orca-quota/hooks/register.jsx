@@ -188,9 +188,9 @@ async function readSettings($, home) {
   try {
     const yaml = await $.fs.read(home + '/.config/orca-strator/config.yaml')
     const auto = yaml.match(/^\s*auto_move\s*:\s*(true|false)\s*$/m)
-    const warn = yaml.match(/^\s*warn_percent\s*:\s*(\d+)\s*$/m)
+    const warn = yaml.match(/^\s*warn_percent\s*:\s*(\d+)\s*(#.*)?$/m)
     const refresh = yaml.match(/^\s*auto_refresh\s*:\s*(true|false)\s*$/m)
-    const handover = yaml.match(/^\s*handover_percent\s*:\s*(\d+)\s*$/m)
+    const handover = yaml.match(/^\s*handover_percent\s*:\s*(\d+)\s*(#.*)?$/m)
     return { auto: auto ? auto[1] === 'true' : undefined, warn: warn ? Number(warn[1]) : undefined, refresh: refresh ? refresh[1] === 'true' : undefined, handover: handover ? Number(handover[1]) : undefined }
   } catch {
     return {}

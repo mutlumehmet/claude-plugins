@@ -125,9 +125,9 @@ def placeable(rd, cfg):
     if rd["age"] is None or rd["age"] > TARGET_STALE_S:
         return False, rd["why"] or "no fresh reading"
     if rd["five"] is not None and rd["five"] >= cfg["place_stop_percent"]:
-        return False, f"5h at {rd['five']:.0f}%"
+        return False, f"5h at {int(rd['five'])}%"
     if rd["seven"] is not None and rd["seven"] >= cfg["place_weekly_stop_percent"]:
-        return False, f"7d at {rd['seven']:.0f}%"
+        return False, f"7d at {int(rd['seven'])}%"
     return True, "room"
 
 
@@ -225,7 +225,7 @@ def decide(src, sessions, readings, fams, log, now, cfg, serving, trial=in_trial
         head["verdict"] = "no 5-hour window on this plan: nothing to watch"
         return head
     if rd["five"] < cfg["handover_percent"]:
-        head["verdict"] = f"5h at {rd['five']:.0f}%, under {cfg['handover_percent']}%: nothing to do"
+        head["verdict"] = f"5h at {int(rd['five'])}%, under {cfg['handover_percent']}%: nothing to do"
         return head
     if not rd["fiveReset"]:
         head["verdict"] = "refused: the 5-hour reading has no reset time"
