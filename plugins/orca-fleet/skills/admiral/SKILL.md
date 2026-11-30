@@ -97,6 +97,24 @@ Run `fleets.py list` and `peers --json`. Then:
   `successor.py` refuses it too). For an account at or over it, or within 5 points under it, name
   its idle or small sessions (light work, low context) to move to an account with room at their
   next handover, and say so to their orchestrator; never move a busy session for this.
+- **5-hour window filling.** In every roll-up, for each account with busy sessions on it, work out
+  when its 5-hour use reaches 100% at the rate since the last roll-up (keep each account's reading
+  and time in your state file; after a window reset, or with no earlier reading, use the 5-hour
+  figure alone). The account is filling when that forecast comes before its window resets, or when
+  it is within 15 points of orca-move's `place_stop_percent` (default 75, so from 60%). For a
+  filling account, act in this roll-up; it is never "nothing to do": (1) start no more sessions on
+  it, even while the seat table still calls it placeable; (2) if another account is placeable and
+  not filling itself, tell the orchestrators to move the filling account's busy lanes there now by
+  an early handover, largest users first; (3) if the only accounts with 5-hour room are past the
+  weekly stop, ask the person once with buttons, giving each account's real weekly use: "Allow
+  starts past the weekly stop until <reset time>" (carried out with `successor.py --any-seat`) or
+  "Let them pause until <reset time>". The weekly stop is a safety margin the person can lift, not
+  the account's limit: say how much real weekly room is left. This comes before orca-quota's own
+  auto move at `handover_percent` (default 85), which moves one session at a time and cannot help a
+  session already at 100%: a session at 100% of its 5 hours cannot move itself, so this must happen
+  before the cap. Why: one evening every new lane went to the only placeable account, the roll-ups
+  forecast its 5-hour cap twice and called it nothing to decide, and six lanes froze mid-work for
+  three hours while three other accounts still had a quarter of their weekly limit left.
 - **Sessions in this project that belong to no fleet** (no fleet on their reporting line and no
   fleet in their name: independent sessions, and parent-line sessions whose parent is gone). The
   Admiral looks after them as the orchestrators look after lanes, but never gives them work:
