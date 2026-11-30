@@ -45,7 +45,7 @@ It refuses until preflight is clean (`--skip-preflight` overrides). Then it move
 
 "At its limit" means an orca-quota reading of 100% whose reset is still ahead, or `--assume-limited`. It prints one line per session, moved or skipped and why, then checks that each window it opened shows the session running on the target ("running on <twin>" or "NOT SEEN"), and moves the session it runs in last (through `switch`'s own exit). `--dry-run` prints the same lines and changes nothing.
 
-It ends other sessions' processes, so you run it yourself; a Claude session should hand you the line rather than run it. Because it cannot read another session's crons, its move notes say so, and `after-move` rebuilds the crons from the project's `.claude/orca-strator.json` by role (orchestrator, Admiral) and tells the session's reporting line its new address.
+It ends other sessions' processes, so you run it yourself; a Claude session should hand you the line rather than run it. Its move notes list each session's crons, read from the transcript (every CronCreate since the process started, minus CronDelete), and every session it sent a message to, so `after-move` recreates the crons whatever the role and tells all of them the new address. Only when a transcript cannot be read does the note say the crons are unknown, and `after-move` rebuilds them from the project's `.claude/orca-strator.json` by role. `preflight` compares MCP servers both ways: a server working on the source that the target does not list at all (an account connector such as one added in claude.ai) is a to-do, and servers only the target has are noted.
 
 `move-all` is for you to run. [`orca-quota`](../orca-quota)'s `/quota auto on` never runs it: it uses the five-hour watcher below.
 

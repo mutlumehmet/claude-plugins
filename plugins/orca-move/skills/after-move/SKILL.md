@@ -23,8 +23,10 @@ background jobs ended; its message address changed.
    Put any gap at the very top of the report, with the fix: "sign in to <server> on <account>
    with /mcp", or "run `move.py preflight <account> --fix` on the next move". Then carry on.
 3. **Crons:** recreate each one under `## Crons` with CronCreate, same schedule, same
-   recurring flag, same prompt. When the section says the crons are unknown (the note was written
-   by `move-all`, which ends sessions from outside and cannot read their crons), rebuild them by
+   recurring flag, same prompt, whatever this session's role (a lane's crons come back too).
+   `move-all` reads them from the transcript (every CronCreate since the process started, minus
+   CronDelete); "none" means there were none. Only when the section says the crons are unknown
+   (the transcript could not be read), rebuild them by
    role from the project's `.claude/orca-strator.json`, because that file is where every fleet's
    schedule is set:
    - an orchestrator (title `Orchestrator <fleet> #n`, or `Orchestrator #n` in a one-fleet project):
