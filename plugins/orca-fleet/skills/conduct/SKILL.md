@@ -95,7 +95,9 @@ refuses one whose label breaks the rule.
    row of that section, word for word. Ask the receiver of each row in the
    note's `## Sent to other sessions, not yet confirmed` whether it took it. When the person asks
    about something the note names only in passing, read the old orchestrator's transcript (path in
-   `## My transcript (backup)`, any seat) before answering.
+   `## My transcript (backup)`, any seat) before answering. Once the old orchestrator replies
+   "handed over, closing", read that transcript again for anything the person typed after its
+   note, and add each to the open-items file as yours.
 2. **Fleet:** (several fleets: only sessions of your fleet, as above.) List live sessions with `/orca-peers:peers` (or the `peers` skill; it covers every
    account). The fleet is the sessions in the note's sessions table, plus any live session whose
    title starts with one of the `fleet` prefixes in the config. There is no default prefix: other

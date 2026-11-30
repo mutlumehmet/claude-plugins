@@ -97,6 +97,13 @@ working; update the note again just before starting the successor.
    whoever it reports to by itself). Then delete your crons with
    CronDelete, reply "handed over, closing", and tell the person this window can be closed.
    Do not close it yourself.
+6. From the moment you start the successor, anything the person types in this window (a forked
+   subtask counts) is the successor's work. In the same turn: write it as an open-items row with
+   their words and the time, send the successor "new from the person in my window after handover:
+   <their words>, open item <id>, state <built / not built / waiting>" and wait for "taken", then
+   open your reply to the person with "Not built yet: <what>. <successor name> has it as <id>."
+   Never answer it only inside another reply. Why: an order typed 49 seconds after a takeover
+   reached no file and no successor.
 
 If no report arrives within a few minutes, say so to the person with the command to start it by
 hand, and keep the crons running.

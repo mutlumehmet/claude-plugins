@@ -39,7 +39,9 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
    Then read the old Admiral's transcript for the person's own messages since its last note
    (path in `## My transcript (backup)`; `sessionId` is in `~/.claude-<seat>/sessions/<pid>.json`,
    any seat on this machine) and compare them with the note's `## Asked by the person in this
-   window, not finished`; add any that are missing to the open-items file before you report.
+   window, not finished`; add any that are missing to the open-items file before you report, and
+   read it again once the old Admiral replies "handed over, closing", so an order typed after its
+   note is caught from this end too.
    Then work through the note's `## Sent to other sessions, not yet confirmed`: for each row, ask
    the receiver whether it took it, and treat it as yours until it says so. **The note is a
    summary; the old Admiral's transcript is the backup** (path in `## My transcript (backup)`,
