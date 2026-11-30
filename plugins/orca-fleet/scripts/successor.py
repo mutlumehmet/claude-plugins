@@ -193,7 +193,7 @@ def state_env(name, state_file, fleet, cwd):
     if fleet:
         out["ORCA_FLEET"] = fleet
     me = reporting.this_session()
-    if me and me.get("name") and names.parse(me["name"])[0] == names.parse(name)[0]:
+    if me and me.get("name") and session_record.same_line(me["name"], name):
         out["ORCA_PREVIOUS_SESSION"] = me["sessionId"]
     return out
 

@@ -78,7 +78,8 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
     """The record after this start. Pure apart from reading the existing record."""
     now = int(now or time.time())
     old = sr.load(sid)
-    if pid_rec and pid_rec.get("sessionId") != sid:
+    pid = (pid_rec or {}).get("pid")
+    if pid_rec and pid_rec.get("sessionId") != sid and source != "clear":
         pid_rec = None  # an ancestor's record (a headless child of a session): not this session's name
     rec = dict(old)
     name = (pid_rec or {}).get("name") or old.get("name")
@@ -89,7 +90,16 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
     rec.setdefault("startedAt", now)
     if source != "compact" or not old.get("lastFreshStartAt"):
         rec["lastFreshStartAt"] = now
-    use_env = interactive() and not old.get("stateFile")
+    if pid and source != "compact":
+        rec["pid"] = pid
+    if source == "clear" and not old:
+        before = cleared_from(pid, sid)  # /clear starts a new session id in the same process
+        if before:
+            for k in ("stateFile", "role", "fleet", "name", "worktree"):
+                if before.get(k) and not rec.get(k):
+                    rec[k] = before[k]
+            rec["previousSessionId"] = before["sessionId"]
+    use_env = interactive() and not old.get("stateFile") and source == "startup"
     if use_env and env.get("ORCA_STATE_FILE"):
         rec["stateFile"] = os.path.abspath(os.path.expanduser(env["ORCA_STATE_FILE"]))
     if use_env and env.get("ORCA_PREVIOUS_SESSION"):
@@ -107,6 +117,22 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
         if guess and guess.is_file():
             rec["stateFile"] = str(guess)
     return rec
+
+
+def cleared_from(pid, sid):
+    """The newest other record of the same claude process: the session a /clear left."""
+    if not pid:
+        return None
+    best = None
+    for p in sr.RECORDS_DIR.glob("*.json"):
+        try:
+            r = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if r.get("pid") == pid and r.get("sessionId") not in (None, sid):
+            if not best or (r.get("updatedAt") or 0) > (best.get("updatedAt") or 0):
+                best = r
+    return best
 
 
 def reporting_fleet(sid):
@@ -244,6 +270,10 @@ def cmd_new(name, cwd):
         print(f"Created {path}")
     else:
         print(f"Exists {path}")
+    me = reporting.this_session()  # your own file: record it now, not at the next start
+    if me and me.get("name") and sr.same_line(me["name"], name) and not sr.load(me["sessionId"]).get("stateFile"):
+        sr.update(me["sessionId"], stateFile=str(path))
+        print(f"Recorded as this session's state file ({me['sessionId'][:8]})")
     return 0
 
 

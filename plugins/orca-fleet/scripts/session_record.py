@@ -122,6 +122,23 @@ def state_file_for(name, cwd):
     return d / f"{slug}.md"
 
 
+def same_line(old_name, new_name):
+    """True when new_name continues old_name's role (a handover), also across the rename a fleet
+    brings (`Lane 38 #4` -> `Lane v1 38 #5`, `sprint 26 orchestrator` -> `Orchestrator v1 #27`)."""
+    a, b = names.parse(old_name or "")[0].lower(), names.parse(new_name or "")[0].lower()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    la, lb = names.lane_number(old_name or ""), names.lane_number(new_name or "")
+    if la or lb:
+        return bool(la and la == lb)
+    if "orchestrator" in a and "orchestrator" in b:
+        fa, fb = names.fleet_of(old_name or ""), names.fleet_of(new_name or "")
+        return fa is None or fa == fb
+    return False
+
+
 def device():
     return socket.gethostname().split(".")[0]
 

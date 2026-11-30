@@ -82,7 +82,7 @@ Run `fleets.py list` and `peers --json`. Then:
 
 - **Each fleet's orchestrator:** gone with no successor: tell the person, with the command to start one
   from its newest handoff note (`successor.py --name "Orchestrator <id> #<n+1>" --fleet <id>
-  --prompt "/orca-fleet:conduct --fleet <id> <note>"`); start it yourself only if the person said so
+  --state-file "<its state file>" --prompt "/orca-fleet:conduct --fleet <id> <note>"`); start it yourself only if the person said so
   this session. Past `handover.prepare` or `handover.start`: tell it, as `conduct status` does for lanes.
   Never nudge its lanes yourself; that is its job.
 - **Sessions in this project that belong to no fleet** (no fleet on their reporting line and no
@@ -127,7 +127,7 @@ Run `fleets.py list` and `peers --json`. Then:
 - **Checker pool:** count ledger rows without a result. More than about five per live checker, or a
   row waiting over an hour: start another checker (no upper limit; the person says when the machine
   slows): `successor.py --name "Checker <next letter> · <label>" --reports-to admiral --prompt
-  "/orca-fleet:join-checker <brief>"`. A queue empty for two rounds: close extra checkers down to
+  "/orca-fleet:join-checker <brief>"` (checkers keep no state file). A queue empty for two rounds: close extra checkers down to
   `checkers.min` (message "Close now", wait for `parked`, then `fleets.py close`).
 - **Budgets:** CI minutes or spend, account limits (`/orca-quota` if installed). Close to a limit:
   tell the person and propose which fleet pauses; pausing is an Admiral order to that orchestrator
@@ -140,7 +140,7 @@ the person reads those in that fleet's window. A detail belongs in the roll-up o
 the person or crosses fleets.
 
 - **State files:** run your own state audit first (see State file). Once a week (the first roll-up
-  on Monday), run `state_audit.py --week --out <handoffDir>/state/scorecard-<date>.md` and grade the
+  on Monday), run `state_audit.py --week --out <stateDir>/scorecard-<date>.md` (stateDir as in the project config) and grade the
   "no-ask" lines of every orchestrator and lane: a real ask counts as missing. Your own lines are
   graded by an orchestrator you ask, never by you.
 
@@ -169,8 +169,9 @@ a compaction or a handover. If it does not exist yet:
    orders file `<handoffDir>/<id>-orders.md`, cron minutes offset from the other fleets so crons do
    not fire together), and the orchestrator brief from `templates/brief.md` (what this fleet builds,
    its Done when list, the lanes to start first, the rules file). Write them after the yes; create the orders file from the template.
-3. Start its orchestrator: `successor.py --name "Orchestrator <id> #1" --fleet <id> --cwd
-   "<project>" --prompt "/orca-fleet:conduct --fleet <id> <brief path>"`.
+3. Create its state file, `state_hook.py --new "Orchestrator <id> #1" --cwd "<project>"`, then start
+   its orchestrator: `successor.py --name "Orchestrator <id> #1" --fleet <id> --cwd "<project>"
+   --state-file "<path printed>" --prompt "/orca-fleet:conduct --fleet <id> <brief path>"`.
 4. Add an Admiral orders entry: "fleet <id> started: <label>". Wait for the orchestrator's first line.
 
 ## `close-fleet <id>`

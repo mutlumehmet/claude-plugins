@@ -248,6 +248,17 @@ class Hook(Tmp):
         out = self.run_hook("startup", {"ORCA_STATE_FILE": str(sf)})
         self.assertIn("Open asks", out["hookSpecificOutput"]["additionalContext"])
 
+    def test_clear_links_to_session_before(self):
+        sf = self.project / "s.md"
+        sf.write_text(STATE)
+        sr.update(OTHER, pid=4242, stateFile=str(sf), role="lane", name="Lane x 1")
+        stdin = json.dumps({"session_id": SID, "source": "clear", "cwd": str(self.project)})
+        with mock.patch.object(state_hook.reporting, "this_session", return_value={"name": "Lane x 1", "sessionId": OTHER, "pid": 4242}):
+            out = state_hook.run_hook(stdin, {"ORCA_PREVIOUS_SESSION": "stale"})
+        rec = sr.load(SID)
+        self.assertEqual((rec["previousSessionId"], rec["stateFile"]), (OTHER, str(sf)))
+        self.assertIn("Open asks", out["hookSpecificOutput"]["additionalContext"])
+
     def test_print_mode_ignores_env(self):
         sf = self.project / "s.md"
         sf.write_text(STATE)

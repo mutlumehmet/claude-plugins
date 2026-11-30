@@ -298,7 +298,9 @@ branch with `watch-ci` if it is installed. Merge only as the rules file allows, 
 fleets only while you hold the merge lock. Close any session that handed over and whose successor
 has reported in (see Starting and closing lanes). Report each piece of work
 against its Done when list (lines that hold, lines left). Run your own state audit (see State file)
-and fix every MISSING line before you give the status.
+and fix every MISSING line before you give the status. When the Admiral asks you to grade its
+scorecard lines, mark each of its "no-ask" messages as an ask or not and send the result back; a
+real ask counts as missing.
 
 Before any line goes under 'waiting on you' (a sign-in, a code, a click, a test), and again every
 round it is still there, do three checks. (1) Route round it: is there a way that needs nothing from
