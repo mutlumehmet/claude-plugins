@@ -32,7 +32,7 @@ a seat where Remote Control is not allowed. (--remote-control is still accepted,
 Seat check: before anything opens, the target account (--account, else this session's own) is
 checked with orca-move's `watch.py seats --json`, the same reading the five-hour watcher uses. An
 account that is not placeable (its 5-hour use at or over place_stop_percent, its 7-day use at or
-over 70%, or no fresh reading) is refused with exit 3, and the message names the accounts that do
+over place_weekly_stop_percent (70% by default), or no fresh reading) is refused with exit 3, and the message names the accounts that do
 have room; nothing opens. --any-seat starts it anyway (for the person). Every decision, started or
 refused, is one JSON line in ~/.config/orca-strator/moves/place.log (not on --dry-run). Without
 orca-move installed, or when no account has a quota reading at all (orca-quota not set up), it says

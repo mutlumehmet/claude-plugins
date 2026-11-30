@@ -119,6 +119,33 @@ class Decide(unittest.TestCase):
         self.assertIn("nothing to watch", run({"a": rd(None), "b": rd(5), "c": rd(5)})["verdict"])
 
 
+class WeeklyStop(unittest.TestCase):
+    def test_default_is_70(self):
+        self.assertEqual(watch.DEFAULTS["place_weekly_stop_percent"], 70)
+        self.assertFalse(watch.placeable(rd(10, seven=70), CFG)[0])
+        self.assertTrue(watch.placeable(rd(10, seven=69), CFG)[0])
+
+    def test_config_key_moves_the_stop(self):
+        cfg = dict(CFG, place_weekly_stop_percent=80)
+        self.assertTrue(watch.placeable(rd(10, seven=75), cfg)[0])
+        self.assertEqual(watch.placeable(rd(10, seven=80), cfg), (False, "7d at 80%"))
+
+    def test_bad_value_takes_the_default(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfgfile = os.path.join(d, "config.yaml")
+            with open(cfgfile, "w") as f:
+                f.write("place_weekly_stop_percent: lots\n")
+            old = watch.CONFIG
+            watch.CONFIG = watch.Path(cfgfile)
+            try:
+                self.assertEqual(watch.read_config()["place_weekly_stop_percent"], 70)
+                with open(cfgfile, "w") as f:
+                    f.write("place_weekly_stop_percent: 60\n")
+                self.assertEqual(watch.read_config()["place_weekly_stop_percent"], 60)
+            finally:
+                watch.CONFIG = old
+
+
 class EndToEnd(unittest.TestCase):
     """The command: reads files, runs a fake peers in the C locale, logs every action."""
 

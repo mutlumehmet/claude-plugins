@@ -12,6 +12,7 @@ own line only: a "move" runs `/orca-move:switch <target>` (the normal `go` path,
 
 Rules (config.yaml keys, defaults in brackets):
   place_stop_percent [75]   at or over it, no new session is placed on the account
+  place_weekly_stop_percent [70]   the same for the 7-day window
   handover_percent   [85]   at or over it, the watcher acts:
     - an IDLE session with no background command, no local server and under
       max_context_tokens [300000] is moved to the target;
@@ -22,7 +23,7 @@ Rules (config.yaml keys, defaults in brackets):
   moved or asked when the reset is under 45 minutes away; a session moved in the last 2 hours
   stays; the target must be a twin with a reading under 75 minutes old (orca-quota refreshes an
   idle account hourly), under place_stop_percent of its 5-hour
-  window (or none on its plan) and under 70% of its 7-day window, or nothing moves and the person
+  window (or none on its plan) and under place_weekly_stop_percent of its 7-day window, or nothing moves and the person
   is told. Sessions are listed with orca-peers in the C locale; an empty list is a failure.
   Every decision that acts is logged to ~/.config/orca-strator/moves/watch.log (one JSON a line).
 
@@ -52,8 +53,8 @@ STALE_S = 15 * 60
 TARGET_STALE_S = 75 * 60  # a twin nobody uses is refreshed hourly by orca-quota, so allow that
 RESET_SOON_S = 45 * 60
 STAY_S = 2 * 3600
-WEEKLY_MAX = 70
-DEFAULTS = {"place_stop_percent": 75, "handover_percent": 85, "max_context_tokens": 300000}
+DEFAULTS = {"place_stop_percent": 75, "place_weekly_stop_percent": 70, "handover_percent": 85,
+            "max_context_tokens": 300000}
 BUSY = ("busy", "shell")
 
 
@@ -120,7 +121,7 @@ def placeable(rd, cfg):
         return False, rd["why"] or "no fresh reading"
     if rd["five"] is not None and rd["five"] >= cfg["place_stop_percent"]:
         return False, f"5h at {rd['five']:.0f}%"
-    if rd["seven"] is not None and rd["seven"] >= WEEKLY_MAX:
+    if rd["seven"] is not None and rd["seven"] >= cfg["place_weekly_stop_percent"]:
         return False, f"7d at {rd['seven']:.0f}%"
     return True, "room"
 
@@ -296,7 +297,8 @@ def main(argv):
             for r in rows:
                 five = "·" if r["five"] is None else f"{r['five']:.0f}%"
                 seven = "·" if r["seven"] is None else f"{r['seven']:.0f}%"
-                print(f"{r['account']:<10} 5h {five:<5} 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}")
+                reset = time.strftime("%H:%M", time.localtime(r["fiveReset"])) if r.get("fiveReset") else "·"
+                print(f"{r['account']:<10} 5h {five:<5} (resets {reset}) 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}")
         return 0
     src = opt("--account") or current_account()
     if src not in fams:
