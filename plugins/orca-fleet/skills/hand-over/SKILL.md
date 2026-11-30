@@ -100,10 +100,12 @@ working; update the note again just before starting the successor.
 6. From the moment you start the successor, anything the person types in this window (a forked
    subtask counts) is the successor's work. In the same turn: write it as an open-items row with
    their words and the time, send the successor "new from the person in my window after handover:
-   <their words>, open item <id>, state <built / not built / waiting>" and wait for "taken", then
-   open your reply to the person with "Not built yet: <what>. <successor name> has it as <id>."
-   Never answer it only inside another reply. Why: an order typed 49 seconds after a takeover
-   reached no file and no successor.
+   <their words>, open item <id>, state <built / not built / waiting>; reply 'taken'", and open
+   your reply to the person with "Not built yet: <what>. <successor name> has it as <id>." (for a
+   built or waiting item, say that state instead of "Not built yet"). Never answer it only inside
+   another reply. Then wait for "taken"; with none after a few minutes, resend once, then tell the
+   person which window holds it. Why: an order typed 49 seconds after a takeover reached no file
+   and no successor.
 
-If no report arrives within a few minutes, say so to the person with the command to start it by
-hand, and keep the crons running.
+If no "took over" report (step 5) arrives within a few minutes, say so to the person with the
+command to start the successor by hand, and keep the crons running.

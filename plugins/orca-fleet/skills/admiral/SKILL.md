@@ -40,7 +40,7 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
    (path in `## My transcript (backup)`; `sessionId` is in `~/.claude-<seat>/sessions/<pid>.json`,
    any seat on this machine) and compare them with the note's `## Asked by the person in this
    window, not finished`; add any that are missing to the open-items file before you report, and
-   read it again once the old Admiral replies "handed over, closing", so an order typed after its
+   read that transcript again once the old Admiral replies "handed over, closing", so an order typed after its
    note is caught from this end too.
    Then work through the note's `## Sent to other sessions, not yet confirmed`: for each row, ask
    the receiver whether it took it, and treat it as yours until it says so. **The note is a
@@ -102,13 +102,15 @@ Run `fleets.py list` and `peers --json`. Then:
   they already settled. Put the rest in the roll-up, one line each: the question, where it is
   recorded, which window waits on it and what is stuck behind it. A session that peers shows
   `waiting` with no such line: name it too. Read the decision channel itself every round, and the
-  waiting table of each orchestrator's newest handoff note; do not rely on lines sent to you. The
-  roll-up carries the line `decision channel read: N open` (also when N is 0); a roll-up without it
-  is not finished. Every open row is repeated in every roll-up and every takeover report until the
-  person answers or drops it, oldest first, with its age and what is held behind it (`asked 3 days
-  ago, in <window>: <question>; held: <work>`). A row that holds work is also copied into this
-  note's waiting section, whichever window asked it. Why: a question recorded once in a fleet window
-  sat three days with a finished plan behind it, because no roll-up repeated it.
+  `## Waiting on the person` and `## Waiting on the person's yes in this window` sections of each
+  orchestrator's newest handoff note; do not rely on lines sent to you. The roll-up carries the line
+  `decision channel read: N open` (also when N is 0); a roll-up without it is not finished. Every
+  open row is repeated in every roll-up and every takeover report until the person answers or drops
+  it, oldest first, with its age and what is held behind it (`asked 3 days ago, in <window>:
+  <question>; held: <work>`). A row that holds work is also copied into the next Admiral handoff
+  note's `## Waiting on the person's yes in this window`, whichever window asked it. Why: a question
+  recorded once in a fleet window sat three days with a finished plan behind it, because no roll-up
+  repeated it.
 - **Merge lock:** `fleets.py lock show`. Held past its time by a session that is gone: break it
   (`lock break --by "<your name>"`) and tell that fleet's orchestrator. When you take it yourself,
   run `lock take` on its own and check its exit code; never pipe it before `&&` (the pipe hides a
