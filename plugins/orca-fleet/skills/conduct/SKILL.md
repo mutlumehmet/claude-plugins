@@ -95,7 +95,9 @@ refuses one whose label breaks the rule.
    row of that section, word for word. Ask the receiver of each row in the
    note's `## Sent to other sessions, not yet confirmed` whether it took it. When the person asks
    about something the note names only in passing, read the old orchestrator's transcript (path in
-   `## My transcript (backup)`, any seat) before answering.
+   `## My transcript (backup)`, any seat) before answering. Once the old orchestrator replies
+   "handed over, closing", read that transcript again for anything the person typed after its
+   note, and add each to the open-items file as yours.
 2. **Fleet:** (several fleets: only sessions of your fleet, as above.) List live sessions with `/orca-peers:peers` (or the `peers` skill; it covers every
    account). The fleet is the sessions in the note's sessions table, plus any live session whose
    title starts with one of the `fleet` prefixes in the config. There is no default prefix: other
@@ -265,6 +267,13 @@ Done when list and the live source. Fix what it finds, then send. Without a vali
 line against the live source yourself and say what you checked. Simple single-source replies
 ("merged #N", "the default branch is green", "X confirmed by Y") skip the check.
 
+A link or build handed to the person to test is such an answer. Before you send it, or relay a
+lane's 'they can test now', hold the lane's evidence for every screen you name: a screenshot or
+measurement taken on this build, per Done when line. A Done when line that says 'same on A, B and C'
+needs one result per screen; 'shared code' is not a result. If a screen was not run (no sign-in, no
+data, test cannot run), either wait for the run, or send the link with that line first: 'Not checked
+by us: <screen>, because <reason>'. Never drop a lane's 'can't run it yet' when relaying.
+
 ## `status` round
 
 Run peers with `--json` and keep this fleet's sessions (as in step 2 above; with several fleets,
@@ -280,8 +289,22 @@ Then check the merge queue (messages "ready to merge #N, head <sha>, SAFE") and 
 branch with `watch-ci` if it is installed. Merge only as the rules file allows, and with several
 fleets only while you hold the merge lock. Close any session that handed over and whose successor
 has reported in (see Starting and closing lanes). Report each piece of work
-against its Done when list (lines that hold, lines left). Give the person a
-status of at most six lines, and only when something changed in your fleet or something waits on
+against its Done when list (lines that hold, lines left).
+
+Before any line goes under 'waiting on you' (a sign-in, a code, a click, a test), and again every
+round it is still there, do three checks. (1) Route round it: is there a way that needs nothing from
+the person (a browser of theirs that is already signed in and that a session can drive, a test
+account, a read-only tool)? Check your tools and the project's browser and sign-in rules; if one
+exists, tell the lane to use it and drop the line. (2) What does not depend on it: a lane waiting on
+the person for one step (for example a measurement) still does everything else it was told to do.
+After you pass on the person's 'go' or 'fix it', the lane must acknowledge and start; one round
+later look at its worktree (git status, file times) and report 'applied' or 'not applied' as
+measured. (3) Second ask: if the same ask is about to reach the person a second time, stop and find
+another route first; never send the same ask a third time. The nudge rule 'never nudge a waiting
+session' covers only a session that peers shows `waiting` (a question box, which reads no messages)
+or a lane with nothing else to do.
+
+Give the person a status of at most six lines, and only when something changed in your fleet or something waits on
 them; other fleets' news stays out (see Talking to other fleets). Open questions for the person
 (yours and your lanes', from the decision channel) go in that status, one line each, so they are
 seen without a box.
