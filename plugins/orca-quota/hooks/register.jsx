@@ -5,11 +5,13 @@
 // them all (folded to one button when you want it out of the way), /quota
 // prints them, and a toast warns once when this account passes the threshold,
 // naming the account in its family with the most room left. It never reads
-// login tokens. It moves a session only when you turned that on with
-// /quota auto on: then, at the warning level, the first session of the account to
-// get there runs orca-move's move-all for every session of the account (itself last), so
-// none of them reaches the hard limit; without move-all it runs /orca-move:switch for this
-// session only. The twin with most room is the target. An account with no
+// login tokens. It acts only when you turned that on with /quota auto on: then, once this
+// account passes handover_percent (85) of its 5-hour window, each session asks orca-move's
+// watch.py what it should do and acts on its own line only: an idle, light session with
+// nothing running moves with /orca-move:switch; a busy one is asked once to hand over to a
+// fresh session on the twin (/orca-fleet:hand-over start --account <twin>); the rest wait for
+// the reset. watch.py holds the guards (fresh reading, reset not near, no move back within 2h,
+// a twin with room) and logs every action. Nothing moves a whole account. An account with no
 // session running keeps its last reading, so the band dims a reading older
 // than an hour and shows its age. Each window on the band carries its time to
 // reset (↻40m), from the reset time saved with the reading. Auto refresh (on by
@@ -23,13 +25,17 @@ const REFRESH_MS = 20000
 const STALE_MS = 3600000 // older readings are dimmed on the band, with their age
 
 let warnAt = 85
+let handoverAt = 85 // handover_percent in config.yaml; watch.py reads the same key
 let me = null // { id, family }
 let accounts = [] // [{ id, configDir, family }] from accounts_file, when set
 let dir = null
 let cache = { at: 0, rows: [] }
 let warned = {} // window kind -> true while over the threshold
-let auto = false // /quota auto on: move this session by itself at the warning level
-let moving = false // one automatic move per session
+let auto = false // /quota auto on: move this session by itself at handover_percent
+let moving = false // one automatic move or hand-over request per session
+let watching = false
+const WATCH_EVERY_MS = 10 * 60000
+const HANDOVER = 'orca-fleet:hand-over'
 const MOVE = 'orca-move:switch'
 let refresh = true // /quota refresh off: never run a prompt in another account
 let child = false // this session is itself a refresh run: it never starts another
@@ -45,7 +51,7 @@ const HELP = [
   '/quota warn <50-99>: warn when this account passes that percent',
   '/quota hide: fold the band to one button',
   '/quota show: open the band again',
-  '/quota auto on: at the warning level, move every session of this account to the twin with most room (needs orca-move)',
+  '/quota auto on: past 85% of the 5-hour window, idle light sessions move to the twin with room and busy ones are asked to hand over (needs orca-move)',
   '/quota auto off: only warn (the default)',
   '/quota refresh on: refresh accounts idle for over an hour on this machine, one tiny prompt each (the default)',
   '/quota refresh off: never run anything in another account',
@@ -64,6 +70,8 @@ export function register(on) {
     if (!child) {
       $.clock.after(REFRESH_FIRST_MS, () => { void refreshIdle($) })
       $.clock.every(REFRESH_EVERY_MS, () => { void refreshIdle($) })
+      // Session states change without a new reading (a busy session goes idle): ask again while over
+      $.clock.every(WATCH_EVERY_MS, async () => { await load($, true); if (auto && overHandover(await $.clock.now())) void watchSelf($) })
     }
     return next(e)
   })
@@ -73,6 +81,8 @@ export function register(on) {
       await setup($)
       await save($, e.rateLimits)
       await warn($, e.rateLimits)
+      lastLimits = e.rateLimits || []
+      if (auto && overHandover(await $.clock.now())) $.clock.after(1000, () => { void watchSelf($) })
     }
     return next(e)
   })
@@ -95,7 +105,7 @@ export function register(on) {
       if (want === auto) return { text: 'Auto move is already ' + value + '.' }
       auto = want
       await $.store.set('auto', want)
-      return { text: want ? 'Auto move on: at ' + warnAt + '% every session of this account moves to the twin with most room.' : 'Auto move off: it only warns.' }
+      return { text: want ? 'Auto move on: past 85% of the 5-hour window, idle light sessions move to the twin with room and busy ones are asked to hand over.' : 'Auto move off: it only warns.' }
     }
     if (word === 'refresh') {
       if (value !== 'on' && value !== 'off') return { text: 'Use /quota refresh on or /quota refresh off. Now: ' + (refresh ? 'on' : 'off') + '.' }
@@ -162,6 +172,7 @@ async function setup($) {
   else if (shared.warn >= 50 && shared.warn <= 99) warnAt = shared.warn
   const a = await $.store.get('auto')
   auto = typeof a === 'boolean' ? a : shared.auto === true
+  if (shared.handover >= 50 && shared.handover <= 99) handoverAt = shared.handover
   const f = await $.store.get('refresh')
   refresh = typeof f === 'boolean' ? f : shared.refresh !== false
   const cfg = clean((await $.env.get('CLAUDE_CONFIG_DIR')) || home + '/.claude', home)
@@ -179,7 +190,8 @@ async function readSettings($, home) {
     const auto = yaml.match(/^\s*auto_move\s*:\s*(true|false)\s*$/m)
     const warn = yaml.match(/^\s*warn_percent\s*:\s*(\d+)\s*$/m)
     const refresh = yaml.match(/^\s*auto_refresh\s*:\s*(true|false)\s*$/m)
-    return { auto: auto ? auto[1] === 'true' : undefined, warn: warn ? Number(warn[1]) : undefined, refresh: refresh ? refresh[1] === 'true' : undefined }
+    const handover = yaml.match(/^\s*handover_percent\s*:\s*(\d+)\s*$/m)
+    return { auto: auto ? auto[1] === 'true' : undefined, warn: warn ? Number(warn[1]) : undefined, refresh: refresh ? refresh[1] === 'true' : undefined, handover: handover ? Number(handover[1]) : undefined }
   } catch {
     return {}
   }
@@ -249,13 +261,6 @@ async function warn($, rateLimits) {
     const best = others.map(r => ({ r, used: Math.max(...WINDOWS.map(([k]) => live(r, k, now) ?? 0)) }))
       .sort((a, b) => a.used - b.used)[0]
     const tip = best ? ' ' + best.r.id + ' is at ' + Math.round(best.used) + '%.' : ''
-    if (auto && best && best.used < warnAt && !moving) {
-      moving = true
-      $.ui.toast(me.id + ' is at ' + Math.round(w.percentUsed) + '% of its ' + label + ' limit. Moving this session to ' + best.r.id + ' (' + Math.round(best.used) + '%).', { timeoutMs: 12000 })
-      // Outside the hook: a command the turn would wait on is refused, and orca-move runs once the session is idle
-      $.clock.after(1000, () => { void moveTo($, best.r.id) })
-      continue
-    }
     $.ui.toast(me.id + ' is at ' + Math.round(w.percentUsed) + '% of its ' + label + ' limit.' + tip, { timeoutMs: 12000 })
   }
 }
@@ -313,49 +318,84 @@ async function claimFile($, path, now) {
   }
 }
 
-// Moves the whole account in one go when orca-move has said where its move.py lives: every session
-// of this account reaches the warning level at about the same time, so the first one to claim the
-// account runs `move.py move-all` for all of them (itself last) and the others leave it to that run.
-// Without that file it falls back to moving just this session with /orca-move:switch.
-async function moveTo($, target) {
-  if (await moveAll($, target)) return
-  try {
-    const known = (await $.command.list()).some(c => c.name === MOVE)
-    if (!known) throw new Error('missing')
-    await $.command.run({ command: MOVE, args: target })
-  } catch {
-    moving = false
-    $.ui.toast('Auto move needs the orca-move plugin in this session. Install orca-move, or run /orca-move:switch ' + target + ' yourself.', { timeoutMs: 15000 })
-  }
+let lastLimits = []
+
+// Over when this account's shared reading (written by any of its sessions) is past the level and
+// its window has not reset; an idle session with no turn of its own still sees it
+let toldAt = {} // message -> time it was last shown, so a repeated refusal toasts once an hour
+function overHandover(now) {
+  const row = (cache.rows || []).find(r => r.id === (me && me.id))
+  const w = row && row.windows && row.windows.five_hour
+  if (w && !(w.resetsAt && Date.parse(w.resetsAt) <= now)) return w.percent >= handoverAt
+  const l = lastLimits.find(x => x.kind === 'five_hour')
+  return Boolean(l) && !(l.resetsAt && Date.parse(l.resetsAt) <= now) && l.percentUsed >= handoverAt
 }
 
-async function moveAll($, target) {
-  const moves = home + '/.config/orca-strator/moves'
-  let script = ''
-  try {
-    script = String(await $.fs.read(moves + '/move-py')).trim()
-  } catch {
-    return false
-  }
-  if (!script.endsWith('move.py')) return false
+// key: what makes two toasts the same; defaults to the text. Pass a stable key when the text
+// carries a changing detail (a reading's age), or the toast repeats every tick.
+async function tellOnce($, text, key = text) {
   const now = await $.clock.now()
-  if (!(await claimFile($, moves + '/move-all-' + me.id + '.json', now))) {
-    $.ui.toast('Another session of ' + me.id + ' is already moving every session to the twin with room.', { timeoutMs: 12000 })
-    return true
-  }
-  $.ui.toast('Moving every session of ' + me.id + ' to ' + target + ' (this one last).', { timeoutMs: 12000 })
+  if (toldAt[key] && now - toldAt[key] < STALE_MS) return
+  toldAt[key] = now
+  $.ui.toast(text, { timeoutMs: 15000 })
+}
+
+// Asks orca-move's watch.py (next to move.py, whose path orca-move writes to moves/move-py) what
+// this session should do, and acts on its own line only. Never a whole account. Outside the hook:
+// a command the turn would wait on is refused, and the command runs once the session is idle.
+async function watchSelf($) {
+  if (moving || watching || child) return
+  watching = true
   try {
-    const ran = await $.process.run(['python3', '-I', script, 'move-all', target, '--account', me.id, '--wait', '60'],
-      { cwd: moves, timeoutMs: 600000 })
-    if (ran.exitCode !== 0) {
-      $.ui.log('orca-quota: move-all exited ' + ran.exitCode + ': ' + ran.stdout + ran.stderr, { to: 'debug' })
-      return false
+    // /quota auto off in another session of this account counts here too
+    const a = await $.store.get('auto')
+    if (typeof a === 'boolean') auto = a
+    if (!auto) return
+    const moves = home + '/.config/orca-strator/moves'
+    let script = ''
+    try { script = String(await $.fs.read(moves + '/move-py')).trim() } catch {}
+    const watchPy = script.replace(/move\.py$/, 'watch.py')
+    if (!script.endsWith('move.py') || !(await $.fs.exists(watchPy))) {
+      await tellOnce($, me.id + ' is past ' + handoverAt + '% of its 5h limit, but auto move needs orca-move 0.4.0 or later (watch.py not found). Update orca-move, or move with /orca-move:switch.')
+      return
     }
-    $.ui.log('orca-quota: ' + ran.stdout, { to: 'debug' })
-    return true
-  } catch (err) {
-    $.ui.log('orca-quota: could not run move-all: ' + err, { to: 'debug' })
-    return false
+    const sid = await $.session.id()
+    let ran
+    try {
+      ran = await $.process.run(['python3', '-I', watchPy, 'watch', '--account', me.id, '--session', sid], { cwd: moves, timeoutMs: 120000 })
+    } catch (err) {
+      $.ui.log('orca-quota: could not run watch.py: ' + err, { to: 'debug' })
+      return
+    }
+    const lines = String(ran.stdout || '').trim().split('\n')
+    const last = lines[lines.length - 1] || ''
+    $.ui.log('orca-quota watch: ' + ran.stdout + ran.stderr, { to: 'debug' })
+    if (ran.exitCode === 1) {
+      await tellOnce($, me.id + ': the seat watcher refused (' + (lines[0] || 'no reason') + '). Nothing moves; check /quota.', me.id + ':refused')
+      return
+    }
+    if (ran.exitCode === 4) {
+      await tellOnce($, me.id + ' is past ' + handoverAt + '% of its 5h limit and no twin has room: every session waits for the reset.')
+      return
+    }
+    if (ran.exitCode !== 0 && ran.exitCode !== 3) {
+      await tellOnce($, me.id + ': the seat watcher failed (exit ' + ran.exitCode + '). Nothing moves; check /quota.')
+      return
+    }
+    const m = last.match(/^(move|ask) (\S+)$/)
+    if (ran.exitCode !== 0 || !m) return // stays or waits for the reset
+    const [, action, target] = m
+    const command = action === 'move' ? MOVE : HANDOVER
+    const known = (await $.command.list()).some(c => c.name === command)
+    if (!known) {
+      $.ui.toast(me.id + ' is past ' + handoverAt + '% of its 5h limit. Run /' + command + (action === 'move' ? ' ' + target : ' start --account ' + target) + ' (the plugin for it is not loaded here).', { timeoutMs: 20000 })
+      return
+    }
+    moving = true
+    $.ui.toast(me.id + ' is past ' + handoverAt + '% of its 5h limit. ' + (action === 'move' ? 'This idle session moves to ' + target + '.' : 'Asking this session to hand over to a fresh one on ' + target + ' at its next safe point.'), { timeoutMs: 15000 })
+    await $.command.run({ command, args: action === 'move' ? target : 'start --account ' + target })
+  } finally {
+    watching = false
   }
 }
 

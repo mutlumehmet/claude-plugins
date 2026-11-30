@@ -47,7 +47,23 @@ It refuses until preflight is clean (`--skip-preflight` overrides). Then it move
 
 It ends other sessions' processes, so you run it yourself; a Claude session should hand you the line rather than run it. Because it cannot read another session's crons, its move notes say so, and `after-move` rebuilds the crons from the project's `.claude/orca-strator.json` by role (orchestrator, Admiral) and tells the session's reporting line its new address.
 
-With [`orca-quota`](../orca-quota)'s `/quota auto on`, the first session of an account to reach the warning level runs `move-all` for the whole account, so no session reaches the hard limit.
+`move-all` is for you to run. [`orca-quota`](../orca-quota)'s `/quota auto on` never runs it: it uses the five-hour watcher below.
+
+## The five-hour watcher: `watch.py`
+
+```
+python3 -I <orca-move>/skills/switch/scripts/watch.py seats [--json]
+python3 -I <orca-move>/skills/switch/scripts/watch.py watch [--account <id>] [--session <id>] [--json] [--dry-run]
+```
+
+`seats` lists every account with its 5-hour and 7-day use, the age of its reading, and whether a new session may start there (fresh reading, 5-hour under `place_stop_percent`, 75% by default, 7-day under 70%). `watch` decides, for every live session of the account (listed with orca-peers in the C locale), what it should do once the account passes `handover_percent` (85%) of its 5-hour window, busiest first:
+
+- **move**: idle, no background command, nothing under it listening on a TCP port, under `max_context_tokens` (300000).
+- **ask**: busy (working, or running a background command): hand over to a fresh session on the twin, once per session per 5-hour window.
+- **wait**: everything else (idle but heavy, serving, waiting on the person) waits for the reset.
+- **stay**: moved in the last 2 hours.
+
+It refuses (exit 1) on a missing or stale reading (over 15 minutes), or when orca-peers lists no session; it acts on nobody when the reset is under 45 minutes away or no twin has room. It never ends a process: each session's orca-quota mod acts on its own line. Every move and ask is logged to `~/.config/orca-strator/moves/watch.log`. The thresholds are keys in `~/.config/orca-strator/config.yaml`.
 
 Changed your mind after `switch` ran? `/orca-move:switch cancel` stops the helper and withdraws the exit request; the session stays where it is.
 
