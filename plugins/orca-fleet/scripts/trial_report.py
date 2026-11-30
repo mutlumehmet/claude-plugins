@@ -15,7 +15,11 @@ standing yeses that would print LIVE after its last compaction (carried yeses).
 The trial ends at `compactTrial.maxCompactions` compactions in total across all trial sessions
 (default 8) or `compactTrial.days` days after the first trial launch (default 7), whichever comes
 first. The last line says which: "running" or "ENDED". Without --since the report covers the trial
-from its first launch (or the last `days` days when no session has started it yet).
+from its first launch (or the last `days` days when no session has started it yet). Only records of
+this project count (their cwd is under the same project root), and only sessions with `trialWindow`
+add to the total. One trial per project: the counts and the start are kept in the session records and
+never reset, so a second trial in the same project needs its old records' `trialSince` and
+`trialCompactions` cleared first.
 """
 
 import argparse
@@ -67,15 +71,29 @@ def carried(rec):
                and state_hook.yes_is_live(l, rec["sessionId"], "compact", rec.get("lastFreshStartAt"), kinds))
 
 
-def rows(since):
+def same_project(rec, root):
+    """True when the record belongs to this project (its cwd is under the same project root). With no
+    project root, every record counts."""
+    if root is None:
+        return True
+    try:
+        return sr.project_root(rec.get("cwd")) == root if rec.get("cwd") else False
+    except OSError:
+        return False
+
+
+def rows(since, cwd=None):
     out = []
+    root = sr.project_root(cwd or os.getcwd())
     for p in sorted(sr.RECORDS_DIR.glob("*.json")):
         try:
             rec = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
+        if not isinstance(rec, dict):
+            continue
         window = rec.get("trialWindow") or rec.get("autocompact")
-        if not window or not rec.get("sessionId"):
+        if not window or not rec.get("sessionId") or not same_project(rec, root):
             continue
         try:
             text = Path(rec["stateFile"]).read_text(encoding="utf-8", errors="replace") if rec.get("stateFile") else ""
@@ -84,7 +102,7 @@ def rows(since):
         res = state_audit.audit(rec, text, since) if text else {"messages": 0, "missing": []}
         out.append({"name": rec.get("name"), "sessionId": rec["sessionId"], "window": window, "flag_now": bool(rec.get("autocompact")),
                     "compactions": int(rec.get("compactions") or 0), "trialSince": rec.get("trialSince"),
-                    "trial_compactions": trial_compactions(rec), "boundaries": boundaries(rec["sessionId"]),
+                    "trial_compactions": trial_compactions(rec), "in_trial": bool(rec.get("trialWindow")), "boundaries": boundaries(rec["sessionId"]),
                     "messages": res["messages"], "missing": len(res["missing"]), "carried_yeses": carried(rec)})
     return out
 
@@ -92,6 +110,8 @@ def rows(since):
 def trial_compactions(rec):
     """Compactions inside the trial: the hook's trial count, or all compactions for a record written
     before that count existed."""
+    if not rec.get("trialWindow"):
+        return 0  # a launch with the flag outside the trial (a lane, say) never counts
     if "trialCompactions" in rec or rec.get("trialSince"):
         return int(rec.get("trialCompactions") or 0)
     return int(rec.get("compactions") or 0)
@@ -120,6 +140,8 @@ def end_state(r, cwd, now=None):
 
 
 def end_line(e):
+    if e["ended"] and not e["started"]:
+        return f"Trial ENDED, compactions {e['total']} of {e['max']} in total: {e['reason']}. Run the end-of-trial check."
     if not e["started"]:
         return f"Trial end rule: {e['max']} compactions in total or {e['days']} days, whichever first. Not started: no trial launch recorded."
     head = "ENDED" if e["ended"] else "running"
@@ -162,8 +184,8 @@ def main():
             return 2
         since = t.timestamp()
     else:
-        since = trial_start(rows(time.time())) or time.time() - sr.trial_limits(os.getcwd())[1] * 86400
-    r = rows(since)
+        since = trial_start(rows(time.time(), os.getcwd())) or time.time() - sr.trial_limits(os.getcwd())[1] * 86400
+    r = rows(since, os.getcwd())
     e = end_state(r, os.getcwd())
     if a.json:
         print(json.dumps({"sessions": r, "end": e}, indent=1))

@@ -100,7 +100,12 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
     if source == "compact":
         rec["compactions"] = int(old.get("compactions") or 0) + 1
         if rec.get("trialWindow"):
-            rec["trialCompactions"] = int(old.get("trialCompactions") or 0) + 1  # only compactions inside the trial
+            if "trialCompactions" in old or old.get("trialSince"):
+                base = int(old.get("trialCompactions") or 0)  # only compactions inside the trial
+            else:
+                base = int(old.get("compactions") or 0)  # a trial record from before this count: all of them were in it
+            rec["trialCompactions"] = base + 1
+            rec.setdefault("trialSince", old.get("startedAt") or now)  # an older record starts the day clock too
     if source == "clear" and not old:
         before = cleared_from(pid, sid)  # /clear starts a new session id in the same process
         if before:

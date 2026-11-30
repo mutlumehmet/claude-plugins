@@ -161,9 +161,10 @@ def trial_limits(cwd):
     t = compact_trial(cwd)
     out = []
     for key, default in (("maxCompactions", 8), ("days", 7)):
+        raw = t.get(key)
         try:
-            v = int(t.get(key) or 0)
-        except (TypeError, ValueError):
+            v = 0 if isinstance(raw, bool) else int(raw or 0)
+        except (TypeError, ValueError, OverflowError):
             v = 0
         out.append(v if v > 0 else default)
     return tuple(out)
