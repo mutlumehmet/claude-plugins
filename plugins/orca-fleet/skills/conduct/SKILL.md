@@ -268,7 +268,7 @@ line against the live source yourself and say what you checked. Simple single-so
 ("merged #N", "the default branch is green", "X confirmed by Y") skip the check.
 
 A link or build handed to the person to test is such an answer. Before you send it, or relay a
-lane's 'he can test now', hold the lane's evidence for every screen you name: a screenshot or
+lane's 'they can test now', hold the lane's evidence for every screen you name: a screenshot or
 measurement taken on this build, per Done when line. A Done when line that says 'same on A, B and C'
 needs one result per screen; 'shared code' is not a result. If a screen was not run (no sign-in, no
 data, test cannot run), either wait for the run, or send the link with that line first: 'Not checked
@@ -301,7 +301,8 @@ After you pass on the person's 'go' or 'fix it', the lane must acknowledge and s
 later look at its worktree (git status, file times) and report 'applied' or 'not applied' as
 measured. (3) Second ask: if the same ask is about to reach the person a second time, stop and find
 another route first; never send the same ask a third time. The nudge rule 'never nudge a waiting
-session' covers only a lane with nothing else to do.
+session' covers only a session that peers shows `waiting` (a question box, which reads no messages)
+or a lane with nothing else to do.
 
 Give the person a status of at most six lines, and only when something changed in your fleet or something waits on
 them; other fleets' news stays out (see Talking to other fleets). Open questions for the person
