@@ -96,12 +96,19 @@ Run `fleets.py list` and `peers --json`. Then:
   to the person and reads no messages until it is answered: tell the person in one line which
   window holds the question and what is stuck behind it, or start the lane yourself if the person
   said so. A receiver gone or idle for a round with no reply: resend once, then tell the person.
-- **Questions for the person:** every "waiting on the person" or "question for the person" line
-  from an orchestrator, lane or checker since the last round, and the open rows in the decision
-  channel (see Questions for the person). Check each against the person's own words first and
-  answer any they already settled. Put the rest in the roll-up, one line each: the question, where
-  it is recorded, which window waits on it and what is stuck behind it. A session that peers shows
-  `waiting` with no such line: name it too.
+- **Questions for the person:** every "waiting on the person" or "question for the person" line from
+  an orchestrator, lane or checker since the last round, and the open rows in the decision channel
+  (see Questions for the person). Check each against the person's own words first and answer any
+  they already settled. Put the rest in the roll-up, one line each: the question, where it is
+  recorded, which window waits on it and what is stuck behind it. A session that peers shows
+  `waiting` with no such line: name it too. Read the decision channel itself every round, and the
+  waiting table of each orchestrator's newest handoff note; do not rely on lines sent to you. The
+  roll-up carries the line `decision channel read: N open` (also when N is 0); a roll-up without it
+  is not finished. Every open row is repeated in every roll-up and every takeover report until the
+  person answers or drops it, oldest first, with its age and what is held behind it (`asked 3 days
+  ago, in <window>: <question>; held: <work>`). A row that holds work is also copied into this
+  note's waiting section, whichever window asked it. Why: a question recorded once in a fleet window
+  sat three days with a finished plan behind it, because no roll-up repeated it.
 - **Merge lock:** `fleets.py lock show`. Held past its time by a session that is gone: break it
   (`lock break --by "<your name>"`) and tell that fleet's orchestrator. When you take it yourself,
   run `lock take` on its own and check its exit code; never pipe it before `&&` (the pipe hides a
