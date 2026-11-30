@@ -323,7 +323,7 @@ only your fleet's). For each, report state and `context`:
 
 Then check the merge queue (messages "ready to merge #N, head <sha>, SAFE") and CI on the default
 branch with `watch-ci` if it is installed. Merge only as the rules file allows, and with several
-fleets only while you hold the merge lock. Close any session that handed over and whose successor
+fleets only while you hold the merge lock. A yes to "merge when every check passes" covers the head it was given on. Unless the rules file says otherwise, it still covers a PR whose head changed after the validator ran only when every commit after the yes only adds or fixes tests or resolves a merge conflict, a fresh validator run on the new head says SAFE, and the new commits add none of the kinds the rules file says to ask about first. Anything else stops and asks again, and red CI always stops. The rules file still decides who may merge what; this only says when a yes already given still holds. Close any session that handed over and whose successor
 has reported in (see Starting and closing lanes). Report each piece of work
 against its Done when list (lines that hold, lines left). Run your own state audit (see State file)
 and fix every MISSING line before you give the status. When the Admiral asks you to grade its

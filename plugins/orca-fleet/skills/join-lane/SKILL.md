@@ -136,6 +136,7 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   `fleets.py lock take` on its own line and check its exit code; never pipe it before `&&`
   (`lock take ... | tail -1 && gh pr merge` merges even when the take was refused). Release it
   after the merge.
+- **A grant on a head that moved:** A grant or a "merge when every check passes" yes covers the head it was given on. Unless the rules file says otherwise, it still covers a PR whose head changed after the validator ran only when every commit after the yes only adds or fixes tests or resolves a merge conflict, a fresh validator run on the new head says SAFE, and the new commits add none of the kinds the rules file says to ask about first. Anything else stops and asks again, and red CI always stops. The rules file still decides who may merge what; this only says when a yes already given still holds.
 - **Merged and visible to people?** Add a ledger row (`files.ledger`) for the checkers.
 - **Job registry:** when `.claude/orca-strator.json` has `jobRegistry` (a description of where the
   project lists everything that runs on its own, for example a Notion data source), every cron,
