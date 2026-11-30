@@ -292,10 +292,16 @@ class NewestCopy(unittest.TestCase):
         from pathlib import Path
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "cache" / "orca-fleet"
-        for v in ("0.5.9", "0.5.11", "0.5.21", "0.5.22", "notes"):
+        for v in ("0.5.9", "0.5.11", "0.5.21", "0.5.22", "0.5.40", "notes"):
             (self.root / v / "scripts").mkdir(parents=True)
-            (self.root / v / "scripts" / "successor.py").write_text("")
-        (self.root / "0.5.30").mkdir()  # a version folder with no script is skipped
+            for f in ("successor.py", "names.py", "reporting.py", "session_record.py"):
+                (self.root / v / "scripts" / f).write_text("# stub\n")
+        (self.root / "0.5.40" / ".orphaned_at").write_text("1")  # orphaned by the cache: skipped
+        (self.root / "0.5.30" / "scripts").mkdir(parents=True)  # half-written: skipped
+        (self.root / "0.5.30" / "scripts" / "successor.py").write_text("")
+        (self.root / "0.5.31" / "scripts").mkdir(parents=True)  # missing a module: skipped
+        for f in ("successor.py", "reporting.py", "session_record.py"):
+            (self.root / "0.5.31" / "scripts" / f).write_text("# stub\n")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -326,6 +332,20 @@ class NewestCopy(unittest.TestCase):
         calls.clear()
         self.assertIsNone(successor.reexec_newest(argv, env, lambda exe, args: calls.append(args), here=self.path("0.5.11")))
         self.assertEqual(calls, [])  # the guard stops a second hop
+
+    def test_main_switches_before_anything_else(self):
+        calls = []
+        with mock.patch.object(successor, "reexec_newest", side_effect=lambda: calls.append("reexec") or None), \
+                mock.patch.object(successor, "watch_script", side_effect=lambda: calls.append("seats") or None), \
+                mock.patch.object(sys, "argv", ["successor.py", "--seats"]), contextlib.redirect_stderr(io.StringIO()):
+            successor.main()
+        self.assertEqual(calls[:2], ["reexec", "seats"])
+
+    def test_read_only_calls_write_no_log(self):
+        for flag in ("--seats", "--help"):
+            with contextlib.redirect_stderr(io.StringIO()), mock.patch.object(successor, "log_place") as logp:
+                successor.reexec_newest(["successor.py", flag], {}, lambda *a: None, here=self.path("0.5.21"))
+            logp.assert_not_called()
 
     def test_reexec_logs_when_not_dry_run(self):
         with contextlib.redirect_stderr(io.StringIO()), mock.patch.object(successor, "log_place") as logp:

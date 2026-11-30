@@ -90,7 +90,9 @@ working; update the note again just before starting the successor.
 
    Start the successor from the newest cache folder, not the load-time plugin root: a session that
    has run for a while may hold an older `${CLAUDE_PLUGIN_ROOT}` (from 0.5.22 the script switches to
-   the newest copy by itself; an older copy does not).
+   the newest copy by itself; an older copy does not). Find it with
+   `ls -d ~/.claude*/plugins/cache/*/orca-fleet/*/scripts/successor.py | sort -V | tail -1`, and never
+   write a versioned cache path into the handoff note: the next session would copy it forward.
 
    `--state-file` takes the path from your session record (`state_hook.py --show` prints it); the
    successor's record links back to you, so its first audit also covers what was typed to you after

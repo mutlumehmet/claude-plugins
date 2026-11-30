@@ -53,8 +53,11 @@ older successor.py than the one installed (a pinned path in a handoff note does 
 higher version folder of this plugin sits next to this script's own (the plugin cache keeps one
 folder per version), this script runs that newer successor.py instead, with the same arguments,
 before anything opens. It does so once (ORCA_SUCCESSOR_REEXEC guards against a loop), says so on
-stderr, and writes a `reexec` line to place.log (not on --dry-run). Run from a source checkout (no
-version folder), it never re-runs.
+stderr, and writes a `reexec` line to place.log (not on --dry-run, --seats or --help). A folder the
+cache marks orphaned, or one missing successor.py or the modules it imports, is skipped. Run from a
+source checkout (no version folder), it never re-runs. Because older copies pass their arguments to
+the newest one, a flag must never be removed or renamed: an older running session would fail with
+"unrecognized arguments".
 
 Outside macOS Terminal.app (or with --dry-run) it does not open anything: it prints the command
 and copies it to the clipboard, for the person to paste in a new terminal tab.
@@ -261,10 +264,24 @@ def newest_successor(here=None):
         return None
     for d in siblings:
         v = _version(d.name)
-        cand = d / "scripts" / "successor.py"
-        if v and v > best_v and cand.is_file():
-            best, best_v = cand, v
+        if not v or v <= best_v or not complete(d):
+            continue
+        best, best_v = d / "scripts" / "successor.py", v
     return best
+
+
+def complete(vdir):
+    """A version folder worth switching to: not marked orphaned by the plugin cache, and holding a
+    non-empty successor.py with the modules it imports. A half-written or removed copy is skipped,
+    so the current script runs instead of failing every handover."""
+    if (vdir / ".orphaned_at").exists():
+        return False
+    scripts = vdir / "scripts"
+    try:
+        return all((scripts / f).is_file() and (scripts / f).stat().st_size > 0
+                   for f in ("successor.py", "names.py", "reporting.py", "session_record.py"))
+    except OSError:
+        return False
 
 
 def reexec_newest(argv=None, env=None, execv=os.execv, here=None):
@@ -278,7 +295,7 @@ def reexec_newest(argv=None, env=None, execv=os.execv, here=None):
     if not newer:
         return None
     print(f"successor.py: running the newer installed copy {newer} (this one is {me}).", file=sys.stderr)
-    if "--dry-run" not in argv:
+    if not any(a in argv for a in ("--dry-run", "--seats", "--help", "-h")):
         log_place({"event": "reexec", "from": me, "to": str(newer), "at": int(time.time())})
     env[REEXEC_ENV] = me
     execv(sys.executable, [sys.executable, "-I", str(newer), *argv[1:]])
