@@ -82,7 +82,7 @@ Run `fleets.py list` and `peers --json`. Then:
 
 - **Each fleet's orchestrator:** gone with no successor: tell the person, with the command to start one
   from its newest handoff note (`successor.py --name "Orchestrator <id> #<n+1>" --fleet <id>
-  --prompt "/orca-fleet:conduct --fleet <id> <note>"`); start it yourself only if the person said so
+  --state-file "<its state file>" --prompt "/orca-fleet:conduct --fleet <id> <note>"`); start it yourself only if the person said so
   this session. Past `handover.prepare` or `handover.start`: tell it, as `conduct status` does for lanes.
   Never nudge its lanes yourself; that is its job.
 - **Sessions in this project that belong to no fleet** (no fleet on their reporting line and no
@@ -127,7 +127,7 @@ Run `fleets.py list` and `peers --json`. Then:
 - **Checker pool:** count ledger rows without a result. More than about five per live checker, or a
   row waiting over an hour: start another checker (no upper limit; the person says when the machine
   slows): `successor.py --name "Checker <next letter> · <label>" --reports-to admiral --prompt
-  "/orca-fleet:join-checker <brief>"`. A queue empty for two rounds: close extra checkers down to
+  "/orca-fleet:join-checker <brief>"` (checkers keep no state file). A queue empty for two rounds: close extra checkers down to
   `checkers.min` (message "Close now", wait for `parked`, then `fleets.py close`).
 - **Budgets:** CI minutes or spend, account limits (`/orca-quota` if installed). Close to a limit:
   tell the person and propose which fleet pauses; pausing is an Admiral order to that orchestrator
@@ -139,6 +139,29 @@ fleet as a whole (healthy, blocked, waiting on the person), not the items its or
 the person reads those in that fleet's window. A detail belongs in the roll-up only when it waits on
 the person or crosses fleets.
 
+- **State files:** run your own state audit first (see State file). Once a week (the first roll-up
+  on Monday), run `state_audit.py --week --out <stateDir>/scorecard-<date>.md` (stateDir as in the project config) and grade the
+  "no-ask" lines of every orchestrator and lane: a real ask counts as missing. Your own lines are
+  graded by an orchestrator you ask, never by you.
+
+## State file
+
+Your role keeps one state file (path printed by the SessionStart hook when it is registered, and
+kept in your session record; a handover keeps the same file). It is how the person's asks survive
+a compaction or a handover. If it does not exist yet:
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_hook.py" --new "<your name>"`.
+
+- **Same turn, before replying:** an ask in their words, a yes you are waiting on, work in flight,
+  a draft not sent, a question to someone else, a standing yes (only the kinds the project lists in
+  `stateFile.standingYesKinds`, with your session id and the time), a decision, a rule learned. Cite
+  each of their messages by its 8-character id. The open-items file stays the master; link its ids.
+- A message of theirs that holds no ask still gets cited, under "Reviewed, no ask".
+- **Audit** each report or status round: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_audit.py" --mark`.
+  Every MISSING line is fixed in the file the same turn (it stays listed until it is).
+- Working in a worktree: record it once, `state_hook.py --set worktree=<path> --set branch=<name>`.
+- A standing yes printed as expired is asked again before acting on it. Only a compaction carries
+  one; a new, resumed or moved session asks again.
+
 ## `start-fleet <id> "<label>" [brief]`
 
 1. Check the id (lowercase, digits, dashes) is not in `fleets` or `fleets.py list`.
@@ -146,8 +169,9 @@ the person or crosses fleets.
    orders file `<handoffDir>/<id>-orders.md`, cron minutes offset from the other fleets so crons do
    not fire together), and the orchestrator brief from `templates/brief.md` (what this fleet builds,
    its Done when list, the lanes to start first, the rules file). Write them after the yes; create the orders file from the template.
-3. Start its orchestrator: `successor.py --name "Orchestrator <id> #1" --fleet <id> --cwd
-   "<project>" --prompt "/orca-fleet:conduct --fleet <id> <brief path>"`.
+3. Create its state file, `state_hook.py --new "Orchestrator <id> #1" --cwd "<project>"`, then start
+   its orchestrator: `successor.py --name "Orchestrator <id> #1" --fleet <id> --cwd "<project>"
+   --state-file "<path printed>" --prompt "/orca-fleet:conduct --fleet <id> <brief path>"`.
 4. Add an Admiral orders entry: "fleet <id> started: <label>". Wait for the orchestrator's first line.
 
 ## `close-fleet <id>`

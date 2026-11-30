@@ -76,7 +76,25 @@ handover on, and say so in your next report.
    ask the person who you report to now.
    If you started from a handoff note, also message the session that wrote it (named in the
    note's title; find its address with peers): "<your name> took over. You can close."
-4. Carry on with the note's exact next step.
+4. Read your state file (see State file) and carry on with the note's exact next step.
+
+## State file
+
+Your role keeps one state file (path printed by the SessionStart hook when it is registered, and
+kept in your session record; a handover keeps the same file). It is how the person's asks survive
+a compaction or a handover. If it does not exist yet:
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_hook.py" --new "<your name>"`.
+
+- **Same turn, before replying:** an ask in their words, a yes you are waiting on, work in flight,
+  a draft not sent, a question to someone else, a standing yes (only the kinds the project lists in
+  `stateFile.standingYesKinds`, with your session id and the time), a decision, a rule learned. Cite
+  each of their messages by its 8-character id. The open-items file stays the master; link its ids.
+- A message of theirs that holds no ask still gets cited, under "Reviewed, no ask".
+- **Audit** each report or status round: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_audit.py" --mark`.
+  Every MISSING line is fixed in the file the same turn (it stays listed until it is).
+- Working in a worktree: record it once, `state_hook.py --set worktree=<path> --set branch=<name>`.
+- A standing yes printed as expired is asked again before acting on it. Only a compaction carries
+  one; a new, resumed or moved session asks again.
 
 ## Lanes in other fleets
 

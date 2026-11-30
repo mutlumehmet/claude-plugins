@@ -146,6 +146,7 @@ def week(a):
     lines.insert(2, f"Sessions: {len(rows)}. Missing before grading: {total}.")
     out = "\n".join(lines) + "\n"
     if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(out)
         print(f"Wrote {a.out}: {len(rows)} session(s), {total} missing before grading.")
     else:

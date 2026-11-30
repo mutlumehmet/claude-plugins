@@ -74,14 +74,19 @@ working; update the note again just before starting the successor.
 ## 2. Start the successor (`start`)
 
 1. Finish or park the step in hand: nothing half pushed, no merge mid way.
-2. Update the note's state sections one last time.
+2. Update the note's state sections and the state file one last time (run `state_audit.py`; nothing
+   MISSING).
 3. Run:
 
    ```bash
    python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --name "<successor name>" \
-     --cwd "<project folder>" [--fleet <id>] \
+     --cwd "<project folder>" [--fleet <id>] [--state-file "<your state file>"] \
      --prompt "/orca-fleet:<conduct|join-lane|join-checker|admiral> <note path>"
    ```
+
+   `--state-file` takes the path from your session record (`state_hook.py --show` prints it); the
+   successor's record links back to you, so its first audit also covers what was typed to you after
+   your last round. Without it, a fleet name still finds its role's file.
 
    An orchestrator of one of several fleets passes `--fleet <id>` and its prompt starts
    `/orca-fleet:conduct --fleet <id>`.

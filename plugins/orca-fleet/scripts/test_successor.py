@@ -224,5 +224,50 @@ class FindWatch(unittest.TestCase):
         self.assertIsNone(successor.watch_script(os.path.join(base, "mkt/orca-fleet/0.5.14/scripts")))
 
 
+class StateEnv(unittest.TestCase):
+    def test_env_goes_into_command(self):
+        line = successor.command("Lane 38 #5", "p", "/p", extra_env={"ORCA_STATE_FILE": "/s/lane 38.md", "ORCA_ROLE": "lane"})
+        self.assertIn("ORCA_ROLE=lane ORCA_STATE_FILE='/s/lane 38.md' command claude", line)
+
+    def test_handover_sets_previous_session(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.NamedTemporaryFile(suffix=".md") as f, \
+                mock.patch.object(successor.reporting, "this_session",
+                                  return_value={"name": "Lane 38 #4 · page access", "sessionId": "abc"}):
+            env = successor.state_env("Lane 38 #5 · page access", f.name, "v1", "/p")
+            self.assertEqual(env["ORCA_PREVIOUS_SESSION"], "abc")
+            self.assertEqual((env["ORCA_ROLE"], env["ORCA_FLEET"]), ("lane", "v1"))
+            env = successor.state_env("Lane 39 · other work", f.name, None, "/p")
+            self.assertNotIn("ORCA_PREVIOUS_SESSION", env)
+
+    def test_rename_handover_counts(self):
+        import session_record
+        self.assertTrue(session_record.same_line("Lane 38 #4", "Lane v1 38 #5"))
+        self.assertTrue(session_record.same_line("sprint 26 orchestrator", "Orchestrator v1 #27"))
+        self.assertFalse(session_record.same_line("Orchestrator v1 #3", "Lane v1 40"))
+        self.assertFalse(session_record.same_line("Lane 38 #4", "Lane 39"))
+        self.assertFalse(session_record.same_line("Orchestrator v1 #3", "Orchestrator agentic #1"))
+        self.assertFalse(session_record.same_line("sprint 26 orchestrator", "Orchestrator agentic #1"))
+        self.assertFalse(session_record.same_line("Orchestrator #3", "Orchestrator agentic #1"))
+
+    def test_main_dry_run_carries_env(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.NamedTemporaryFile(suffix=".md") as f, \
+                mock.patch.object(successor.subprocess, "run") as run, \
+                mock.patch.object(successor.reporting, "this_session", return_value=None), \
+                mock.patch.object(successor, "seat_check", return_value=(None, "no reading", None, [])), \
+                mock.patch.object(sys, "argv", ["successor.py", "--name", "Lane 40 · new work", "--prompt", "p",
+                                                "--cwd", "/tmp", "--state-file", f.name, "--dry-run"]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(successor.main(), 0)
+            self.assertIn(f"ORCA_STATE_FILE={f.name}", out.getvalue())
+            self.assertIn("ORCA_ROLE=lane", out.getvalue())
+
+    def test_no_state_file_no_env(self):
+        self.assertEqual(successor.state_env("some chat", None, None, "/nonexistent"), {})
+
+
 if __name__ == "__main__":
     unittest.main()
