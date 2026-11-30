@@ -10,6 +10,10 @@ A long session gets slower and forgets early details as its context fills. The c
 session with an empty context that reads one good note. A fork would carry the full context over,
 so a handover always starts a new session.
 
+A session in an early-compaction trial (see `compactTrial`; `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py" --is "<session name>"` exits 0 for it)
+does not start this at the context lines; it compacts and reloads its state file instead, and
+hands over only when the person asks, a seat move fails or the trial is stopped.
+
 ## 1. Write the note (always)
 
 - Find your role: admiral, orchestrator, lane or checker (from how this session was started, or its name).

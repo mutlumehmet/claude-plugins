@@ -93,6 +93,11 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
         rec["lastFreshStartAt"] = now
     if pid and source != "compact":
         rec["pid"] = pid
+        rec["autocompact"] = autocompact_of(pid)  # this launch's flag, None when started without it
+        if rec["autocompact"] and sr.role_of(name) in ("admiral", "orchestrator"):
+            rec["trialWindow"] = rec["autocompact"]  # kept: a later launch without the flag never clears it
+    if source == "compact":
+        rec["compactions"] = int(old.get("compactions") or 0) + 1
     if source == "clear" and not old:
         before = cleared_from(pid, sid)  # /clear starts a new session id in the same process
         if before:
@@ -118,6 +123,19 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
         if guess and guess.is_file():
             rec["stateFile"] = str(guess)
     return rec
+
+
+def autocompact_of(pid):
+    """The `--autocompact` value the claude process was started with, or None."""
+    if not pid:
+        return None
+    try:
+        import subprocess
+        args = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return None
+    m = re.search(r"--autocompact[ =](\d+)", args)
+    return int(m.group(1)) if m else None
 
 
 def cleared_from(pid, sid):

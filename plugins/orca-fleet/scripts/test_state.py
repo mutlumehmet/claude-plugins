@@ -5,6 +5,7 @@ Run: python3 -I plugins/orca-fleet/scripts/test_state.py
 Records and logs go to a temporary folder; nothing in ~/.config is touched.
 """
 
+import contextlib
 import io
 import json
 import os
@@ -264,6 +265,66 @@ class Hook(Tmp):
         with mock.patch.object(state_hook.reporting, "this_session", return_value={"name": "Lane x 1", "sessionId": OTHER, "pid": 777}):
             state_hook.run_hook(stdin, {})
         self.assertNotIn("pid", sr.load(SID))
+
+    def test_compactions_counted_and_autocompact_recorded(self):
+        stdin = lambda src: json.dumps({"session_id": SID, "source": src, "cwd": str(self.project)})
+        with mock.patch.object(state_hook.reporting, "this_session", return_value={"name": "Admiral #9", "sessionId": SID, "pid": 55}), \
+                mock.patch.object(state_hook, "autocompact_of", return_value=550000):
+            state_hook.run_hook(stdin("startup"), {})
+            state_hook.run_hook(stdin("compact"), {})
+            state_hook.run_hook(stdin("compact"), {})
+        rec = sr.load(SID)
+        self.assertEqual((rec["autocompact"], rec["compactions"]), (550000, 2))
+
+    def test_trial_window_survives_a_resume_without_the_flag(self):
+        stdin = lambda src: json.dumps({"session_id": SID, "source": src, "cwd": str(self.project)})
+        who = {"name": "Admiral #9", "sessionId": SID, "pid": 55}
+        with mock.patch.object(state_hook.reporting, "this_session", return_value=who):
+            with mock.patch.object(state_hook, "autocompact_of", return_value=550000):
+                state_hook.run_hook(stdin("startup"), {})
+            with mock.patch.object(state_hook, "autocompact_of", return_value=None):
+                state_hook.run_hook(stdin("resume"), {})
+        rec = sr.load(SID)
+        self.assertEqual((rec["autocompact"], rec["trialWindow"]), (None, 550000))
+
+    def test_trial_report_is_answers_from_config(self):
+        import trial_report
+        cfg = self.project / ".claude" / "orca-strator.json"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        old = cfg.read_text() if cfg.exists() else None
+        data = json.loads(old) if old else {}
+        data["compactTrial"] = {"window": 550000, "roles": ["admiral"], "fleets": ["structure"]}
+        cfg.write_text(json.dumps(data))
+        self.assertEqual(trial_report.in_trial("Admiral #3", str(self.project)), 550000)
+        self.assertEqual(trial_report.in_trial("Orchestrator structure #4", str(self.project)), 550000)
+        self.assertIsNone(trial_report.in_trial("Lane structure 680 #2", str(self.project)))
+
+    def test_lane_never_gets_a_trial_window(self):
+        stdin = json.dumps({"session_id": SID, "source": "startup", "cwd": str(self.project)})
+        who = {"name": "Lane structure 9 #2", "sessionId": SID, "pid": 55}
+        with mock.patch.object(state_hook.reporting, "this_session", return_value=who), \
+                mock.patch.object(state_hook, "autocompact_of", return_value=550000):
+            state_hook.run_hook(stdin, {})
+        self.assertNotIn("trialWindow", sr.load(SID))
+        self.assertIsNone(sr.trial_session_window("Lane structure 9 #2", str(self.project), {"trialWindow": 550000}))
+
+    def test_config_decides_over_the_record(self):
+        cfg = self.project / ".claude" / "orca-strator.json"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads(cfg.read_text()) if cfg.exists() else {}
+        data.pop("compactTrial", None)
+        cfg.write_text(json.dumps(data))
+        self.assertIsNone(sr.trial_session_window("Admiral #3", str(self.project), {"trialWindow": 550000}))
+        data["compactTrial"] = {"window": "abc", "roles": ["admiral"]}
+        cfg.write_text(json.dumps(data))
+        self.assertIsNone(sr.trial_window("Admiral #3", str(self.project)))
+
+    def test_trial_report_rejects_a_bad_since(self):
+        import trial_report
+        with mock.patch.object(sys, "argv", ["trial_report.py", "--since", "nonsense"]), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(trial_report.main(), 2)
+        self.assertIn("not a date", err.getvalue())
 
     def test_print_mode_ignores_env(self):
         sf = self.project / "s.md"

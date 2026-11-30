@@ -187,6 +187,96 @@ def session_name(rec, cfg_dir):
     return clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
 
 
+RECORDS = "~/.config/orca-strator/records"
+# Same patterns as orca-fleet's names.py (orca-move cannot import orca-fleet): keep them in step.
+_NAME = re.compile(r"^\s*(?P<base>[^#\u00b7]*?)\s*(?:#\s*(?P<n>\d+)\s*)?(?:\u00b7\s*(?P<label>.*?))?\s*$")
+_ORCH = re.compile(r"^Orchestrator\s+(?P<fleet>[a-z][a-z0-9-]*)$")
+
+
+def _record(sid):
+    try:
+        rec = json.loads(Path(RECORDS, f"{os.path.basename(sid)}.json").expanduser().read_text())
+        return rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _role_and_fleet(name):
+    m = _NAME.match(name or "")
+    base = (m.group("base") if m else (name or "")).strip()
+    first = base.split()[0].lower() if base.split() else ""
+    om = _ORCH.match(base)
+    return first, (om.group("fleet") if om else None)
+
+
+def _project_config(cwd):
+    """(found, compactTrial dict) for the nearest .claude/orca-strator.json at or above cwd."""
+    if not cwd:
+        return False, {}
+    try:
+        p = Path(cwd).expanduser().resolve()
+    except (OSError, RuntimeError):
+        return False, {}
+    for d in [p] + list(p.parents):
+        f = d / ".claude" / "orca-strator.json"
+        if f.is_file():
+            try:
+                t = json.loads(f.read_text()).get("compactTrial") or {}
+            except (OSError, ValueError, AttributeError):
+                t = {}
+            return True, (t if isinstance(t, dict) else {})
+    return False, {}
+
+
+def config_trial_window(name, cwd, fleet=None):
+    """The `compactTrial` window the project config gives this session name, or None: the Admiral
+    when `roles` lists `admiral`, an orchestrator when `roles` lists `orchestrator` or `fleets`
+    lists its fleet. Lanes and checkers never. A copy of orca-fleet's `trial_window`."""
+    return _config_window(name, _project_config(cwd)[1], fleet)
+
+
+def _config_window(name, t, fleet=None):
+    role, name_fleet = _role_and_fleet(name)
+    if role not in ("admiral", "orchestrator"):
+        return None
+    try:
+        window = int(t.get("window") or 0)
+    except (TypeError, ValueError):
+        return None
+    if window <= 0:
+        return None
+    roles = [r.lower() for r in (t.get("roles") or []) if isinstance(r, str)]
+    fleets = [x for x in (t.get("fleets") or []) if isinstance(x, str)]
+    if role == "admiral" and "admiral" in roles:
+        return window
+    if role == "orchestrator" and ("orchestrator" in roles or (fleet or name_fleet) in fleets):
+        return window
+    return None
+
+
+def record_autocompact(sid):
+    """The window orca-fleet's session record keeps for this session (`trialWindow`), or None."""
+    try:
+        return int(_record(sid).get("trialWindow") or 0) or None
+    except (TypeError, ValueError):
+        return None
+
+
+def trial_autocompact(sid, name=None, cwd=None):
+    """The window to resume with, or None. The project config decides whenever one is found, so
+    removing `compactTrial` stops the trial on the next move; the record counts only where no
+    project config is found. Only the Admiral and orchestrators, never lanes or checkers."""
+    rec = _record(sid)
+    name = name or rec.get("name")
+    cwd = cwd or rec.get("cwd")
+    if _role_and_fleet(name)[0] not in ("admiral", "orchestrator"):
+        return None
+    found, t = _project_config(cwd)
+    if found:
+        return _config_window(name, t, rec.get("fleet"))
+    return record_autocompact(sid)
+
+
 def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     """The resume script's one line. An optional env file (config `resume_env_file`) is sourced first:
     a shell opened before that file existed lacks its variables, and MCP servers need them.
@@ -210,6 +300,9 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
         flag += f"--remote-control {shlex.quote(name)} "
     elif remote_control:
         flag += "--remote-control "
+    ac = trial_autocompact(sid, name, cwd)
+    if ac:
+        flag += f"--autocompact {ac} "
     return f"{pre}cd {shlex.quote(cwd)} && {env} && exec claude {flag}--resume {sid} '/orca-move:after-move'\n"
 
 

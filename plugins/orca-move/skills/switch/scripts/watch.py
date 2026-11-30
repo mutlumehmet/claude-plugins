@@ -199,8 +199,16 @@ def last_moved(sid, log):
     return max(ts) if ts else None
 
 
-def decide(src, sessions, readings, fams, log, now, cfg, serving):
-    """Pure: the account-level verdict and one (session, action, why) per session.
+def in_trial(s):
+    """True for a session in the early-compaction trial (its record or the project config gives it
+    an auto-compact window): it compacts instead of handing over, so it is never asked to."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import move  # noqa: E402
+    return bool(move.trial_autocompact(s.get("sessionId") or "", s.get("title"), s.get("cwd")))
+
+
+def decide(src, sessions, readings, fams, log, now, cfg, serving, trial=in_trial):
+    """Pure apart from `trial`: the account-level verdict and one (session, action, why) per session.
     action is move | ask | asked | stay | wait | none."""
     rd = readings[src]
     head = {"account": src, "five": rd["five"], "seven": rd["seven"], "target": None, "verdict": "", "rows": []}
@@ -239,6 +247,8 @@ def decide(src, sessions, readings, fams, log, now, cfg, serving):
             row = ("stay", f"moved {(now - moved) // 60:.0f} min ago")
         elif state == "idle" and used is not None and used < cfg["max_context_tokens"] and not serving(s["pid"]):
             row = ("move", f"idle, {used // 1000}K tokens, nothing running")
+        elif state in BUSY and trial(s):
+            row = ("wait", "compaction trial: compacts instead of handing over")
         elif state in BUSY:
             row = ("asked", "asked already this window") if sid in asked else \
                 ("ask", f"{state}, {used // 1000 if used else '?'}K tokens: hand over to a fresh session")
