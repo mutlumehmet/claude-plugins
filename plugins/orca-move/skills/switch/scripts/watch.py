@@ -36,6 +36,7 @@ plain watch run is a look and writes nothing, so it cannot mark other sessions a
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -64,15 +65,19 @@ def read_config():
         for line in CONFIG.read_text().splitlines():
             if line.lstrip().startswith("#") or ":" not in line:
                 continue
-            k, v = (s.strip().strip("'\"") for s in line.split(":", 1))
-            out[k] = v
+            k, v = line.split(":", 1)
+            v = re.split(r"\s+#", v, maxsplit=1)[0]  # an inline comment is not part of the value
+            out[k.strip()] = v.strip().strip("'\"")
     except OSError:
         pass
     for k, d in DEFAULTS.items():
         try:
-            out[k] = int(out[k])
-        except (TypeError, ValueError):
-            out[k] = d
+            n = int(float(out[k]))
+        except (TypeError, ValueError, OverflowError):
+            n = d
+        if k.endswith("_percent") and not 0 < n <= 100 or n <= 0:
+            n = d  # a percent outside 1 to 100, or a non-positive count, takes the default
+        out[k] = n
     return out
 
 
@@ -295,8 +300,8 @@ def main(argv):
             print(json.dumps(rows, indent=2))
         else:
             for r in rows:
-                five = "·" if r["five"] is None else f"{r['five']:.0f}%"
-                seven = "·" if r["seven"] is None else f"{r['seven']:.0f}%"
+                five = "·" if r["five"] is None else f"{int(r['five'])}%"  # rounded down, so 69.6 never shows as 70
+                seven = "·" if r["seven"] is None else f"{int(r['seven'])}%"
                 reset = time.strftime("%H:%M", time.localtime(r["fiveReset"])) if r.get("fiveReset") else "·"
                 print(f"{r['account']:<10} 5h {five:<5} (resets {reset}) 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}")
         return 0

@@ -142,6 +142,10 @@ class WeeklyStop(unittest.TestCase):
                 with open(cfgfile, "w") as f:
                     f.write("place_weekly_stop_percent: 60\n")
                 self.assertEqual(watch.read_config()["place_weekly_stop_percent"], 60)
+                for text, want in (("80 # raise", 80), ("72.5", 72), ("0", 70), ("-5", 70), ("150", 70)):
+                    with open(cfgfile, "w") as f:
+                        f.write(f"place_weekly_stop_percent: {text}\n")
+                    self.assertEqual(watch.read_config()["place_weekly_stop_percent"], want, text)
             finally:
                 watch.CONFIG = old
 
@@ -171,6 +175,17 @@ class EndToEnd(unittest.TestCase):
                    ORCA_WATCH_ACCOUNTS=json.dumps({"a": "a", "b": "a"}))
         r = subprocess.run([sys.executable, "-I", SCRIPT, *args], capture_output=True, text=True, env=env, timeout=60)
         return r.returncode, r.stdout.strip()
+
+    def test_seats_table_prints_reset_and_weekly_stop(self):
+        code, out = self.run_it("seats")
+        self.assertEqual(code, 0, out)
+        a, b = out.splitlines()
+        self.assertRegex(a, r"^a .*5h 90% .*\(resets \d\d:\d\d\) 7d 20% .*NOT placeable: 5h at 90%")
+        self.assertRegex(b, r"^b .*5h · .*\(resets ·\) 7d 10% .*placeable: room")
+        with open(os.path.join(self.dir, "config.yaml"), "w") as f:
+            f.write("place_weekly_stop_percent: 10   # tighter for a test\n")
+        code, out = self.run_it("seats")
+        self.assertIn("NOT placeable: 7d at 10%", out.splitlines()[1])
 
     def test_busy_session_is_asked_and_logged_once(self):
         code, out = self.run_it("watch", "--account", "a", "--session", "s-busy")
