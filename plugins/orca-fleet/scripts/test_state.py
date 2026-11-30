@@ -319,6 +319,60 @@ class Hook(Tmp):
         cfg.write_text(json.dumps(data))
         self.assertIsNone(sr.trial_window("Admiral #3", str(self.project)))
 
+    def test_trial_compactions_and_start_recorded(self):
+        stdin = lambda src: json.dumps({"session_id": SID, "source": src, "cwd": str(self.project)})
+        who = {"name": "Admiral #9", "sessionId": SID, "pid": 55}
+        with mock.patch.object(state_hook.reporting, "this_session", return_value=who):
+            with mock.patch.object(state_hook, "autocompact_of", return_value=None):
+                state_hook.run_hook(stdin("startup"), {})
+                state_hook.run_hook(stdin("compact"), {})  # before the trial: not counted in it
+            with mock.patch.object(state_hook, "autocompact_of", return_value=550000):
+                state_hook.run_hook(stdin("resume"), {})
+                state_hook.run_hook(stdin("compact"), {})
+        rec = sr.load(SID)
+        self.assertEqual((rec["compactions"], rec["trialCompactions"]), (2, 1))
+        self.assertTrue(rec["trialSince"])
+
+    def _trial_cfg(self, **extra):
+        cfg = self.project / ".claude" / "orca-strator.json"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads(cfg.read_text()) if cfg.exists() else {}
+        data["compactTrial"] = dict({"window": 550000, "roles": ["admiral"], "fleets": ["structure"]}, **extra)
+        cfg.write_text(json.dumps(data))
+
+    def test_trial_limits_defaults_and_bad_values(self):
+        self._trial_cfg()
+        self.assertEqual(sr.trial_limits(str(self.project)), (8, 7))
+        self._trial_cfg(maxCompactions=5, days=3)
+        self.assertEqual(sr.trial_limits(str(self.project)), (5, 3))
+        self._trial_cfg(maxCompactions="x", days=-2)
+        self.assertEqual(sr.trial_limits(str(self.project)), (8, 7))
+
+    def test_trial_end_is_total_across_sessions_or_days(self):
+        import trial_report
+        self._trial_cfg()
+        start = "2026-12-01T09:00:00+00:00"
+        t0 = transcript.parse_time(start).timestamp()
+        r = [{"trialSince": start, "trial_compactions": 5}, {"trialSince": "2026-12-02T09:00:00+00:00", "trial_compactions": 2}]
+        e = trial_report.end_state(r, str(self.project), now=t0 + 2 * 86400)
+        self.assertEqual((e["total"], e["day"], e["ended"]), (7, 3, False))
+        self.assertIn("running, compactions 7 of 8 in total, day 3 of 7", trial_report.end_line(e))
+        r[1]["trial_compactions"] = 3  # 8 in total: ends though each session is below 8
+        e = trial_report.end_state(r, str(self.project), now=t0 + 2 * 86400)
+        self.assertTrue(e["ended"])
+        self.assertIn("ENDED", trial_report.end_line(e))
+        r[1]["trial_compactions"] = 0
+        e = trial_report.end_state(r, str(self.project), now=t0 + 7 * 86400)
+        self.assertEqual((e["ended"], e["reason"]), (True, "7 days have passed"))
+        e = trial_report.end_state([], str(self.project))
+        self.assertFalse(e["started"] or e["ended"])
+        self.assertIn("Not started", trial_report.end_line(e))
+
+    def test_old_record_counts_all_compactions(self):
+        import trial_report
+        self.assertEqual(trial_report.trial_compactions({"compactions": 3}), 3)
+        self.assertEqual(trial_report.trial_compactions({"compactions": 3, "trialSince": "x"}), 0)
+
     def test_trial_report_rejects_a_bad_since(self):
         import trial_report
         with mock.patch.object(sys, "argv", ["trial_report.py", "--since", "nonsense"]), \

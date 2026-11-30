@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Early-compaction trial report: one line per trial session, for the day-14 check.
+"""Early-compaction trial report: one line per trial session, for the end-of-trial check.
 
 Usage: trial_report.py [--since <ISO date>] [--json]
        trial_report.py --is "<session name>"   (prints the window and exits 0 when that session is
@@ -11,6 +11,11 @@ project config, and never clears it). Each session is one line, so a role's pred
 their own lines. For each it prints: whether the current launch still has the flag, compactions (counted by the hook, and the transcript's
 compact boundaries as a cross-check), the state audit's MISSING count since --since, and the
 standing yeses that would print LIVE after its last compaction (carried yeses).
+
+The trial ends at `compactTrial.maxCompactions` compactions in total across all trial sessions
+(default 8) or `compactTrial.days` days after the first trial launch (default 7), whichever comes
+first. The last line says which: "running" or "ENDED". Without --since the report covers the trial
+from its first launch (or the last `days` days when no session has started it yet).
 """
 
 import argparse
@@ -78,9 +83,48 @@ def rows(since):
             text = ""
         res = state_audit.audit(rec, text, since) if text else {"messages": 0, "missing": []}
         out.append({"name": rec.get("name"), "sessionId": rec["sessionId"], "window": window, "flag_now": bool(rec.get("autocompact")),
-                    "compactions": int(rec.get("compactions") or 0), "boundaries": boundaries(rec["sessionId"]),
+                    "compactions": int(rec.get("compactions") or 0), "trialSince": rec.get("trialSince"),
+                    "trial_compactions": trial_compactions(rec), "boundaries": boundaries(rec["sessionId"]),
                     "messages": res["messages"], "missing": len(res["missing"]), "carried_yeses": carried(rec)})
     return out
+
+
+def trial_compactions(rec):
+    """Compactions inside the trial: the hook's trial count, or all compactions for a record written
+    before that count existed."""
+    if "trialCompactions" in rec or rec.get("trialSince"):
+        return int(rec.get("trialCompactions") or 0)
+    return int(rec.get("compactions") or 0)
+
+
+def trial_start(r):
+    """Epoch seconds of the first trial launch among these rows, or None."""
+    ts = [t.timestamp() for t in (transcript.parse_time(x.get("trialSince")) for x in r if x.get("trialSince")) if t]
+    return min(ts) if ts else None
+
+
+def end_state(r, cwd, now=None):
+    """{total, max, day, days, ended, reason} for the trial's end rule: whichever comes first."""
+    max_c, days = sr.trial_limits(cwd)
+    total = sum(x["trial_compactions"] for x in r)
+    start = trial_start(r)
+    now = time.time() if now is None else now
+    day = int((now - start) // 86400) + 1 if start else 0
+    reasons = []
+    if total >= max_c:
+        reasons.append(f"{total} compactions reached the limit of {max_c}")
+    if start and now - start >= days * 86400:
+        reasons.append(f"{days} days have passed")
+    return {"total": total, "max": max_c, "day": day, "days": days, "started": start is not None,
+            "ended": bool(reasons), "reason": "; ".join(reasons)}
+
+
+def end_line(e):
+    if not e["started"]:
+        return f"Trial end rule: {e['max']} compactions in total or {e['days']} days, whichever first. Not started: no trial launch recorded."
+    head = "ENDED" if e["ended"] else "running"
+    tail = f": {e['reason']}. Run the end-of-trial check." if e["ended"] else "."
+    return f"Trial {head}, compactions {e['total']} of {e['max']} in total, day {min(e['day'], e['days'])} of {e['days']}{tail}"
 
 
 def in_trial(name, cwd):
@@ -118,16 +162,18 @@ def main():
             return 2
         since = t.timestamp()
     else:
-        since = time.time() - 14 * 86400
+        since = trial_start(rows(time.time())) or time.time() - sr.trial_limits(os.getcwd())[1] * 86400
     r = rows(since)
+    e = end_state(r, os.getcwd())
     if a.json:
-        print(json.dumps(r, indent=1))
+        print(json.dumps({"sessions": r, "end": e}, indent=1))
         return 0
     print(f"Compaction trial, since {transcript.parse_time(since).date()}: {len(r)} trial session(s)")
     for x in r:
         print(f"- {x['name'] or x['sessionId'][:8]} ({x['sessionId'][:8]}, window {x['window']}{'' if x['flag_now'] else ', NOT on this launch'}): "
-              f"compactions {x['compactions']} (transcript {x['boundaries']}), messages {x['messages']}, "
+              f"compactions {x['compactions']} (in the trial {x['trial_compactions']}, transcript {x['boundaries']}), messages {x['messages']}, "
               f"missing {x['missing']}, carried yeses {x['carried_yeses']}")
+    print(end_line(e))
     return 0
 
 

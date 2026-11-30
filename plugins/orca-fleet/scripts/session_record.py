@@ -154,6 +154,21 @@ def compact_trial(cwd):
     return t if isinstance(t, dict) else {}
 
 
+def trial_limits(cwd):
+    """(maxCompactions, days) that end the trial, from `compactTrial`: whichever comes first.
+    maxCompactions counts every trial session's compactions together. Defaults 8 and 7; a missing,
+    non-numeric or non-positive value takes its default."""
+    t = compact_trial(cwd)
+    out = []
+    for key, default in (("maxCompactions", 8), ("days", 7)):
+        try:
+            v = int(t.get(key) or 0)
+        except (TypeError, ValueError):
+            v = 0
+        out.append(v if v > 0 else default)
+    return tuple(out)
+
+
 def trial_window(name, cwd, fleet=None):
     """The auto-compact window for this session name, or None. Only the Admiral (when `roles` lists
     `admiral`) and orchestrators (when `roles` lists `orchestrator`, or `fleets` lists their fleet)

@@ -87,7 +87,7 @@ Run `fleets.py list` and `peers --json`. Then:
   except an orchestrator in the early-compaction trial (`compactTrial`; check with
   `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py" --is "<session name>"`), which is reported as
   "compacting". The same holds for the Admiral itself when `compactTrial.roles` lists `admiral`.
-  For the trial's checks, `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py"` prints compactions, audit misses and carried yeses.
+  For the trial's checks, `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py"` prints compactions, audit misses and carried yeses, and a last line saying whether the trial is running or ENDED (`compactTrial.maxCompactions` in total across all trial sessions, default 8, or `compactTrial.days` from the first trial launch, default 7, whichever first). On ENDED, run the end-of-trial check with the person.
   Never nudge its lanes yourself; that is its job.
 - **Sessions in this project that belong to no fleet** (no fleet on their reporting line and no
   fleet in their name: independent sessions, and parent-line sessions whose parent is gone). The
