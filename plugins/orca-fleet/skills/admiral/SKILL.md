@@ -193,6 +193,25 @@ Prefer to ask the fleet's orchestrator to do it for its own fleet; do it yoursel
 orchestrator is gone, for the shared checker pool, or when the person asks you. `fleets.py close`
 lets the Admiral close any session except itself, after "Close now" and `parked` as in `conduct`.
 
+## State questions
+
+Asked for the state ("what's the state?", "what are we waiting on?"), answer only from your own
+files: your state file, your handoff note, the Admiral orders file, and the open-items rows owned by
+the Admiral or naming no fleet. Each fleet's own state is its orchestrator's answer: give one line
+per fleet from your last roll-up, labelled with that orchestrator's name and the roll-up time.
+
+1. **Waiting on you**, in bold, first: only items where this session resumes work the moment the
+   person answers. A parked session says "Nothing is waiting on this session".
+2. **Source:** the files you read, by path, and the time you read them.
+3. **In hand:** what the Admiral is doing now (fleets starting or closing, clashes, shared claims).
+4. Before listing an open-items row, read its Owner cell. A row owned by anyone else (an
+   orchestrator, a lane, another person, a release, a reviewer) goes on a last line "Handed on, not
+   ours:" with its owner. A row owned by your own predecessor (the same name with an earlier `#n`)
+   is yours. A row owned by the person is yours only when this session resumes the moment they
+   answer. A row with no Owner cell, or one whose cells are shifted so the owner cannot be read,
+   goes under **Waiting on you** if this session resumes the moment they answer, else under
+   "Handed on, not ours:", marked "owner not recorded".
+
 ## The person's yes
 
 The rules file decides whether a yes given in this window counts, and for what. When it does: a
