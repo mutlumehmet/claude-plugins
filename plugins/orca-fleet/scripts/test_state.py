@@ -265,6 +265,16 @@ class Hook(Tmp):
             state_hook.run_hook(stdin, {})
         self.assertNotIn("pid", sr.load(SID))
 
+    def test_compactions_counted_and_autocompact_recorded(self):
+        stdin = lambda src: json.dumps({"session_id": SID, "source": src, "cwd": str(self.project)})
+        with mock.patch.object(state_hook.reporting, "this_session", return_value={"name": "Admiral #9", "sessionId": SID, "pid": 55}), \
+                mock.patch.object(state_hook, "autocompact_of", return_value=550000):
+            state_hook.run_hook(stdin("startup"), {})
+            state_hook.run_hook(stdin("compact"), {})
+            state_hook.run_hook(stdin("compact"), {})
+        rec = sr.load(SID)
+        self.assertEqual((rec["autocompact"], rec["compactions"]), (550000, 2))
+
     def test_print_mode_ignores_env(self):
         sf = self.project / "s.md"
         sf.write_text(STATE)

@@ -187,6 +187,17 @@ def session_name(rec, cfg_dir):
     return clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
 
 
+def record_autocompact(sid):
+    """The `autocompact` window orca-fleet's session record holds for this session, or None, so a
+    session in an early-compaction trial keeps its window across the move."""
+    try:
+        rec = json.loads(Path("~/.config/orca-strator/records", f"{os.path.basename(sid)}.json").expanduser().read_text())
+        v = rec.get("autocompact")
+        return int(v) if v else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     """The resume script's one line. An optional env file (config `resume_env_file`) is sourced first:
     a shell opened before that file existed lacks its variables, and MCP servers need them.
@@ -210,6 +221,9 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
         flag += f"--remote-control {shlex.quote(name)} "
     elif remote_control:
         flag += "--remote-control "
+    ac = record_autocompact(sid)
+    if ac:
+        flag += f"--autocompact {ac} "
     return f"{pre}cd {shlex.quote(cwd)} && {env} && exec claude {flag}--resume {sid} '/orca-move:after-move'\n"
 
 

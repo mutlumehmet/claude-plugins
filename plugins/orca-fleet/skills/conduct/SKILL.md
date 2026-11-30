@@ -315,6 +315,10 @@ only your fleet's). For each, report state and `context`:
 - `flag` "hand over" (from `handover.start`, default 85%): message it "Hand over now:
   /orca-fleet:hand-over start." If it is a lane mid-merge, let the merge finish first.
 - This session itself past either line: run `/orca-fleet:hand-over` for yourself.
+- **Early-compaction trial:** a session whose session record has `autocompact` set (the Admiral or
+  an orchestrator listed in `compactTrial`) does not hand over at these lines: report it as
+  "compacting (window <n>)" and send no handover message. It still hands over on a named trigger
+  (the person asks, a seat move fails, the trial is stopped). Lanes and checkers always hand over.
 
 Then check the merge queue (messages "ready to merge #N, head <sha>, SAFE") and CI on the default
 branch with `watch-ci` if it is installed. Merge only as the rules file allows, and with several

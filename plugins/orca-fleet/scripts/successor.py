@@ -43,6 +43,10 @@ ORCA_STATE_FILE, ORCA_ROLE (from --name), ORCA_FLEET (from --fleet) and, when th
 same base as this session's (a handover), ORCA_PREVIOUS_SESSION with this session's id. Without
 --state-file, a fleet name still gets its role's state file path when that file exists.
 
+A project config `compactTrial` ({"window": 550000, "roles": ["admiral"], "fleets": ["<id>"]}) adds
+`--autocompact <window>` for the Admiral and for orchestrators of the listed fleets (lanes never),
+so they compact early instead of handing over (see state_hook.py and the conduct skill).
+
 Outside macOS Terminal.app (or with --dry-run) it does not open anything: it prints the command
 and copies it to the clipboard, for the person to paste in a new terminal tab.
 """
@@ -198,7 +202,7 @@ def state_env(name, state_file, fleet, cwd):
     return out
 
 
-def command(name, prompt, cwd, account_prefix=None, remote_control=True, extra_env=None):
+def command(name, prompt, cwd, account_prefix=None, remote_control=True, extra_env=None, autocompact=None):
     cfg = os.environ.get("CLAUDE_CONFIG_DIR")
     env = f"CLAUDE_CONFIG_DIR={shlex.quote(cfg)} " if cfg and account_prefix is None else ""
     for k, v in sorted((extra_env or {}).items()):
@@ -211,6 +215,8 @@ def command(name, prompt, cwd, account_prefix=None, remote_control=True, extra_e
     # Control name goes in by the flag too (on by default): with Remote Control on by the account
     # setting, -n alone left the phone's list showing an automatic host name.
     rc = f"--remote-control {shlex.quote(name)} " if remote_control else ""
+    if autocompact:
+        rc += f"--autocompact {int(autocompact)} "
     return (f"cd {shlex.quote(cwd)} && {account_prefix or ''}{env}command claude -n {shlex.quote(name)} "
             f"{rc}{shlex.quote(prompt)}")
 
@@ -278,7 +284,8 @@ def main():
     if ok is None:
         print(f"Note: {reason}.", file=sys.stderr)
     cwd = os.path.abspath(os.path.expanduser(a.cwd))
-    line = command(a.name, prompt, cwd, prefix, a.remote_control, state_env(a.name, a.state_file, a.fleet, cwd))
+    line = command(a.name, prompt, cwd, prefix, a.remote_control, state_env(a.name, a.state_file, a.fleet, cwd),
+                   session_record.trial_window(a.name, cwd, a.fleet))
     decision = "override" if ok is False else "started"
     if not a.dry_run and os.environ.get("TERM_PROGRAM") == "Apple_Terminal" and open_tab(line):
         log_place(dict(entry, decision=decision))

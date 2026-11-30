@@ -265,6 +265,21 @@ class StateEnv(unittest.TestCase):
             self.assertIn(f"ORCA_STATE_FILE={f.name}", out.getvalue())
             self.assertIn("ORCA_ROLE=lane", out.getvalue())
 
+    def test_trial_window_only_for_trial_roles(self):
+        import tempfile, json as _j, session_record as srm
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as d:
+            (P(d) / ".claude").mkdir()
+            (P(d) / ".claude" / "orca-strator.json").write_text(_j.dumps(
+                {"compactTrial": {"window": 550000, "roles": ["admiral"], "fleets": ["structure"]}}))
+            self.assertEqual(srm.trial_window("Admiral #21", d), 550000)
+            self.assertEqual(srm.trial_window("Orchestrator structure #5", d), 550000)
+            self.assertIsNone(srm.trial_window("Orchestrator v1 #44", d))
+            self.assertIsNone(srm.trial_window("Lane structure 680 #2 · state file", d, "structure"))
+            line = successor.command("Admiral #21", "p", d, autocompact=srm.trial_window("Admiral #21", d))
+            self.assertIn("--autocompact 550000 ", line)
+            self.assertNotIn("--autocompact", successor.command("Lane 9", "p", d))
+
     def test_no_state_file_no_env(self):
         self.assertEqual(successor.state_env("some chat", None, None, "/nonexistent"), {})
 

@@ -292,6 +292,16 @@ class Resume(unittest.TestCase):
             move.subprocess.run = real_run
         self.assertEqual(seen["env"]["LC_ALL"], "C")
 
+    def test_body_keeps_the_trial_autocompact_window(self):
+        move.read_config = lambda: {}
+        real = move.record_autocompact
+        try:
+            move.record_autocompact = lambda sid: 550000 if sid == "abc" else None
+            self.assertIn("--autocompact 550000 --resume abc", move.resume_body("/p", "/seat", "abc"))
+            self.assertNotIn("--autocompact", move.resume_body("/p", "/seat", "xyz"))
+        finally:
+            move.record_autocompact = real
+
     def test_body_sources_the_env_file_and_adds_chrome(self):
         move.read_config = lambda: {"resume_env_file": "/x/secrets.env"}
         body = move.resume_body("/p", "/seat", "abc", chrome=True)
