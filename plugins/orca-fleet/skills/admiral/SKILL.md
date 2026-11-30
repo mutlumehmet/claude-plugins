@@ -84,9 +84,10 @@ Run `fleets.py list` and `peers --json`. Then:
   from its newest handoff note (`successor.py --name "Orchestrator <id> #<n+1>" --fleet <id>
   --state-file "<its state file>" --prompt "/orca-fleet:conduct --fleet <id> <note>"`); start it yourself only if the person said so
   this session. Past `handover.prepare` or `handover.start`: tell it, as `conduct status` does for lanes,
-  except an orchestrator in the early-compaction trial (`compactTrial`), which is reported as
+  except an orchestrator in the early-compaction trial (`compactTrial`; check with
+  `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py" --is "<session name>"`), which is reported as
   "compacting". The same holds for the Admiral itself when `compactTrial.roles` lists `admiral`.
-  For the trial's checks, `trial_report.py` prints compactions, audit misses and carried yeses.
+  For the trial's checks, `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py"` prints compactions, audit misses and carried yeses.
   Never nudge its lanes yourself; that is its job.
 - **Sessions in this project that belong to no fleet** (no fleet on their reporting line and no
   fleet in their name: independent sessions, and parent-line sessions whose parent is gone). The

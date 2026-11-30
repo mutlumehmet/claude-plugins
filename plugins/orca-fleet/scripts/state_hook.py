@@ -93,7 +93,9 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
         rec["lastFreshStartAt"] = now
     if pid and source != "compact":
         rec["pid"] = pid
-        rec["autocompact"] = autocompact_of(pid)
+        rec["autocompact"] = autocompact_of(pid)  # this launch's flag, None when started without it
+        if rec["autocompact"]:
+            rec["trialWindow"] = rec["autocompact"]  # kept: a later launch without the flag never clears it
     if source == "compact":
         rec["compactions"] = int(old.get("compactions") or 0) + 1
     if source == "clear" and not old:

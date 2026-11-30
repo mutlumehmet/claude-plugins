@@ -188,14 +188,64 @@ def session_name(rec, cfg_dir):
 
 
 def record_autocompact(sid):
-    """The `autocompact` window orca-fleet's session record holds for this session, or None, so a
-    session in an early-compaction trial keeps its window across the move."""
+    """The window orca-fleet's session record holds for this session (`trialWindow`, else the
+    older `autocompact` key), or None."""
     try:
         rec = json.loads(Path("~/.config/orca-strator/records", f"{os.path.basename(sid)}.json").expanduser().read_text())
-        v = rec.get("autocompact")
+        v = rec.get("trialWindow") or rec.get("autocompact")
         return int(v) if v else None
     except (OSError, ValueError, TypeError, AttributeError):
         return None
+
+
+def config_trial_window(name, cwd):
+    """The `compactTrial` window the project config gives this session name, or None: the Admiral
+    when `roles` lists `admiral`, an orchestrator when `roles` lists `orchestrator` or `fleets`
+    lists its fleet. Lanes and checkers never. A small copy of orca-fleet's `trial_window`, since
+    orca-move cannot import orca-fleet."""
+    if not name or not cwd:
+        return None
+    base = re.split(r"\s+#\d+", name.split("\u00b7")[0].strip())[0].strip()
+    words = base.split()
+    if not words:
+        return None
+    first = words[0].lower()
+    if first not in ("admiral", "orchestrator"):
+        return None
+    try:
+        p = Path(cwd).expanduser().resolve()
+    except (OSError, RuntimeError):
+        return None
+    for d in [p] + list(p.parents):
+        f = d / ".claude" / "orca-strator.json"
+        if f.is_file():
+            try:
+                t = json.loads(f.read_text()).get("compactTrial") or {}
+            except (OSError, ValueError):
+                return None
+            break
+    else:
+        return None
+    if not isinstance(t, dict) or not t.get("window"):
+        return None
+    roles = [r.lower() for r in (t.get("roles") or []) if isinstance(r, str)]
+    fleets = [x for x in (t.get("fleets") or []) if isinstance(x, str)]
+    fleet = words[1] if first == "orchestrator" and len(words) == 2 else None
+    try:
+        window = int(t["window"])
+    except (TypeError, ValueError):
+        return None
+    if first == "admiral" and "admiral" in roles:
+        return window
+    if first == "orchestrator" and ("orchestrator" in roles or (fleet and fleet in fleets)):
+        return window
+    return None
+
+
+def trial_autocompact(sid, name=None, cwd=None):
+    """The window to resume with: the record's, else the config's for this name (a trial session
+    whose record predates the trial, or has none, is enrolled on its first move)."""
+    return record_autocompact(sid) or config_trial_window(name, cwd)
 
 
 def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
@@ -221,7 +271,7 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
         flag += f"--remote-control {shlex.quote(name)} "
     elif remote_control:
         flag += "--remote-control "
-    ac = record_autocompact(sid)
+    ac = trial_autocompact(sid, name, cwd)
     if ac:
         flag += f"--autocompact {ac} "
     return f"{pre}cd {shlex.quote(cwd)} && {env} && exec claude {flag}--resume {sid} '/orca-move:after-move'\n"

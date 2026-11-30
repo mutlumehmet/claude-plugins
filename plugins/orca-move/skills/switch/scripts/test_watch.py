@@ -58,6 +58,12 @@ class Decide(unittest.TestCase):
         # nothing is a forced move: busy sessions are only asked
         self.assertNotIn("move", [r["action"] for r in head["rows"] if r["session"] in ("busy-big", "shell")])
 
+    def test_trial_session_is_never_asked_to_hand_over(self):
+        head = watch.decide("a", list(SESSIONS), {"a": rd(86), "b": rd(10), "c": rd(None)}, FAMS, [], NOW, CFG,
+                            lambda pid: False, trial=lambda s: s["sessionId"] == "busy-big")
+        self.assertEqual(actions(head)["busy-big"], "wait")
+        self.assertEqual(actions(head)["shell"], "ask")
+
     def test_busiest_first(self):
         head = run({"a": rd(90), "b": rd(10), "c": rd(20)})
         self.assertEqual(head["rows"][0]["session"], "busy-big")

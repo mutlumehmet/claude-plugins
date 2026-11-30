@@ -292,6 +292,27 @@ class Resume(unittest.TestCase):
             move.subprocess.run = real_run
         self.assertEqual(seen["env"]["LC_ALL"], "C")
 
+    def test_trial_window_from_config_enrols_a_session_with_no_record(self):
+        import tempfile, json as _j
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".claude"))
+            with open(os.path.join(d, ".claude", "orca-strator.json"), "w") as f:
+                _j.dump({"compactTrial": {"window": 550000, "roles": ["admiral"], "fleets": ["structure"]}}, f)
+            sub = os.path.join(d, "x")
+            os.makedirs(sub)
+            self.assertEqual(move.config_trial_window("Admiral #20", sub), 550000)
+            self.assertEqual(move.config_trial_window("Orchestrator structure #4", d), 550000)
+            self.assertIsNone(move.config_trial_window("Orchestrator v1 #9", d))
+            self.assertIsNone(move.config_trial_window("Lane structure 680 #2 \u00b7 state file", d))
+            self.assertIsNone(move.config_trial_window("Admiral #20", "/"))
+            real = move.record_autocompact
+            try:
+                move.record_autocompact = lambda sid: None
+                self.assertIn("--autocompact 550000 --resume nore", move.resume_body(d, "/seat", "nore", name="Admiral #20"))
+                self.assertNotIn("--autocompact", move.resume_body(d, "/seat", "nore", name="Lane 4"))
+            finally:
+                move.record_autocompact = real
+
     def test_body_keeps_the_trial_autocompact_window(self):
         move.read_config = lambda: {}
         real = move.record_autocompact
