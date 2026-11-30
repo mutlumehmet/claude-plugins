@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Tests for the state file pieces: transcript.py, session_record.py, state_hook.py, state_audit.py.
+
+Run: python3 -I plugins/orca-fleet/scripts/test_state.py
+Records and logs go to a temporary folder; nothing in ~/.config is touched.
+"""
+
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import session_record as sr  # noqa: E402
+import state_audit  # noqa: E402
+import state_hook  # noqa: E402
+import transcript  # noqa: E402
+
+SID = "11111111-2222-3333-4444-555555555555"
+OTHER = "99999999-8888-7777-6666-555555555555"
+
+
+def line(**d):
+    return json.dumps(d)
+
+
+def typed(uuid, text, ts, sid=SID, kind="human"):
+    return line(type="user", uuid=uuid, sessionId=sid, timestamp=ts, origin={"kind": kind},
+                message={"role": "user", "content": text})
+
+
+LINES = [
+    typed("aaaaaaaa-1", "please keep the dashboard hourly", "2026-11-30T10:00:00Z"),
+    typed("bbbbbbbb-1", "<command-name>/orca-fleet:join-lane</command-name>", "2026-11-30T10:01:00Z"),
+    typed("cccccccc-1", "<system-reminder>noise</system-reminder>", "2026-11-30T10:02:00Z"),
+    typed("dddddddd-1", "peer text", "2026-11-30T10:03:00Z", kind="peer"),
+    typed("eeeeeeee-1", "/plugin cmd", "2026-11-30T10:04:00Z", kind="plugin"),
+    line(type="attachment", uuid="ffffffff-1", sessionId=SID, timestamp="2026-11-30T10:05:00Z",
+         attachment={"type": "queued_command", "prompt": "meanwhile can we continue", "source_uuid": "12345678-q",
+                     "origin": {"kind": "human"}, "commandMode": "prompt"}),
+    line(type="attachment", uuid="ffffffff-2", sessionId=SID, timestamp="2026-11-30T10:05:30Z",
+         attachment={"type": "queued_command", "prompt": "<task-notification>x", "commandMode": "task-notification"}),
+    typed("abababab-1", "meanwhile can we continue", "2026-11-30T10:06:00Z"),  # queued copy, dropped
+    typed("babababa-1", "yes", "2026-11-30T10:06:10Z"),
+    typed("bcbcbcbc-1", "yes", "2026-11-30T10:06:20Z"),  # a second, separate yes: kept
+    line(type="user", uuid="cdcdcdcd-1", sessionId=SID, timestamp="2026-11-30T10:07:00Z",
+         toolUseResult={"questions": [], "answers": {"Merge #4?": "Wait for my yes"},
+                        "annotations": {"Merge #4?": {"notes": "after the demo check"}}},
+         message={"role": "user", "content": [{"type": "tool_result", "content": "x"}]}),
+    typed("efefefef-1", "copied history of another session", "2026-11-30T10:08:00Z", sid=OTHER),
+    typed("a1a1a1a1-1", "<system-reminder>r</system-reminder>\nwhy did you not ask me?", "2026-11-30T10:09:00Z"),
+]
+
+
+class Transcript(unittest.TestCase):
+    def test_collects_only_his_messages(self):
+        msgs = transcript.messages_from_lines(LINES, SID)
+        self.assertEqual([m["id"] for m in msgs],
+                         ["aaaaaaaa", "12345678", "babababa", "bcbcbcbc", "cdcdcdcd", "a1a1a1a1"])
+        self.assertEqual([m["kind"] for m in msgs], ["typed", "queued", "typed", "typed", "button", "typed"])
+        self.assertEqual(msgs[5]["text"], "why did you not ask me?")
+        self.assertTrue(msgs[4]["text"].startswith("Wait for my yes (note: after the demo check)"))
+
+    def test_since(self):
+        msgs = transcript.messages_from_lines(LINES, SID, since="2026-11-30T10:06:30Z")
+        self.assertEqual([m["id"] for m in msgs], ["cdcdcdcd", "a1a1a1a1"])
+
+    def test_real_path_dedupe(self):
+        with tempfile.TemporaryDirectory() as home:
+            a = Path(home, ".claude", "projects", "p")
+            a.mkdir(parents=True)
+            Path(a, f"{SID}.jsonl").write_text("\n".join(LINES))
+            os.symlink(Path(home, ".claude"), Path(home, ".claude-twin"))
+            with mock.patch.object(Path, "home", return_value=Path(home)), mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("CLAUDE_CONFIG_DIR", None)
+                self.assertEqual(len(transcript.find_transcripts(SID)), 1)
+
+
+class Names(unittest.TestCase):
+    def test_base_slug_and_role(self):
+        self.assertEqual(sr.base_slug("Lane v1 38 #4 · page access"), "lane-v1-38")
+        self.assertEqual(sr.base_slug("Orchestrator structure #3"), "orchestrator-structure")
+        self.assertEqual(sr.role_of("Lane v1 38 #4 · page access"), "lane")
+        self.assertEqual(sr.role_of("Admiral #20"), "admiral")
+        self.assertEqual(sr.role_of("sprint 26 orchestrator"), "solo")
+        self.assertEqual(sr.role_of(None), "solo")
+
+
+class Tmp(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.patches = [mock.patch.object(sr, "RECORDS_DIR", root / "records"),
+                        mock.patch.object(state_hook, "LOG", root / "log.txt"),
+                        mock.patch.object(state_hook, "accounts", return_value={})]
+        for p in self.patches:
+            p.start()
+        self.project = root / "proj"
+        (self.project / ".claude").mkdir(parents=True)
+        (self.project / ".claude" / "orca-strator.json").write_text(json.dumps(
+            {"files": {"handoffDir": "notes"}, "stateFile": {"standingYesKinds": ["ticket replies"]}}))
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+
+class StateFile(Tmp):
+    def test_state_file_path_from_name(self):
+        p = sr.state_file_for("Lane structure 680 #2 · state file", str(self.project))
+        self.assertEqual(p, self.project.resolve() / "notes" / "state" / "lane-structure-680.md")
+        self.assertIsNone(sr.state_file_for("random chat", str(self.project)))
+
+    def test_new_from_template(self):
+        with mock.patch("sys.stdout", io.StringIO()):
+            state_hook.cmd_new("Lane structure 680 #1 · state file", str(self.project))
+        text = (self.project / "notes" / "state" / "lane-structure-680.md").read_text()
+        self.assertTrue(text.startswith("# State: Lane structure 680"))
+        self.assertEqual([b for _, b in state_hook.sections(text)], [""] * 9)
+
+
+def epoch(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
+KINDS = ["Ticket replies"]
+
+
+class StandingYes(unittest.TestCase):
+    YES = f"- ticket replies | 'go ahead' (msg aaaaaaaa) | session {SID[:8]} | given 2026-11-30T10:00:00Z"
+
+    def test_live_only_after_compact_same_session_after_fresh_start(self):
+        fresh = epoch("2026-11-30T09:00:00Z")
+        self.assertTrue(state_hook.yes_is_live(self.YES, SID, "compact", fresh, KINDS))
+        for src in ("startup", "resume", "clear"):
+            self.assertFalse(state_hook.yes_is_live(self.YES, SID, src, fresh, KINDS))
+
+    def test_kind_not_allowed_expires(self):
+        wide = f"- send every email without asking | x | session {SID[:8]} | given 2026-11-30T10:00:00Z"
+        self.assertFalse(state_hook.yes_is_live(wide, SID, "compact", 0, KINDS))
+        self.assertFalse(state_hook.yes_is_live(self.YES, SID, "compact", 0, []))
+
+    def test_predecessor_yes_expires(self):
+        self.assertFalse(state_hook.yes_is_live(self.YES, OTHER, "compact", 0, KINDS))
+
+    def test_yes_before_seat_move_expires(self):
+        moved = epoch("2026-11-30T11:00:00Z")  # resume after the yes reset the fresh start
+        self.assertFalse(state_hook.yes_is_live(self.YES, SID, "compact", moved, KINDS))
+
+    def test_line_without_session_or_time_expires(self):
+        self.assertFalse(state_hook.yes_is_live("- ticket replies | go", SID, "compact", 0, KINDS))
+
+
+STATE = f"""# State: Lane x 1
+
+## Open asks (their words)
+- new | please keep the dashboard hourly | asked 10:00 (msg aaaaaaaa) | open
+
+## Waiting on their yes
+<!-- nothing -->
+
+## Standing yeses
+{StandingYes.YES}
+
+## Reviewed, no ask
+- msg cdcdcdcd checked 10:10
+"""
+
+
+class Render(unittest.TestCase):
+    def test_only_open_sections_and_yes_split(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write(STATE)
+        try:
+            out = state_hook.render(f.name, SID, "startup", 0)
+            self.assertIn("## Open asks", out)
+            self.assertNotIn("Waiting on their yes", out)
+            self.assertIn("Expired standing yeses", out)
+            self.assertNotIn("LIVE", out)
+            live = state_hook.render(f.name, SID, "compact", epoch("2026-11-30T09:00:00Z"), kinds=KINDS)
+            self.assertIn("LIVE", live)
+            capped = state_hook.render(f.name, SID, "startup", 0, cap=120)
+            self.assertLessEqual(len(capped.split("\n... ")[0]), 120)
+            self.assertIn("more line(s)", capped)
+        finally:
+            os.unlink(f.name)
+
+
+class Hook(Tmp):
+    def run_hook(self, source, env, pid_name="Lane structure 680 #1 · state file", pid_sid=None):
+        stdin = json.dumps({"session_id": SID, "source": source, "cwd": str(self.project)})
+        with mock.patch.object(state_hook.reporting, "this_session", return_value={"name": pid_name, "sessionId": pid_sid or SID}):
+            return state_hook.run_hook(stdin, env)
+
+    def test_env_sets_state_file_and_record(self):
+        sf = self.project / "s.md"
+        sf.write_text(STATE)
+        out = self.run_hook("startup", {"ORCA_STATE_FILE": str(sf), "ORCA_ROLE": "lane", "ORCA_FLEET": "structure",
+                                        "ORCA_PREVIOUS_SESSION": OTHER})
+        rec = sr.load(SID)
+        self.assertEqual((rec["stateFile"], rec["role"], rec["fleet"], rec["previousSessionId"]),
+                         (str(sf), "lane", "structure", OTHER))
+        self.assertIn("Open asks", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_name_fallback_and_worktree_kept(self):
+        sf = self.project / "notes" / "state" / "lane-structure-680.md"
+        sf.parent.mkdir(parents=True)
+        sf.write_text(STATE)
+        sr.update(SID, worktree={"path": "/wt", "branch": "b"})
+        self.run_hook("resume", {})
+        rec = sr.load(SID)
+        self.assertEqual(rec["stateFile"], str(sf.resolve()))
+        self.assertEqual(rec["worktree"], {"path": "/wt", "branch": "b"})
+        self.assertEqual(rec["role"], "lane")
+
+    def test_compact_keeps_fresh_start(self):
+        sf = self.project / "s.md"
+        sf.write_text(STATE)
+        self.run_hook("startup", {"ORCA_STATE_FILE": str(sf)})
+        sr.update(SID, lastFreshStartAt=int(epoch("2026-11-30T09:00:00Z")))
+        out = self.run_hook("compact", {})
+        self.assertEqual(sr.load(SID)["lastFreshStartAt"], int(epoch("2026-11-30T09:00:00Z")))
+        self.assertIn("LIVE", out["hookSpecificOutput"]["additionalContext"])
+        out = self.run_hook("resume", {})
+        self.assertNotIn("LIVE", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_solo_session_silent(self):
+        self.assertIsNone(self.run_hook("startup", {}, pid_name="some chat"))
+        self.assertEqual(sr.load(SID)["role"], "solo")
+
+    def test_ancestor_pid_record_not_taken(self):
+        sf = self.project / "notes" / "state" / "lane-structure-680.md"
+        sf.parent.mkdir(parents=True)
+        sf.write_text(STATE)
+        self.assertIsNone(self.run_hook("startup", {}, pid_sid=OTHER))
+        self.assertEqual(sr.load(SID)["role"], "solo")
+
+    def test_not_utf8_state_file(self):
+        sf = self.project / "s.md"
+        sf.write_bytes(b"## Open asks (their words)\n- caf\xe9\n")
+        out = self.run_hook("startup", {"ORCA_STATE_FILE": str(sf)})
+        self.assertIn("Open asks", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_print_mode_ignores_env(self):
+        sf = self.project / "s.md"
+        sf.write_text(STATE)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}):
+            out = self.run_hook("startup", {"ORCA_STATE_FILE": str(sf)}, pid_name="some chat")
+        self.assertIsNone(out)
+
+    def test_bad_stdin_logged_not_raised(self):
+        with mock.patch("sys.stdin", io.StringIO("not json")), mock.patch("sys.argv", ["state_hook.py"]), \
+                mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(state_hook.main(), 0)
+        self.assertIn("hook failed", state_hook.LOG.read_text())
+
+
+class Audit(Tmp):
+    def reader(self, lines):
+        return lambda sid, since: transcript.messages_from_lines(lines, sid, since)
+
+    def test_missing_and_no_ask(self):
+        res = state_audit.audit({"sessionId": SID}, STATE, None, self.reader(LINES))
+        self.assertEqual(res["messages"], 6)
+        self.assertEqual(sorted(m["id"] for m in res["missing"]), ["12345678", "a1a1a1a1", "babababa", "bcbcbcbc"])
+        self.assertEqual([m["id"] for m in res["no_ask"]], ["cdcdcdcd"])
+
+    def test_handover_gap_audited(self):
+        prev_lines = [typed("77777777-1", "do not forget the reminder", "2026-11-30T09:30:00Z", sid=OTHER)]
+        sr.update(OTHER, lastAuditAt=int(epoch("2026-11-30T09:00:00Z")))
+        rec = {"sessionId": SID, "previousSessionId": OTHER, "startedAt": int(epoch("2026-11-30T09:45:00Z"))}
+        res = state_audit.audit(rec, STATE, None, self.reader(LINES + prev_lines))
+        self.assertIn("77777777", [m["id"] for m in res["missing"]])
+
+
+class Launcher(unittest.TestCase):
+    def test_picks_newest_version(self):
+        with tempfile.TemporaryDirectory() as home:
+            for v in ("0.5.9", "0.5.14"):
+                d = Path(home, ".claude-x", "plugins", "cache", "m", "orca-fleet", v, "scripts")
+                d.mkdir(parents=True)
+                (d / "state_hook.py").write_text(f"print('{v}')\n")
+            launcher = Path(home, "launcher.py")
+            launcher.write_text(state_hook.LAUNCHER_BODY)
+            import subprocess
+            env = dict(os.environ, HOME=home)
+            env.pop("CLAUDE_CONFIG_DIR", None)
+            env.pop("CLAUDE_CODE_PLUGIN_DIRS", None)
+            out = subprocess.run([sys.executable, str(launcher)], capture_output=True, text=True, env=env, timeout=20)
+            self.assertEqual(out.stdout.strip(), "0.5.14")
+
+
+if __name__ == "__main__":
+    unittest.main()
