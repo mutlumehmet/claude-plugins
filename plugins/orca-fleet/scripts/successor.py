@@ -48,6 +48,17 @@ A project config `compactTrial` ({"window": 550000, "roles": ["admiral"], "fleet
 `orchestrator`, or `fleets` lists their fleet; lanes and checkers never),
 so they compact early instead of handing over (see state_hook.py and the conduct skill).
 
+Newest copy first: a running session keeps the plugin root it loaded at start, so it may call an
+older successor.py than the one installed (a pinned path in a handoff note does the same). When a
+higher version folder of this plugin sits next to this script's own (the plugin cache keeps one
+folder per version), this script runs that newer successor.py instead, with the same arguments,
+before anything opens. It does so once (ORCA_SUCCESSOR_REEXEC guards against a loop), says so on
+stderr, and writes a `reexec` line to place.log (not on --dry-run, --seats or --help). A folder the
+cache marks orphaned, or one missing successor.py or the modules it imports, is skipped. Run from a
+source checkout (no version folder), it never re-runs. Because older copies pass their arguments to
+the newest one, a flag must never be removed or renamed: an older running session would fail with
+"unrecognized arguments".
+
 Outside macOS Terminal.app (or with --dry-run) it does not open anything: it prints the command
 and copies it to the clipboard, for the person to paste in a new terminal tab.
 """
@@ -229,7 +240,70 @@ def open_tab(line):
     return r.returncode == 0
 
 
+VERSION_RE = re.compile(r"^\d+(\.\d+)*$")
+REEXEC_ENV = "ORCA_SUCCESSOR_REEXEC"
+
+
+def _version(name):
+    return tuple(int(x) for x in name.split(".")) if VERSION_RE.match(name) else None
+
+
+def newest_successor(here=None):
+    """The successor.py of the highest installed version, when it is newer than this one, else None.
+    `here` is this script's path; its grandparent is the version folder, whose parent holds one
+    folder per version."""
+    here = Path(here or os.path.abspath(__file__))
+    vdir = here.parent.parent
+    mine = _version(vdir.name)
+    if mine is None:
+        return None  # a source checkout, not a versioned cache folder
+    best, best_v = None, mine
+    try:
+        siblings = list(vdir.parent.iterdir())
+    except OSError:
+        return None
+    for d in siblings:
+        v = _version(d.name)
+        if not v or v <= best_v or not complete(d):
+            continue
+        best, best_v = d / "scripts" / "successor.py", v
+    return best
+
+
+def complete(vdir):
+    """A version folder worth switching to: not marked orphaned by the plugin cache, and holding a
+    non-empty successor.py with the modules it imports. A half-written or removed copy is skipped,
+    so the current script runs instead of failing every handover."""
+    if (vdir / ".orphaned_at").exists():
+        return False
+    scripts = vdir / "scripts"
+    try:
+        return all((scripts / f).is_file() and (scripts / f).stat().st_size > 0
+                   for f in ("successor.py", "names.py", "reporting.py", "session_record.py"))
+    except OSError:
+        return False
+
+
+def reexec_newest(argv=None, env=None, execv=os.execv, here=None):
+    """Run the newest installed successor.py in place of this one, once. Returns only when it does not."""
+    env = os.environ if env is None else env
+    argv = sys.argv if argv is None else argv
+    if env.get(REEXEC_ENV):
+        return None
+    me = os.path.abspath(here or __file__)
+    newer = newest_successor(me)
+    if not newer:
+        return None
+    print(f"successor.py: running the newer installed copy {newer} (this one is {me}).", file=sys.stderr)
+    if not any(a in argv for a in ("--dry-run", "--seats", "--help", "-h")):
+        log_place({"event": "reexec", "from": me, "to": str(newer), "at": int(time.time())})
+    env[REEXEC_ENV] = me
+    execv(sys.executable, [sys.executable, "-I", str(newer), *argv[1:]])
+    return newer  # only reached when execv is replaced in a test
+
+
 def main():
+    reexec_newest()
     if sys.argv[1:2] == ["--seats"]:
         script = watch_script()
         if not script:
