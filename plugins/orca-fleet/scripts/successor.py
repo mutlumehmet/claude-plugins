@@ -306,23 +306,35 @@ def reexec_newest(argv=None, env=None, execv=os.execv, here=None):
     return newer  # only reached when execv is replaced in a test
 
 
-def trial_line(line, name, cwd, fleet=None):
-    """The last line of every start: whether the command it actually built carries --autocompact."""
-    m = re.search(r"--autocompact (\d+)", line)
+def trial_line(line, name, cwd, prompt, fleet=None):
+    """The last line of every start: whether the command it actually built carries --autocompact.
+    Only the flags count: the match is anchored right after `-n <name>` and `--remote-control <name>`,
+    so a name or prompt that mentions the flag never reads as IN."""
+    q = re.escape(shlex.quote(name))
+    flags = rf"command claude -n {q} (?:--remote-control {q} )?--autocompact (\d+) {re.escape(shlex.quote(prompt))}$"
+    m = re.search(flags, line)
     if m:
         return f"compaction trial: IN (--autocompact {m.group(1)})"
     t = session_record.compact_trial(cwd)
     role = session_record.role_of(name)
     if not t:
         why = "no compactTrial in the project config"
+    elif role in ("lane", "checker"):
+        why = f"a {role} never takes part"
     elif role not in ("admiral", "orchestrator"):
-        why = f"{role or 'this role'} never takes part"
+        why = "the name is not an Admiral or orchestrator name (`Admiral #<n>`, `Orchestrator <fleet> #<n>`): rename it"
     else:
         try:
             ok = int(t.get("window") or 0) > 0
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             ok = False
-        why = "its role or fleet is not listed in compactTrial" if ok else "compactTrial window is not a positive number"
+        if not ok:
+            why = "compactTrial window is not a positive number: fix the project config"
+        elif role == "orchestrator" and not (fleet or names.fleet_of(name)) and "orchestrator" not in [
+                r.lower() for r in (t.get("roles") or []) if isinstance(r, str)]:
+            why = "the orchestrator has no fleet: pass --fleet <id> (or use `Orchestrator <fleet> #<n>`)"
+        else:
+            why = "its role or fleet is not listed in compactTrial"
     return f"compaction trial: OUT ({why})"
 
 
@@ -386,7 +398,7 @@ def main():
     line = command(a.name, prompt, cwd, prefix, a.remote_control, state_env(a.name, a.state_file, a.fleet, cwd),
                    session_record.trial_window(a.name, cwd, a.fleet))
     decision = "override" if ok is False else "started"
-    trial = trial_line(line, a.name, cwd, a.fleet)
+    trial = trial_line(line, a.name, cwd, prompt, a.fleet)
     if not a.dry_run and os.environ.get("TERM_PROGRAM") == "Apple_Terminal" and open_tab(line):
         log_place(dict(entry, decision=decision))
         print(f"Opened a new Terminal window for {a.name}.")
