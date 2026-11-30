@@ -96,7 +96,7 @@ working; update the note again just before starting the successor.
 
    Do not cut the script's output. It ends with one line,
    `compaction trial: IN (--autocompact <window>)` or `compaction trial: OUT (<reason>)`. When
-   `compactTrial` in `.claude/orca- strator.json` lists the successor's role or fleet, that line
+   `compactTrial` in `.claude/orca-strator.json` lists the successor's role or fleet, that line
    must say IN before you report the handover: if it says OUT, close the new session and start it
    again from the newest copy. If the reason names another fix (pass --fleet, rename, fix the
    config), do that instead of restarting from the same command. Quote the line in your handover
