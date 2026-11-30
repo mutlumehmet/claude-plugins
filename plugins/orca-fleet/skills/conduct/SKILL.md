@@ -265,6 +265,24 @@ down at the start, and checked at the end, catches both.
    Why: a fleet merged look changes for two days against a structure-only check and saw its first
    real instance only when the person asked; it showed four gaps at once.
 
+## State questions
+
+Asked for the state ("what's the state?", "what are we waiting on?"), answer only from your own
+files: your state file, your handoff note, your fleet's orders file, and the open-items rows this
+session works on. Never answer from another session's or fleet's files unless the person asks for
+them, and then say whose they are.
+
+1. **Waiting on you**, in bold, first: only items where this session resumes work the moment the
+   person answers. A parked or finished session says "Nothing is waiting on this session".
+2. **Source:** the files you read, by path, and the time you read them.
+3. **In hand:** what this session (and, for an orchestrator, its lanes) is doing now.
+4. Before listing an open-items row, read its Owner cell. A row owned by another session or fleet
+   is not yours even when it carries your fleet's tag; it goes on a last line "Handed on, not
+   ours:" with its owner. A row owned by your own predecessor (the same name with an earlier `#n`)
+   is yours. A row owned by the person is yours only when this session resumes the moment they
+   answer. A row with no Owner cell goes under **Waiting on you** if this session resumes the moment
+   they answer, else under "Handed on, not ours:", marked "owner not recorded".
+
 ## Status answers the person may act on
 
 A status answer that crosses fleets, or that the person may act on ("what is done and what is
