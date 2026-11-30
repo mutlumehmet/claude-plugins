@@ -100,7 +100,8 @@ class Seats(unittest.TestCase):
         self.saved = {k: getattr(successor, k) for k in ("account_env", "open_tab", "PLACE_LOG", "current_account_id")}
         self.real_run, self.real_argv = successor.subprocess.run, sys.argv
         self.env = os.environ.get("ORCA_WATCH_PY")
-        successor.open_tab = lambda line: True
+        self.opened = []
+        successor.open_tab = lambda line: self.opened.append(line) or True
         successor.account_env = lambda acc: "export CLAUDE_CONFIG_DIR=/seat && "
         successor.current_account_id = lambda: "a"
         successor.PLACE_LOG = Path(self.dir) / "place.log"
@@ -149,6 +150,7 @@ class Seats(unittest.TestCase):
         self.assertIn("account a is full: 5h at 80%", out)
         self.assertIn("Accounts with room: b", out)
         self.assertEqual([e["decision"] for e in self.log()], ["refused"])
+        self.assertEqual(self.opened, [])
 
     def test_account_with_room_starts_and_is_logged(self):
         self.seats([self.row("a", 50, True), self.row("b", 10, True)])
@@ -191,6 +193,35 @@ class Seats(unittest.TestCase):
         code, out = self.run_it("--dry-run")
         self.assertEqual(code, 3)
         self.assertEqual(self.log(), [])
+
+
+class FindWatch(unittest.TestCase):
+    """watch_script() finds orca-move in the installed cache layout and in the source tree."""
+
+    def make(self, *paths):
+        import tempfile
+        base = tempfile.mkdtemp()
+        for p in paths:
+            os.makedirs(os.path.join(base, os.path.dirname(p)), exist_ok=True)
+            open(os.path.join(base, p), "w").close()
+        return base
+
+    def test_cache_layout_picks_the_newest_orca_move(self):
+        tail = "skills/switch/scripts/watch.py"
+        base = self.make("mkt/orca-fleet/0.5.14/scripts/successor.py", f"mkt/orca-move/0.4.1/{tail}",
+                         f"mkt/orca-move/0.10.0/{tail}", f"mkt/orca-move/0.3.4/{tail}")
+        found = successor.watch_script(os.path.join(base, "mkt/orca-fleet/0.5.14/scripts"))
+        self.assertEqual(found, os.path.join(base, f"mkt/orca-move/0.10.0/{tail}"))
+
+    def test_source_layout(self):
+        tail = "skills/switch/scripts/watch.py"
+        base = self.make("plugins/orca-fleet/scripts/successor.py", f"plugins/orca-move/{tail}")
+        self.assertEqual(successor.watch_script(os.path.join(base, "plugins/orca-fleet/scripts")),
+                         os.path.join(base, f"plugins/orca-move/{tail}"))
+
+    def test_not_installed(self):
+        base = self.make("mkt/orca-fleet/0.5.14/scripts/successor.py")
+        self.assertIsNone(successor.watch_script(os.path.join(base, "mkt/orca-fleet/0.5.14/scripts")))
 
 
 if __name__ == "__main__":

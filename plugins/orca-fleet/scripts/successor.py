@@ -102,21 +102,23 @@ def account_env(account):
     return f"export CLAUDE_CONFIG_DIR={shlex.quote(known[account])} && "
 
 
-def watch_script():
-    """orca-move's watch.py: ORCA_WATCH_PY, else the sibling plugin (newest cached version, or the
-    source tree's own folder). None when orca-move is not installed."""
-    if os.environ.get("ORCA_WATCH_PY"):
+def watch_script(here=None):
+    """orca-move's watch.py: ORCA_WATCH_PY, else the sibling plugin. Installed, plugins sit in
+    <cache>/<marketplace>/<plugin>/<version>/, so orca-move is two levels above this plugin's
+    root and the newest version wins; in the source tree it is <plugins>/orca-move/. None when
+    orca-move is not installed."""
+    if os.environ.get("ORCA_WATCH_PY") and here is None:
         return os.environ["ORCA_WATCH_PY"] if os.path.exists(os.environ["ORCA_WATCH_PY"]) else None
-    plugins = Path(os.path.dirname(os.path.abspath(__file__))).parent.parent
+    root = Path(here or os.path.dirname(os.path.abspath(__file__))).parent  # this plugin's root
     tail = Path("skills/switch/scripts/watch.py")
 
     def version(path):
         return tuple(int(x) if x.isdigit() else 0 for x in Path(path).parents[3].name.split("."))
-    cached = sorted(glob.glob(str(plugins / "orca-move" / "*" / tail)), key=version)
+    cached = sorted(glob.glob(str(root.parent.parent / "orca-move" / "*" / tail)), key=version)
     if cached:
         return cached[-1]
-    here = plugins / "orca-move" / tail
-    return str(here) if here.exists() else None
+    source = root.parent / "orca-move" / tail
+    return str(source) if source.exists() else None
 
 
 def current_account_id():
@@ -250,11 +252,13 @@ def main():
     if ok is None:
         print(f"Note: {reason}.", file=sys.stderr)
     line = command(a.name, prompt, os.path.abspath(os.path.expanduser(a.cwd)), prefix, a.remote_control)
-    if not a.dry_run:
-        log_place(dict(entry, decision="override" if ok is False else "started"))
+    decision = "override" if ok is False else "started"
     if not a.dry_run and os.environ.get("TERM_PROGRAM") == "Apple_Terminal" and open_tab(line):
+        log_place(dict(entry, decision=decision))
         print(f"Opened a new Terminal window for {a.name}.")
         return 0
+    if not a.dry_run:  # placed, but only as a command for the person to paste
+        log_place(dict(entry, decision=decision, opened=False))
     subprocess.run(["pbcopy"], input=line, text=True)
     print("Could not open a tab here. Paste this in a new terminal tab (it is on the clipboard):")
     print(line)
