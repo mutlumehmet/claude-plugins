@@ -97,6 +97,19 @@ Run `fleets.py list` and `peers --json`. Then:
   `successor.py` refuses it too). For an account at or over it, or within 5 points under it, name
   its idle or small sessions (light work, low context) to move to an account with room at their
   next handover, and say so to their orchestrator; never move a busy session for this.
+- **5-hour window filling.** In every roll-up, for each account with busy sessions on it, work out
+  when its 5-hour use reaches 100% at the rate since the last roll-up. If that comes before the
+  window resets, or the account is at or over 60% of it, act in this roll-up; it is never "nothing
+  to do": (1) start no more sessions on it; (2) if another account is placeable, tell the
+  orchestrators to move that account's busy lanes there now by an early handover, largest users
+  first; (3) if the only accounts with 5-hour room are past the weekly stop, ask the person once
+  with buttons, giving each account's real weekly use: "Allow starts past the weekly stop until
+  <reset time>" or "Let them pause until <reset time>". The weekly stop is a safety margin the
+  person can lift, not the account's limit: say how much real weekly room is left. A session at
+  100% of its 5 hours cannot move itself, so this must happen before the cap. Why: one evening
+  every new lane went to the only placeable account, the roll-ups forecast its 5-hour cap twice
+  and called it nothing to decide, and six lanes froze mid-work for three hours while three other
+  accounts still had a quarter of their weekly limit left.
 - **Sessions in this project that belong to no fleet** (no fleet on their reporting line and no
   fleet in their name: independent sessions, and parent-line sessions whose parent is gone). The
   Admiral looks after them as the orchestrators look after lanes, but never gives them work:
