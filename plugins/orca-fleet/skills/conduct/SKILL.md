@@ -275,7 +275,7 @@ session's or fleet's files unless the person asks for them, and then say whose t
 1. **Waiting on you**, in bold, first: only items where this session resumes work the moment the
    person answers. A parked or finished session says "Nothing is waiting on this session".
 2. **Source:** the files you read, by path, and the time you read them.
-3. **In hand:** what this session and its lanes are is doing now.
+3. **In hand:** what this session and its lanes are doing now.
 4. Before listing an open-items row, read its Owner cell. A row owned by anyone else (another
    session or fleet, another person, a release, a reviewer) is not yours even when it names your
    fleet; it goes on a last line "Handed on, not ours:" with its owner. A row owned by your own
@@ -285,7 +285,7 @@ session's or fleet's files unless the person asks for them, and then say whose t
    resumes the moment they answer, else under "Handed on, not ours:", marked "owner not recorded".
 
 This answer is read from your own files, so it skips the validator check in Status answers below,
-unless it crosses fleets or makes a claim about done work. The "Handed on, not ours:" line is the
+unless it crosses fleets or makes a claim about done work (the "Handed on, not ours:" line alone does not count as crossing fleets). The "Handed on, not ours:" line is the
 one place another fleet's rows may appear; keep it to one line per row.
 
 ## Status answers the person may act on
