@@ -49,7 +49,7 @@ class Command(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    PATCHED = ("account_env", "open_tab")
+    PATCHED = ("account_env", "open_tab", "seat_check", "log_place")
 
     def setUp(self):
         self.saved = {k: getattr(successor, k) for k in self.PATCHED}
@@ -57,6 +57,8 @@ class Main(unittest.TestCase):
         successor.subprocess.run = lambda *a, **k: None  # no clipboard
         successor.open_tab = lambda line: False
         successor.account_env = lambda acc: "export CLAUDE_CONFIG_DIR=/seat && "
+        successor.seat_check = lambda acc: (True, "room", {}, [])
+        successor.log_place = lambda entry: None
 
     def tearDown(self):
         for k, v in self.saved.items():
@@ -86,6 +88,109 @@ class Main(unittest.TestCase):
         line = self.run_it("--name", "Lane 6", "--prompt", "go", "--account", "twin", "--no-remote-control")
         self.assertEqual(words(line)[:2], ["-n", "Lane 6"])
         self.assertNotIn("--remote-control", line)
+
+
+class Seats(unittest.TestCase):
+    """The seat check: a fake watch.py prints the seats table; the place log goes to a temp dir."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.dir = tempfile.mkdtemp()
+        self.saved = {k: getattr(successor, k) for k in ("account_env", "open_tab", "PLACE_LOG", "current_account_id")}
+        self.real_run, self.real_argv = successor.subprocess.run, sys.argv
+        self.env = os.environ.get("ORCA_WATCH_PY")
+        successor.open_tab = lambda line: True
+        successor.account_env = lambda acc: "export CLAUDE_CONFIG_DIR=/seat && "
+        successor.current_account_id = lambda: "a"
+        successor.PLACE_LOG = Path(self.dir) / "place.log"
+        self.watch = os.path.join(self.dir, "watch.py")
+        os.environ["ORCA_WATCH_PY"] = self.watch
+        real = successor.subprocess.run
+        successor.subprocess.run = lambda argv, *a, **k: real(argv, *a, **k) if argv[0] == sys.executable else None
+        os.environ["TERM_PROGRAM"], self.term = "Apple_Terminal", os.environ.get("TERM_PROGRAM")
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(successor, k, v)
+        successor.subprocess.run, sys.argv = self.real_run, self.real_argv
+        for k, v in (("ORCA_WATCH_PY", self.env), ("TERM_PROGRAM", self.term)):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def seats(self, rows):
+        import json
+        with open(self.watch, "w") as f:
+            f.write(f"print({json.dumps(json.dumps(rows))})\n")
+
+    @staticmethod
+    def row(acc, five, placeable, age=60, note="room"):
+        return {"account": acc, "five": five, "seven": 10, "age": age, "placeable": placeable, "note": note}
+
+    def run_it(self, *args):
+        sys.argv = ["successor.py", "--cwd", "/p", "--name", "Lane 7 · demo", "--prompt", "go", *args]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = successor.main()
+        return code, out.getvalue() + err.getvalue()
+
+    def log(self):
+        import json
+        if not successor.PLACE_LOG.exists():
+            return []
+        return [json.loads(x) for x in successor.PLACE_LOG.read_text().splitlines()]
+
+    def test_full_account_is_refused_and_names_the_room(self):
+        self.seats([self.row("a", 80, False, note="5h at 80%"), self.row("b", 10, True)])
+        code, out = self.run_it()
+        self.assertEqual(code, 3, out)
+        self.assertIn("account a is full: 5h at 80%", out)
+        self.assertIn("Accounts with room: b", out)
+        self.assertEqual([e["decision"] for e in self.log()], ["refused"])
+
+    def test_account_with_room_starts_and_is_logged(self):
+        self.seats([self.row("a", 50, True), self.row("b", 10, True)])
+        code, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(e["decision"], e["account"], e["five"]) for e in self.log()], [("started", "a", 50)])
+
+    def test_stale_reading_is_refused(self):
+        self.seats([self.row("a", 10, False, age=3 * 3600, note="reading for a is 180 min old"), self.row("b", 10, True)])
+        code, out = self.run_it("--account", "a")
+        self.assertEqual(code, 3, out)
+        self.assertIn("180 min old", out)
+
+    def test_no_account_has_room_says_ask_the_person(self):
+        self.seats([self.row("a", 90, False), self.row("b", 95, False)])
+        code, out = self.run_it()
+        self.assertEqual(code, 3)
+        self.assertIn("No account has room: ask the person", out)
+
+    def test_any_seat_overrides_and_is_logged(self):
+        self.seats([self.row("a", 90, False)])
+        code, out = self.run_it("--any-seat")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([e["decision"] for e in self.log()], ["override"])
+
+    def test_without_orca_move_it_starts_with_a_note(self):
+        os.environ["ORCA_WATCH_PY"] = os.path.join(self.dir, "missing.py")
+        code, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn("orca-move is not installed", out)
+
+    def test_no_quota_readings_at_all_starts_with_a_note(self):
+        self.seats([self.row("a", None, False, age=None, note="no fresh reading")])
+        code, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn("orca-quota not set up", out)
+
+    def test_dry_run_refuses_but_logs_nothing(self):
+        self.seats([self.row("a", 80, False), self.row("b", 10, True)])
+        code, out = self.run_it("--dry-run")
+        self.assertEqual(code, 3)
+        self.assertEqual(self.log(), [])
 
 
 if __name__ == "__main__":

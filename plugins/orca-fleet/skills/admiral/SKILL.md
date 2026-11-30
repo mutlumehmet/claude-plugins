@@ -70,6 +70,12 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
    line per fleet (id, orchestrator, context, lanes, what waits on them), the pool, and what you do
    first.
 
+**Placing a session.** Before any `successor.py` start, read `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats`
+and pass a placeable account as `--account <id>` (busy fleets and light sessions by the project's
+seat rules). `successor.py` refuses a full or unread account itself with exit 3 and names the
+accounts with room; when no account has room, stop and ask the person (`--any-seat` only on their
+say-so). Every placement is logged in `~/.config/orca-strator/moves/place.log`.
+
 ## `rollup` round (hourly)
 
 Run `fleets.py list` and `peers --json`. Then:
