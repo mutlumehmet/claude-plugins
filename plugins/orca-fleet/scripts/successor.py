@@ -59,6 +59,10 @@ source checkout (no version folder), it never re-runs. Because older copies pass
 the newest one, a flag must never be removed or renamed: an older running session would fail with
 "unrecognized arguments".
 
+Every start ends with one line read from the command it built: `compaction trial: IN (--autocompact
+<window>)` or `compaction trial: OUT (<reason>)`, so the caller can prove whether the new session is in
+the trial.
+
 Outside macOS Terminal.app (or with --dry-run) it does not open anything: it prints the command
 and copies it to the clipboard, for the person to paste in a new terminal tab.
 """
@@ -302,6 +306,26 @@ def reexec_newest(argv=None, env=None, execv=os.execv, here=None):
     return newer  # only reached when execv is replaced in a test
 
 
+def trial_line(line, name, cwd, fleet=None):
+    """The last line of every start: whether the command it actually built carries --autocompact."""
+    m = re.search(r"--autocompact (\d+)", line)
+    if m:
+        return f"compaction trial: IN (--autocompact {m.group(1)})"
+    t = session_record.compact_trial(cwd)
+    role = session_record.role_of(name)
+    if not t:
+        why = "no compactTrial in the project config"
+    elif role not in ("admiral", "orchestrator"):
+        why = f"{role or 'this role'} never takes part"
+    else:
+        try:
+            ok = int(t.get("window") or 0) > 0
+        except (TypeError, ValueError):
+            ok = False
+        why = "its role or fleet is not listed in compactTrial" if ok else "compactTrial window is not a positive number"
+    return f"compaction trial: OUT ({why})"
+
+
 def main():
     reexec_newest()
     if sys.argv[1:2] == ["--seats"]:
@@ -362,15 +386,18 @@ def main():
     line = command(a.name, prompt, cwd, prefix, a.remote_control, state_env(a.name, a.state_file, a.fleet, cwd),
                    session_record.trial_window(a.name, cwd, a.fleet))
     decision = "override" if ok is False else "started"
+    trial = trial_line(line, a.name, cwd, a.fleet)
     if not a.dry_run and os.environ.get("TERM_PROGRAM") == "Apple_Terminal" and open_tab(line):
         log_place(dict(entry, decision=decision))
         print(f"Opened a new Terminal window for {a.name}.")
+        print(trial)
         return 0
     if not a.dry_run:  # placed, but only as a command for the person to paste
         log_place(dict(entry, decision=decision, opened=False))
     subprocess.run(["pbcopy"], input=line, text=True)
     print("Could not open a tab here. Paste this in a new terminal tab (it is on the clipboard):")
     print(line)
+    print(trial)
     return 0
 
 
