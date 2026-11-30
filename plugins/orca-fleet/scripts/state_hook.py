@@ -96,8 +96,18 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
         rec["autocompact"] = autocompact_of(pid)  # this launch's flag, None when started without it
         if rec["autocompact"] and sr.role_of(name) in ("admiral", "orchestrator"):
             rec["trialWindow"] = rec["autocompact"]  # kept: a later launch without the flag never clears it
+            if old.get("trialWindow") and "trialCompactions" not in old and not old.get("trialSince"):
+                rec["trialCompactions"] = int(old.get("compactions") or 0)  # a trial record from before this count
+            rec.setdefault("trialSince", now)  # day 1 of the trial for this session
     if source == "compact":
         rec["compactions"] = int(old.get("compactions") or 0) + 1
+        if rec.get("trialWindow"):
+            if "trialCompactions" in old or old.get("trialSince"):
+                base = int(old.get("trialCompactions") or 0)  # only compactions inside the trial
+            else:
+                base = int(old.get("compactions") or 0)  # a trial record from before this count: all of them were in it
+            rec["trialCompactions"] = base + 1
+            rec.setdefault("trialSince", old.get("startedAt") or now)  # an older record starts the day clock too
     if source == "clear" and not old:
         before = cleared_from(pid, sid)  # /clear starts a new session id in the same process
         if before:
