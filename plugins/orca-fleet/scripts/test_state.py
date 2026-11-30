@@ -385,6 +385,17 @@ class Hook(Tmp):
         self.assertEqual((rec["compactions"], rec["trialCompactions"], rec["trialSince"]), (4, 4, 1700000000))
         self.assertEqual(trial_report.trial_compactions(rec), 4)
 
+    def test_old_trial_record_keeps_its_count_after_a_resume(self):
+        import trial_report
+        sr.save({"sessionId": SID, "name": "Admiral #9", "cwd": str(self.project), "trialWindow": 550000, "compactions": 3})
+        stdin = lambda src: json.dumps({"session_id": SID, "source": src, "cwd": str(self.project)})
+        with mock.patch.object(state_hook.reporting, "this_session", return_value={"name": "Admiral #9", "sessionId": SID, "pid": 55}), \
+                mock.patch.object(state_hook, "autocompact_of", return_value=550000):
+            state_hook.run_hook(stdin("resume"), {})
+            self.assertEqual(trial_report.trial_compactions(sr.load(SID)), 3)
+            state_hook.run_hook(stdin("compact"), {})
+        self.assertEqual(trial_report.trial_compactions(sr.load(SID)), 4)
+
     def test_report_total_from_records_this_project_and_trial_only(self):
         import trial_report
         self._trial_cfg()
