@@ -95,10 +95,12 @@ working; update the note again just before starting the successor.
    write a versioned cache path into the handoff note: the next session would copy it forward.
 
    Do not cut the script's output. It ends with one line, `compaction trial: IN (--autocompact
-   <window>)` or `compaction trial: OUT (<reason>)`. When `compactTrial` in `.claude/orca-strator.json`
-   lists the successor's role or fleet, that line must say IN before you report the handover: if it
-   says OUT, close the new session and start it again from the newest copy. Quote the line in your
-   handover report, and never say a successor is in the trial without it.
+   <window>)` or `compaction trial: OUT (<reason>)`. When `compactTrial` in `.claude/orca-
+   strator.json` lists the successor's role or fleet, that line must say IN before you report the
+   handover: if it says OUT, close the new session and start it again from the newest copy. If the
+   reason names another fix (pass --fleet, rename, fix the config), do that instead of restarting
+   from the same command. Quote the line in your handover report, and never say a successor is in
+   the trial without it.
 
    `--state-file` takes the path from your session record (`state_hook.py --show` prints it); the
    successor's record links back to you, so its first audit also covers what was typed to you after
