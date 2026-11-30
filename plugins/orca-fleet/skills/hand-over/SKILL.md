@@ -90,6 +90,12 @@ working; update the note again just before starting the successor.
    arguments (orca-quota's seat watcher passes it when this account nears its 5-hour limit), add
    `--account <id>` to the command, so the successor starts on that account. Elsewhere it prints
    the command and copies it, for the person to paste.
+
+   **Exit 3 means the seat check refused** (the target account is full or has no fresh quota
+   reading; the message names accounts with room). Nothing opened, so you stay running and lose
+   nothing: rerun with `--account <one it named>`. If it names none, tell your reporter (or the
+   person) "no account has room for my successor" and keep working until told; never close
+   without a successor that reported in.
 4. Tell whoever you report to (a lane or checker; an independent lane tells the person) or the
    fleet (the orchestrator does this through the successor's `conduct`): "<you> hands over to
    <successor>, note <path>."

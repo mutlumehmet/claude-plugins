@@ -173,6 +173,37 @@ class Fleets(unittest.TestCase):
         code, out = self.run_in(other, "lock", "release", "--by", "Lane 1", session="sy")
         self.assertEqual((code, out), (0, "Already free."))
 
+    def test_release_without_a_session_record_still_points_at_the_lock(self):
+        project = self.git_repo(with_config=True)
+        other = self.git_repo(with_config=False)
+        self.run_in(project, "lock", "take", "--by", "Lane 1", session="sx")
+        home = tempfile.mkdtemp()  # no account dirs: this session's record cannot be found
+        env = {k: v for k, v in os.environ.items() if k not in ("ORCA_FLEETS_TEST_SESSION", "CLAUDE_CONFIG_DIR")}
+        env.update(ORCA_FLEETS_DIR=self.store, HOME=home)
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "lock", "release", "--by", "Lane 1"], cwd=other,
+                           capture_output=True, text=True, env=env, timeout=20)
+        out = (r.stdout + r.stderr).strip()
+        self.assertEqual(r.returncode, 1, out)
+        self.assertNotIn("Already free", out)
+        self.assertIn("holds one by Lane 1", out)
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "lock", "release", "--by", "Lane 9"], cwd=other,
+                           capture_output=True, text=True, env=env, timeout=20)
+        self.assertIn("record was not found", r.stdout)
+
+    def test_two_processes_of_one_session_are_told_to_close_by_pid(self):
+        home = self.fake_home()
+        twin = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(twin.kill)
+        rec = {"pid": twin.pid, "sessionId": "target-1", "name": "Lane 7 #1 · demo", "cwd": self.project}
+        with open(os.path.join(home, ".claude-a", "sessions", f"{twin.pid}.json"), "w") as f:
+            json.dump(rec, f)
+        code, out = self.close_from(home, ".claude", "Lane 7 #1 · demo")
+        self.assertEqual(code, 2)
+        self.assertIn("2 processes run one session", out)
+        self.assertIn(f"pid {twin.pid}", out)
+        code, out = self.close_from(home, ".claude", str(twin.pid))
+        self.assertIn("does not look like Claude Code", out)
+
     def test_refused_take_stops_a_scripted_merge(self):
         self.run_it("lock", "take", "--by", "Lane A", "--pr", "5")
         env = dict(os.environ, ORCA_FLEETS_DIR=self.store, ORCA_FLEETS_TEST_SESSION="s2")

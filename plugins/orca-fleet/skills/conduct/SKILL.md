@@ -143,6 +143,13 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --name "Lane [<fleet> ]<
   --prompt "/orca-fleet:join-lane <brief or handoff note>"
 ```
 
+**Pick the seat first** when the project has several accounts: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats`
+lists each account's 5-hour and 7-day use and whether it is placeable; pass a placeable one as
+`--account <id>`. `successor.py` checks the same reading itself and refuses a full account with
+exit 3 (nothing opens), naming the accounts with room. When none has room, stop and ask the
+person; `--any-seat` is for the person's say-so only. Decisions are logged in
+`~/.config/orca-strator/moves/place.log`.
+
 Pick `<N>` as the next number no live session and no orders entry uses, across every fleet of the
 project (lane numbers stay unique project wide, so `Lane 38` is always one lane). With several
 fleets, claim it first: `fleets.py claim lane <N> --by "<your name>" --fleet <id>`. Write the brief

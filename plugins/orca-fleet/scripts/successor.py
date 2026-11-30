@@ -7,7 +7,8 @@ same account as this session (the same CLAUDE_CONFIG_DIR). The same script start
 
 Usage: successor.py --name "<Lane 4 #4 · page access>" --prompt "<first prompt>" [--cwd <folder>] [--dry-run]
                     [--account <id>] [--reports-to orchestrator|parent|independent|admiral] [--fleet <id>]
-                    [--no-remote-control]
+                    [--no-remote-control] [--any-seat]
+       successor.py --seats [--json]
 
 --account takes an id from `accounts_file:` in ~/.config/orca-strator/config.yaml (the same lookup
 as orca-peers), so nobody sets CLAUDE_CONFIG_DIR by hand. --reports-to adds a `reports-to:` line to
@@ -28,6 +29,15 @@ an automatic host name (`myhost-graceful-unicorn`) instead. The flag names that 
 session (one per process), it does not open a second. --no-remote-control leaves the flag out, for
 a seat where Remote Control is not allowed. (--remote-control is still accepted, as the default.)
 
+Seat check: before anything opens, the target account (--account, else this session's own) is
+checked with orca-move's `watch.py seats --json`, the same reading the five-hour watcher uses. An
+account that is not placeable (its 5-hour use at or over place_stop_percent, its 7-day use at or
+over 70%, or no fresh reading) is refused with exit 3, and the message names the accounts that do
+have room; nothing opens. --any-seat starts it anyway (for the person). Every decision, started or
+refused, is one JSON line in ~/.config/orca-strator/moves/place.log (not on --dry-run). Without
+orca-move installed, or when no account has a quota reading at all (orca-quota not set up), it says
+so and starts as before. `successor.py --seats [--json]` prints that seat table by itself.
+
 Outside macOS Terminal.app (or with --dry-run) it does not open anything: it prints the command
 and copies it to the clipboard, for the person to paste in a new terminal tab.
 """
@@ -40,6 +50,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # no __pycache__ in the plugin's folder
@@ -48,6 +59,7 @@ import names  # noqa: E402
 import reporting  # noqa: E402
 
 CONFIG = Path("~/.config/orca-strator/config.yaml").expanduser()
+PLACE_LOG = Path("~/.config/orca-strator/moves/place.log").expanduser()
 
 
 def known_accounts():
@@ -90,6 +102,64 @@ def account_env(account):
     return f"export CLAUDE_CONFIG_DIR={shlex.quote(known[account])} && "
 
 
+def watch_script(here=None):
+    """orca-move's watch.py: ORCA_WATCH_PY, else the sibling plugin. Installed, plugins sit in
+    <cache>/<marketplace>/<plugin>/<version>/, so orca-move is two levels above this plugin's
+    root and the newest version wins; in the source tree it is <plugins>/orca-move/. None when
+    orca-move is not installed."""
+    if os.environ.get("ORCA_WATCH_PY") and here is None:
+        return os.environ["ORCA_WATCH_PY"] if os.path.exists(os.environ["ORCA_WATCH_PY"]) else None
+    root = Path(here or os.path.dirname(os.path.abspath(__file__))).parent  # this plugin's root
+    tail = Path("skills/switch/scripts/watch.py")
+
+    def version(path):
+        return tuple(int(x) if x.isdigit() else 0 for x in Path(path).parents[3].name.split("."))
+    cached = sorted(glob.glob(str(root.parent.parent / "orca-move" / "*" / tail)), key=version)
+    if cached:
+        return cached[-1]
+    source = root.parent / "orca-move" / tail
+    return str(source) if source.exists() else None
+
+
+def current_account_id():
+    cur = os.path.realpath(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude"))
+    return next((k for k, v in known_accounts().items() if v == cur), None)
+
+
+def seat_check(account):
+    """(ok, reason, row, room): whether a new session may start on the account, from watch.py seats.
+    ok is None when there is nothing to check against (no orca-move, no quota readings)."""
+    script = watch_script()
+    if not script:
+        return None, "orca-move is not installed, seat not checked", None, []
+    try:
+        ran = subprocess.run([sys.executable, "-I", script, "seats", "--json"], capture_output=True,
+                             text=True, timeout=60)
+        rows = json.loads(ran.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        return False, f"watch.py seats could not be read ({e})", None, []
+    room = [r["account"] for r in rows if r.get("placeable")]
+    if account is None:
+        return None, "this session's account is not in the accounts list, seat not checked", None, room
+    if not any(r.get("age") is not None for r in rows):
+        return None, "no account has a quota reading (orca-quota not set up), seat not checked", None, room
+    row = next((r for r in rows if r.get("account") == account), None)
+    if row is None:
+        return False, f"no quota reading for account {account}", None, room
+    if not row.get("placeable"):
+        return False, f"account {account} is full: {row.get('note') or 'not placeable'}", row, room
+    return True, "room", row, room
+
+
+def log_place(entry):
+    try:
+        PLACE_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(PLACE_LOG, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError as e:
+        print(f"Could not write {PLACE_LOG} ({e}).", file=sys.stderr)
+
+
 def reports_to_line(kind, fleet=None):
     """The line join-lane reads at the end of the prompt, or None when it cannot be made."""
     tail = f" fleet:{fleet}" if fleet else ""
@@ -128,6 +198,12 @@ def open_tab(line):
 
 
 def main():
+    if sys.argv[1:2] == ["--seats"]:
+        script = watch_script()
+        if not script:
+            print("orca-move is not installed: no seat readings.", file=sys.stderr)
+            return 1
+        return subprocess.run([sys.executable, "-I", script, "seats", *sys.argv[2:]]).returncode
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--prompt", required=True)
@@ -138,6 +214,7 @@ def main():
     ap.add_argument("--fleet")
     ap.add_argument("--remote-control", dest="remote_control", action="store_true", default=True)
     ap.add_argument("--no-remote-control", dest="remote_control", action="store_false")
+    ap.add_argument("--any-seat", action="store_true", help="start even on an account the seat check refuses")
     a = ap.parse_args()
     problem = names.label_problem(names.parse(a.name)[2])
     if problem:
@@ -159,10 +236,29 @@ def main():
         prompt = f"{prompt} {extra}"
     elif a.fleet:
         prompt = f"{prompt} fleet:{a.fleet}"
+    account = a.account or current_account_id()
+    ok, reason, row, room = seat_check(account)
+    entry = {"at": int(time.time()), "name": a.name, "account": account, "reason": reason,
+             "five": (row or {}).get("five"), "seven": (row or {}).get("seven")}
+    if ok is False and not a.any_seat:
+        others = [r for r in room if r != account]
+        print(f"Not started: {reason}. "
+              + (f"Accounts with room: {', '.join(others)} (pass --account <id>)." if others
+                 else "No account has room: ask the person (--any-seat starts it anyway)."),
+              file=sys.stderr)
+        if not a.dry_run:
+            log_place(dict(entry, decision="refused"))
+        return 3
+    if ok is None:
+        print(f"Note: {reason}.", file=sys.stderr)
     line = command(a.name, prompt, os.path.abspath(os.path.expanduser(a.cwd)), prefix, a.remote_control)
+    decision = "override" if ok is False else "started"
     if not a.dry_run and os.environ.get("TERM_PROGRAM") == "Apple_Terminal" and open_tab(line):
+        log_place(dict(entry, decision=decision))
         print(f"Opened a new Terminal window for {a.name}.")
         return 0
+    if not a.dry_run:  # placed, but only as a command for the person to paste
+        log_place(dict(entry, decision=decision, opened=False))
     subprocess.run(["pbcopy"], input=line, text=True)
     print("Could not open a tab here. Paste this in a new terminal tab (it is on the clipboard):")
     print(line)

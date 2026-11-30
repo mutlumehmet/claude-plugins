@@ -286,6 +286,10 @@ def cmd_lock(d, a):
                               f"{' for #' + str(h['pr']) if h.get('pr') else ''}. Run the release from "
                               f"that project's folder, or pass --project.", file=sys.stderr)
                     return 1
+                if not me():
+                    print("Already free here. (This session's record was not found, so locks elsewhere were "
+                          "matched by --by only.)")
+                    return 0
                 print("Already free.")
                 return 0
             sid = (me() or {}).get("sessionId")
@@ -325,7 +329,9 @@ def other_locks(d, sid, by):
         if not isinstance(h, dict):
             continue
         # By session when the lock records one: the same name can be used in an unrelated project
-        mine = (h.get("session") == sid) if h.get("session") else h.get("by") == by
+        # without this session's record (sid None) a session-keyed lock is matched by name, so the
+        # release still points at it instead of saying "Already free"
+        mine = (h.get("session") == sid) if h.get("session") and sid else h.get("by") == by
         if h.get("expiresAt", 0) > now() and mine:
             out.append((o.parent, h))
     return out
@@ -420,6 +426,11 @@ def cmd_close(d, a):
     if not hits:
         print(f"No live session called {a.target}.", file=sys.stderr)
         return 1
+    if len(hits) > 1 and len({r["sessionId"] for r in hits}) == 1:
+        print(f"{len(hits)} processes run one session ({hits[0]['sessionId']}), for example the same "
+              f"conversation resumed in two windows; close one by pid: "
+              + ", ".join(f"{r.get('name')} (pid {r['pid']})" for r in hits), file=sys.stderr)
+        return 2
     if len(hits) > 1:
         print(f"{len(hits)} live sessions match {a.target}; give the session id: "
               + ", ".join(f"{r.get('name')} ({r['sessionId']})" for r in hits), file=sys.stderr)
