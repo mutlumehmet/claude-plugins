@@ -12,6 +12,7 @@ own line only: a "move" runs `/orca-move:switch <target>` (the normal `go` path,
 
 Rules (config.yaml keys, defaults in brackets):
   place_stop_percent [75]   at or over it, no new session is placed on the account
+  place_weekly_stop_percent [70]   the same for the 7-day window
   handover_percent   [85]   at or over it, the watcher acts:
     - an IDLE session with no background command, no local server and under
       max_context_tokens [300000] is moved to the target;
@@ -22,7 +23,7 @@ Rules (config.yaml keys, defaults in brackets):
   moved or asked when the reset is under 45 minutes away; a session moved in the last 2 hours
   stays; the target must be a twin with a reading under 75 minutes old (orca-quota refreshes an
   idle account hourly), under place_stop_percent of its 5-hour
-  window (or none on its plan) and under 70% of its 7-day window, or nothing moves and the person
+  window (or none on its plan) and under place_weekly_stop_percent of its 7-day window, or nothing moves and the person
   is told. Sessions are listed with orca-peers in the C locale; an empty list is a failure.
   Every decision that acts is logged to ~/.config/orca-strator/moves/watch.log (one JSON a line).
 
@@ -35,6 +36,7 @@ plain watch run is a look and writes nothing, so it cannot mark other sessions a
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -52,8 +54,8 @@ STALE_S = 15 * 60
 TARGET_STALE_S = 75 * 60  # a twin nobody uses is refreshed hourly by orca-quota, so allow that
 RESET_SOON_S = 45 * 60
 STAY_S = 2 * 3600
-WEEKLY_MAX = 70
-DEFAULTS = {"place_stop_percent": 75, "handover_percent": 85, "max_context_tokens": 300000}
+DEFAULTS = {"place_stop_percent": 75, "place_weekly_stop_percent": 70, "handover_percent": 85,
+            "max_context_tokens": 300000}
 BUSY = ("busy", "shell")
 
 
@@ -63,15 +65,19 @@ def read_config():
         for line in CONFIG.read_text().splitlines():
             if line.lstrip().startswith("#") or ":" not in line:
                 continue
-            k, v = (s.strip().strip("'\"") for s in line.split(":", 1))
-            out[k] = v
+            k, v = line.split(":", 1)
+            v = re.split(r"\s+#", v, maxsplit=1)[0]  # an inline comment is not part of the value
+            out[k.strip()] = v.strip().strip("'\"")
     except OSError:
         pass
     for k, d in DEFAULTS.items():
         try:
-            out[k] = int(out[k])
-        except (TypeError, ValueError):
-            out[k] = d
+            n = int(float(out[k]))
+        except (TypeError, ValueError, OverflowError):
+            n = d
+        if k.endswith("_percent") and not 0 < n <= 100 or n <= 0:
+            n = d  # a percent outside 1 to 100, or a non-positive count, takes the default
+        out[k] = n
     return out
 
 
@@ -119,9 +125,9 @@ def placeable(rd, cfg):
     if rd["age"] is None or rd["age"] > TARGET_STALE_S:
         return False, rd["why"] or "no fresh reading"
     if rd["five"] is not None and rd["five"] >= cfg["place_stop_percent"]:
-        return False, f"5h at {rd['five']:.0f}%"
-    if rd["seven"] is not None and rd["seven"] >= WEEKLY_MAX:
-        return False, f"7d at {rd['seven']:.0f}%"
+        return False, f"5h at {int(rd['five'])}%"
+    if rd["seven"] is not None and rd["seven"] >= cfg["place_weekly_stop_percent"]:
+        return False, f"7d at {int(rd['seven'])}%"
     return True, "room"
 
 
@@ -219,7 +225,7 @@ def decide(src, sessions, readings, fams, log, now, cfg, serving, trial=in_trial
         head["verdict"] = "no 5-hour window on this plan: nothing to watch"
         return head
     if rd["five"] < cfg["handover_percent"]:
-        head["verdict"] = f"5h at {rd['five']:.0f}%, under {cfg['handover_percent']}%: nothing to do"
+        head["verdict"] = f"5h at {int(rd['five'])}%, under {cfg['handover_percent']}%: nothing to do"
         return head
     if not rd["fiveReset"]:
         head["verdict"] = "refused: the 5-hour reading has no reset time"
@@ -294,9 +300,10 @@ def main(argv):
             print(json.dumps(rows, indent=2))
         else:
             for r in rows:
-                five = "·" if r["five"] is None else f"{r['five']:.0f}%"
-                seven = "·" if r["seven"] is None else f"{r['seven']:.0f}%"
-                print(f"{r['account']:<10} 5h {five:<5} 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}")
+                five = "·" if r["five"] is None else f"{int(r['five'])}%"  # rounded down, so 69.6 never shows as 70
+                seven = "·" if r["seven"] is None else f"{int(r['seven'])}%"
+                reset = time.strftime("%H:%M", time.localtime(r["fiveReset"])) if r.get("fiveReset") else "·"
+                print(f"{r['account']:<10} 5h {five:<5} (resets {reset}) 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}")
         return 0
     src = opt("--account") or current_account()
     if src not in fams:

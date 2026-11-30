@@ -89,6 +89,14 @@ Run `fleets.py list` and `peers --json`. Then:
   "compacting". The same holds for the Admiral itself when `compactTrial.roles` lists `admiral`.
   For the trial's checks, `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py"` prints compactions, audit misses and carried yeses, and a last line saying whether the trial is running or ENDED (`compactTrial.maxCompactions` in total across all trial sessions, default 8, or `compactTrial.days` from the first trial launch, default 7, whichever first). Run it in each roll-up while a trial runs, since nothing else watches the limits; on ENDED, run the end-of-trial check with the person.
   Never nudge its lanes yourself; that is its job.
+- **Seats:** one line per account from
+  `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats`: its weekly (7-day) use, its
+  5-hour use and when that window resets, and whether it is placeable. Account names are the ids
+  the seat table prints (from the accounts file), never ones you assume. Place no new session on an
+  account at or over the weekly stop (orca-move's `place_weekly_stop_percent`, 70% by default;
+  `successor.py` refuses it too). For an account at or over it, or within 5 points under it, name
+  its idle or small sessions (light work, low context) to move to an account with room at their
+  next handover, and say so to their orchestrator; never move a busy session for this.
 - **Sessions in this project that belong to no fleet** (no fleet on their reporting line and no
   fleet in their name: independent sessions, and parent-line sessions whose parent is gone). The
   Admiral looks after them as the orchestrators look after lanes, but never gives them work:
