@@ -77,16 +77,38 @@ Sessions talk with SendMessage. [`orca-peers`](../orca-peers) finds their addres
 | `checkers.testAccounts` | Where checkers sign in, and with what | No | |
 | `fleets` | Several fleets: `{ "<id>": { "label", "files": {"orders"}, "crons" } }`; each entry lays its values over the top-level ones | No | one fleet |
 | `defaultFleet` | The fleet of sessions that recorded none (lanes started before the project had fleets) | No | none: such sessions are asked |
+| `files.stateDir` | Where each role's state file lives (see State file below) | No | `<handoffDir>/state` |
+| `stateFile.standingYesKinds` | The narrow kinds of standing yes the project allows (e.g. `named PR merge`). A standing yes line whose first field is not one of them always prints as expired; with none set, every standing yes prints as expired | No | none |
 | `admiral.crons.rollup`, `admiral.files.orders`, `admiral.checkers.min` | The Admiral's roll-up minute, its orders file, and checkers kept when the ledger is empty | No | `28`, `<handoffDir>/admiral-orders.md`, `1` |
+
+## State file and session record
+
+The person's asks live in chat, and chat is what a compaction or a handover loses. So each fleet role keeps one **state file** (`<stateDir>/<name base slug>.md`, e.g. `notes/state/lane-38.md`; a handover keeps the same file), from [`templates/state.md`](templates/state.md): open asks in their words, waiting on their yes, work in flight, drafts not sent, questions to others, standing yeses, decisions, rules learned, and "Reviewed, no ask". The session writes it in the same turn something appears; the open-items list stays the master and is linked by id.
+
+- **Session record**: `~/.config/orca-strator/records/<sessionId>.json` (seat, device, cwd, worktree, role, fleet, state file, previous session, start and audit times), one per session id, written by the hook below and read by other orca pieces. `scripts/session_record.py` documents the fields.
+- **Hook**: `scripts/state_hook.py` as a SessionStart hook (startup, resume, clear, compact) writes the record and prints the state file's path and its open sections (capped). A standing yes shows as live only after a compaction of the same session that recorded it, given after its last fresh start; on startup, resume, clear or a seat move it shows as expired. Solo sessions get a record and no output. Errors go to `~/.config/orca-strator/logs/state-hook.log`, never to the session.
+- **Audit**: `scripts/state_audit.py` lists every message the person typed (including messages typed while the session was busy, and question-box answers; slash commands left out) whose 8-character id the state file does not cite. Status rounds run it for their own session; `--week` writes a scorecard for another session to grade.
+- **Transcript reader**: `scripts/transcript.py`, shared by anything that reads the person's messages.
+
+Setup, once per machine, then register the launcher in the project's `.claude/settings.json` (it runs the newest installed orca-fleet, so updates need no settings change):
+
+```
+python3 "$(ls -d ~/.claude*/plugins/cache/*/orca-fleet/*/scripts/state_hook.py | sort -V | tail -1)" --install-launcher
+```
+
+```json
+{ "hooks": { "SessionStart": [ { "matcher": "startup|resume|compact|clear",
+  "hooks": [ { "type": "command", "command": "python3 \"$HOME/.config/orca-strator/bin/orca-state-hook.py\"" } ] } ] } }
+```
 
 ## Templates
 
-The [brief](templates/brief.md) for a new lane or fleet (with its Done when list), handoff notes for each role ([admiral](templates/handoff-admiral.md), [orchestrator](templates/handoff-orchestrator.md), [lane](templates/handoff-lane.md), [checker](templates/handoff-checker.md)), the [orders file](templates/orders.md), the [preview ledger](templates/preview-ledger.md) and the [open-items list](templates/open-items.md).
+The [brief](templates/brief.md) for a new lane or fleet (with its Done when list), handoff notes for each role ([admiral](templates/handoff-admiral.md), [orchestrator](templates/handoff-orchestrator.md), [lane](templates/handoff-lane.md), [checker](templates/handoff-checker.md)), the [orders file](templates/orders.md), the [preview ledger](templates/preview-ledger.md), the [open-items list](templates/open-items.md) and the [state file](templates/state.md).
 
 ## What it reads and does
 
 - **Reads**: the project config and the files it names, the handoff notes, and live sessions through orca-peers.
-- **Writes**: the orders file, ledger, open-items list and handoff notes in your project; a lane's reporting line in `~/.config/orca-strator/reporting/`; with several fleets, the fleet directory, merge lock and claims in `~/.config/orca-strator/fleets/<project>/`; scheduled crons in the orchestrator's session (session only).
+- **Writes**: the orders file, ledger, open-items list and handoff notes in your project; a lane's reporting line in `~/.config/orca-strator/reporting/`; with the state hook registered, a session record per session in `~/.config/orca-strator/records/`, the launcher in `~/.config/orca-strator/bin/` and its error log in `~/.config/orca-strator/logs/`; with several fleets, the fleet directory, merge lock and claims in `~/.config/orca-strator/fleets/<project>/`; scheduled crons in the orchestrator's session (session only).
 - **Opens**: a new Terminal window for a successor, only during `hand-over start`, or for a new lane when you ask a session to start one. Elsewhere it copies the command for you to paste.
 - **Closes**: a session only through `fleets.py close`, run by an orchestrator or the Admiral after the session parked its work, within the limits above.
 - **Asks**: questions for you go to the project's decision channel (the `decisions` key, else your rules file's decision list, else the open-items list) and up the reporting line, and the session keeps working. A question box, which stops a session until you answer, is kept for when nothing else can move or you are talking in that window; a session that must wait says "waiting on the person" so the Admiral can point you to it. Before asking, a session checks your own words in the session, orders and open items, and does not ask you to confirm what you already decided.

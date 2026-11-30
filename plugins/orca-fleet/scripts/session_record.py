@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""The session record: one small JSON file per Claude Code session id, shared by every orca piece.
+
+Path: `~/.config/orca-strator/records/<sessionId>.json` (machine-local, outside any config dir).
+
+Fields (schema 1):
+  sessionId, name, role (admiral|orchestrator|lane|checker|solo), fleet,
+  seat {account, configDir}, device, cwd, worktree {path, branch},
+  stateFile, previousSessionId, startedAt, lastSource (startup|resume|compact|clear),
+  lastFreshStartAt, lastAuditAt, updatedAt   (times are epoch seconds)
+
+The SessionStart hook (state_hook.py) writes it on every start. `worktree` is set by the session
+itself (`state_hook.py --set worktree=<path>`), never by the hook, because most sessions start in
+the main checkout. `lastFreshStartAt` moves on startup, resume and clear, never on compact: a
+standing yes given after it, in the same session id, is the only kind that stays live.
+
+The state file is keyed by the name's base (`Lane 38` of `Lane 38 #4 · page access`), so a
+handover keeps the same file. It lives in `<stateDir>/<base slug>.md`, where stateDir is
+`files.stateDir` in the project's `.claude/orca-strator.json`, else `<files.handoffDir>/state`,
+else `state`, relative to the project root.
+"""
+
+import json
+import os
+import re
+import socket
+import tempfile
+import time
+from pathlib import Path
+
+import names
+
+RECORDS_DIR = Path("~/.config/orca-strator/records").expanduser()
+SCHEMA = 1
+ROLES = {"admiral": "admiral", "orchestrator": "orchestrator", "lane": "lane", "checker": "checker"}
+CONFIG_NAME = os.path.join(".claude", "orca-strator.json")
+
+
+def path_for(session_id):
+    return RECORDS_DIR / f"{os.path.basename(session_id)}.json"
+
+
+def load(session_id):
+    try:
+        rec = json.loads(path_for(session_id).read_text())
+        return rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(rec):
+    """Write atomically, so a reader never sees half a file."""
+    RECORDS_DIR.mkdir(parents=True, exist_ok=True)
+    rec = dict(rec, schema=SCHEMA, updatedAt=int(time.time()))
+    fd, tmp = tempfile.mkstemp(dir=RECORDS_DIR)
+    with os.fdopen(fd, "w") as f:
+        json.dump(rec, f, indent=1)
+    os.replace(tmp, path_for(rec["sessionId"]))
+    return rec
+
+
+def update(session_id, **fields):
+    rec = load(session_id)
+    rec.update(fields)
+    rec["sessionId"] = session_id
+    return save(rec)
+
+
+def role_of(name):
+    """The role a fleet name carries by its first word; anything else (older names too) is solo."""
+    base = names.parse(name or "")[0]
+    first = base.split()[0].lower() if base.split() else ""
+    return ROLES.get(first, "solo")
+
+
+def base_slug(name):
+    """`Lane v1 38 #4 · page access` -> `lane-v1-38`: no handover number, no label."""
+    base = names.parse(name or "")[0]
+    return re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")
+
+
+def project_root(cwd):
+    """The nearest folder at or above cwd that holds .claude/orca-strator.json, or None."""
+    p = Path(cwd or os.getcwd()).resolve()
+    for d in [p] + list(p.parents):
+        if (d / CONFIG_NAME).is_file():
+            return d
+    return None
+
+
+def state_dir(cwd):
+    root = project_root(cwd)
+    if not root:
+        return None
+    try:
+        files = (json.loads((root / CONFIG_NAME).read_text()).get("files") or {})
+    except (OSError, ValueError):
+        files = {}
+    rel = files.get("stateDir") or (os.path.join(files["handoffDir"], "state") if files.get("handoffDir") else "state")
+    return root / rel
+
+
+def standing_yes_kinds(cwd):
+    """The narrow kinds a project allows as standing yeses (`stateFile.standingYesKinds`), or []."""
+    root = project_root(cwd)
+    if not root:
+        return []
+    try:
+        cfg = json.loads((root / CONFIG_NAME).read_text())
+    except (OSError, ValueError):
+        return []
+    kinds = (cfg.get("stateFile") or {}).get("standingYesKinds") or []
+    return [k for k in kinds if isinstance(k, str)]
+
+
+def state_file_for(name, cwd):
+    """Where this name's state file lives (it may not exist yet), or None outside a fleet project."""
+    d = state_dir(cwd)
+    slug = base_slug(name)
+    if not d or not slug or role_of(name) == "solo":
+        return None
+    return d / f"{slug}.md"
+
+
+def device():
+    return socket.gethostname().split(".")[0]
+
+
+def seat(accounts=None):
+    """{account, configDir} of this process: the account id is looked up in the accounts map."""
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+    real = os.path.realpath(os.path.expanduser(cfg))
+    acct = None
+    for ident, d in (accounts or {}).items():
+        if os.path.realpath(d) == real:
+            acct = ident
+            break
+    return {"account": acct, "configDir": real}

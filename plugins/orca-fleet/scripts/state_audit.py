@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Audit: is every message the person typed cited in the session's state file?
+
+Usage: state_audit.py [--session <id>] [--state-file <path>] [--since <time>] [--mark] [--json]
+       state_audit.py --week [--days 7] [--out <file>]      scorecard for every session with a state file
+
+A status round runs it for its own session (no --session: this session) and fixes the state file
+the same turn. "Missing" means: a message of the person's (see transcript.py: typed, typed while
+the session was busy, and question-box answers; slash commands left out) whose 8-character id
+appears nowhere in the state file. Every message ends up cited somewhere: as an ask, a yes, a
+decision, a rule, or under "Reviewed, no ask". That keeps the check mechanical, so a
+question-shaped ask cannot pass as "not an ask" without being listed.
+
+--since defaults to the record's lastAuditAt. A session that has none yet and took over from
+another (previousSessionId) also audits its predecessor from that one's lastAuditAt (or start) to
+this session's start, so messages typed between the last round and the handover are not skipped.
+--mark stores now as lastAuditAt, only when nothing is missing, so a miss is listed again next round. Hook errors logged since then are reported too.
+
+--week writes a scorecard: per session, messages, cited, missing, and the "Reviewed, no ask" ids
+with their text. A DIFFERENT session (not the one graded) reads the no-ask list and counts any that
+were really asks as missing.
+
+Exit code: 0 when nothing is missing, 1 when something is, 2 on a usage problem.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import reporting  # noqa: E402
+import session_record as sr  # noqa: E402
+import state_hook  # noqa: E402
+import transcript  # noqa: E402
+
+
+def iso(epoch):
+    return datetime.fromtimestamp(float(epoch), tz=timezone.utc).isoformat(timespec="seconds") if epoch else None
+
+
+def windows(rec, since):
+    """[(sessionId, since, until)] to audit: this session, plus the predecessor gap after a handover."""
+    sid = rec["sessionId"]
+    start = since if since is not None else rec.get("lastAuditAt")
+    out = [(sid, start, None)]
+    prev = rec.get("previousSessionId")
+    if since is None and not rec.get("lastAuditAt") and prev:
+        p = sr.load(prev)
+        out.insert(0, (prev, p.get("lastAuditAt") or p.get("startedAt"), None))
+    return out
+
+
+def audit(rec, state_text, since=None, reader=transcript.his_messages):
+    """{messages, cited, missing: [...], no_ask: [...]} for one session record."""
+    msgs = []
+    for sid, frm, until in windows(rec, since):
+        for m in reader(sid, frm):
+            at = transcript.parse_time(m["at"])
+            if until and at and at.timestamp() > float(until):
+                continue
+            msgs.append(m)
+    missing = [m for m in msgs if m["id"] not in state_text]
+    no_ask_body = next((b for h, b in state_hook.sections(state_text) if h.lower().startswith("reviewed")), "")
+    no_ask = [m for m in msgs if m["id"] in no_ask_body]
+    return {"messages": len(msgs), "cited": len(msgs) - len(missing), "missing": missing, "no_ask": no_ask}
+
+
+def hook_errors(since_epoch):
+    try:
+        lines = state_hook.LOG.read_text().splitlines()
+    except OSError:
+        return []
+    cut = iso(since_epoch) or ""
+    return [l for l in lines if l[:25] >= cut]
+
+
+def one(a):
+    if a.session:
+        sid = a.session
+    else:
+        me = reporting.this_session()
+        if not me:
+            print("Give --session, or run inside a Claude Code session.", file=sys.stderr)
+            return 2
+        sid = me["sessionId"]
+    rec = sr.load(sid) or {"sessionId": sid}
+    rec["sessionId"] = sid
+    path = a.state_file or rec.get("stateFile")
+    if not path:
+        print(f"Session {sid[:8]} has no state file in its record; pass --state-file.", file=sys.stderr)
+        return 2
+    try:
+        text = Path(path).read_text()
+    except OSError as e:
+        print(f"Cannot read {path}: {e.strerror}", file=sys.stderr)
+        return 2
+    since = transcript.parse_time(a.since).timestamp() if a.since else None
+    res = audit(rec, text, since)
+    errs = hook_errors(since or rec.get("lastAuditAt"))
+    if a.mark and not res["missing"]:  # a miss stays listed until the file cites it
+        sr.update(sid, lastAuditAt=int(time.time()))
+    if a.json:
+        print(json.dumps(dict(res, state_file=path, hook_errors=errs), indent=1))
+    else:
+        print(f"State audit {sid[:8]} ({path}): {res['messages']} message(s), {res['cited']} cited, "
+              f"{len(res['missing'])} missing.")
+        for m in res["missing"]:
+            print(f"  MISSING {m['id']} {m['at']} [{m['kind']}] {m['text'][:200]!r}")
+        if errs:
+            print(f"  Hook errors since last audit: {len(errs)} (see {state_hook.LOG})")
+    return 1 if res["missing"] else 0
+
+
+def week(a):
+    cut = time.time() - a.days * 86400
+    rows, lines = [], [f"# State audit scorecard, last {a.days} days ({iso(time.time())})", "",
+                       "Grade the no-ask list in a DIFFERENT session than the one listed: a real ask there counts as missing.", ""]
+    for p in sorted(sr.RECORDS_DIR.glob("*.json")):
+        try:
+            rec = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if not rec.get("stateFile") or (rec.get("updatedAt") or 0) < cut:
+            continue
+        try:
+            text = Path(rec["stateFile"]).read_text()
+        except OSError:
+            text = ""
+        res = audit(rec, text, since=cut)
+        if not res["messages"]:
+            continue
+        rows.append(res)
+        lines.append(f"## {rec.get('name') or rec['sessionId'][:8]} ({rec.get('role')}, {rec['sessionId'][:8]})")
+        lines.append(f"- messages {res['messages']}, cited {res['cited']}, missing {len(res['missing'])}")
+        for m in res["missing"]:
+            lines.append(f"- MISSING {m['id']} {m['at']}: {m['text'][:400]!r}")
+        for m in res["no_ask"]:
+            lines.append(f"- no-ask {m['id']} {m['at']}: {m['text'][:400]!r}  -> grader: ask? (y/n)")
+        lines.append("")
+    total = sum(len(r["missing"]) for r in rows)
+    lines.insert(2, f"Sessions: {len(rows)}. Missing before grading: {total}.")
+    out = "\n".join(lines) + "\n"
+    if a.out:
+        Path(a.out).write_text(out)
+        print(f"Wrote {a.out}: {len(rows)} session(s), {total} missing before grading.")
+    else:
+        print(out)
+    return 1 if total else 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--session")
+    ap.add_argument("--state-file")
+    ap.add_argument("--since")
+    ap.add_argument("--mark", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--week", action="store_true")
+    ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    return week(a) if a.week else one(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
