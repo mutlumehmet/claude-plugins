@@ -265,6 +265,29 @@ down at the start, and checked at the end, catches both.
    Why: a fleet merged look changes for two days against a structure-only check and saw its first
    real instance only when the person asked; it showed four gaps at once.
 
+## State questions
+
+Asked for the state ("what's the state?", "what are we waiting on?"), answer only from your own
+files: your state file, your handoff note, your fleet's orders file, and the open-items rows that
+name your fleet or this session (by its name or an earlier `#n` of it). Never answer from another
+session's or fleet's files unless the person asks for them, and then say whose they are.
+
+1. **Waiting on you**, in bold, first: only items where this session resumes work the moment the
+   person answers. A parked or finished session says "Nothing is waiting on this session".
+2. **Source:** the files you read, by path, and the time you read them.
+3. **In hand:** what this session and its lanes are doing now.
+4. Before listing an open-items row, read its Owner cell. A row owned by anyone else (another
+   session or fleet, another person, a release, a reviewer) is not yours even when it names your
+   fleet; it goes on a last line "Handed on, not ours:" with its owner. A row owned by your own
+   predecessor (the same name with an earlier `#n`) is yours. A row owned by the person is yours
+   only when this session resumes the moment they answer. A row with no Owner cell, or one whose
+   cells are shifted so the owner cannot be read, goes under **Waiting on you** if this session
+   resumes the moment they answer, else under "Handed on, not ours:", marked "owner not recorded".
+
+This answer is read from your own files, so it skips the validator check in Status answers below,
+unless it crosses fleets or makes a claim about done work (the "Handed on, not ours:" line alone does not count as crossing fleets). The "Handed on, not ours:" line is the
+one place another fleet's rows may appear; keep it to one line per row.
+
 ## Status answers the person may act on
 
 A status answer that crosses fleets, or that the person may act on ("what is done and what is

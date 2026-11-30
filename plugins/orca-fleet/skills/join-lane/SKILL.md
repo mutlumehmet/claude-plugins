@@ -96,6 +96,25 @@ a compaction or a handover. If it does not exist yet:
 - A standing yes printed as expired is asked again before acting on it. Only a compaction carries
   one; a new, resumed or moved session asks again.
 
+## State questions
+
+Asked for the state ("what's the state?", "what are we waiting on?"), answer only from your own
+files: your state file, your handoff note, your fleet's orders file, and the open-items rows that
+name your fleet or this session (by its name or an earlier `#n` of it). Never answer from another
+session's or fleet's files unless the person asks for them, and then say whose they are.
+
+1. **Waiting on you**, in bold, first: only items where this session resumes work the moment the
+   person answers. A parked or finished session says "Nothing is waiting on this session".
+2. **Source:** the files you read, by path, and the time you read them.
+3. **In hand:** what this lane is doing now.
+4. Before listing an open-items row, read its Owner cell. A row owned by anyone else (another
+   session or fleet, another person, a release, a reviewer) is not yours even when it names your
+   fleet; it goes on a last line "Handed on, not ours:" with its owner. A row owned by your own
+   predecessor (the same name with an earlier `#n`) is yours. A row owned by the person is yours
+   only when this session resumes the moment they answer. A row with no Owner cell, or one whose
+   cells are shifted so the owner cannot be read, goes under **Waiting on you** if this session
+   resumes the moment they answer, else under "Handed on, not ours:", marked "owner not recorded".
+
 ## Lanes in other fleets
 
 With several fleets you may message a lane or orchestrator of another fleet to **coordinate**: who
