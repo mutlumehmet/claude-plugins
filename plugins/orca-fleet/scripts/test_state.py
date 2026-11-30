@@ -259,6 +259,12 @@ class Hook(Tmp):
         self.assertEqual((rec["previousSessionId"], rec["stateFile"]), (OTHER, str(sf)))
         self.assertIn("Open asks", out["hookSpecificOutput"]["additionalContext"])
 
+    def test_headless_child_does_not_take_parent_pid(self):
+        stdin = json.dumps({"session_id": SID, "source": "startup", "cwd": str(self.project)})
+        with mock.patch.object(state_hook.reporting, "this_session", return_value={"name": "Lane x 1", "sessionId": OTHER, "pid": 777}):
+            state_hook.run_hook(stdin, {})
+        self.assertNotIn("pid", sr.load(SID))
+
     def test_print_mode_ignores_env(self):
         sf = self.project / "s.md"
         sf.write_text(STATE)

@@ -248,6 +248,8 @@ class StateEnv(unittest.TestCase):
         self.assertFalse(session_record.same_line("Orchestrator v1 #3", "Lane v1 40"))
         self.assertFalse(session_record.same_line("Lane 38 #4", "Lane 39"))
         self.assertFalse(session_record.same_line("Orchestrator v1 #3", "Orchestrator agentic #1"))
+        self.assertFalse(session_record.same_line("sprint 26 orchestrator", "Orchestrator agentic #1"))
+        self.assertFalse(session_record.same_line("Orchestrator #3", "Orchestrator agentic #1"))
 
     def test_main_dry_run_carries_env(self):
         import tempfile

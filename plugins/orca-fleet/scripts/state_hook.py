@@ -78,7 +78,8 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
     """The record after this start. Pure apart from reading the existing record."""
     now = int(now or time.time())
     old = sr.load(sid)
-    pid = (pid_rec or {}).get("pid")
+    own = bool(pid_rec) and pid_rec.get("sessionId") == sid
+    pid = (pid_rec or {}).get("pid") if (own or source == "clear") else None  # never a parent's pid
     if pid_rec and pid_rec.get("sessionId") != sid and source != "clear":
         pid_rec = None  # an ancestor's record (a headless child of a session): not this session's name
     rec = dict(old)

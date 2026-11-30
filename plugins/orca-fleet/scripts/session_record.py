@@ -135,7 +135,10 @@ def same_line(old_name, new_name):
         return bool(la and la == lb)
     if "orchestrator" in a and "orchestrator" in b:
         fa, fb = names.fleet_of(old_name or ""), names.fleet_of(new_name or "")
-        return fa is None or fa == fb
+        if fa is not None:
+            return fa == fb
+        n = names.parse(new_name or "")[1]
+        return bool(n and n > 1)  # an old-style name hands over to #n+1, never to a new fleet's #1
     return False
 
 
