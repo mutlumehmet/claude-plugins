@@ -197,8 +197,12 @@ lets the Admiral close any session except itself, after "Close now" and `parked`
 
 Asked for the state ("what's the state?", "what are we waiting on?"), answer only from your own
 files: your state file, your handoff note, the Admiral orders file, and the open-items rows owned by
-the Admiral or naming no fleet. Each fleet's own state is its orchestrator's answer: give one line
-per fleet from your last roll-up, labelled with that orchestrator's name and the roll-up time.
+the Admiral or naming no fleet, and the decision channel. Each fleet's own state is its
+orchestrator's answer: give one line per fleet from your last roll-up, labelled with that
+orchestrator's name and the roll-up time, carrying that fleet's open questions for the person.
+Every open decision-channel row goes under **Waiting on you** (with the fleet it belongs to), as in
+the roll-up, so a question is never left out because another session resumes on it. This answer
+crosses fleets, so it goes through the validator as in Done when and checked answers.
 
 1. **Waiting on you**, in bold, first: only items where this session resumes work the moment the
    person answers. A parked session says "Nothing is waiting on this session".
