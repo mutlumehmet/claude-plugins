@@ -255,6 +255,7 @@ class StateEnv(unittest.TestCase):
         with tempfile.NamedTemporaryFile(suffix=".md") as f, \
                 mock.patch.object(successor.subprocess, "run") as run, \
                 mock.patch.object(successor.reporting, "this_session", return_value=None), \
+                mock.patch.object(successor, "seat_check", return_value=(None, "no reading", None, [])), \
                 mock.patch.object(sys, "argv", ["successor.py", "--name", "Lane 40 · new work", "--prompt", "p",
                                                 "--cwd", "/tmp", "--state-file", f.name, "--dry-run"]), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
