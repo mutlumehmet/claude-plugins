@@ -183,7 +183,13 @@ def session_name(rec, cfg_dir):
     (`nameSource` "user"); otherwise the transcript's last custom title. None for a session that only
     ever had an automatic name, so it keeps getting one."""
     if rec.get("nameSource") == "user" and clean_name(rec.get("name")):
-        return clean_name(rec.get("name"))
+        custom = clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
+        # A sleeping orchestrator's mark lives only in the transcript: keep it across the move
+        name = clean_name(rec.get("name"))
+        # The sleep mark lives in the transcript title: follow it both ways (asleep, then woken again)
+        if custom and custom != name and _SLEEP_TAIL.sub("", custom) == _SLEEP_TAIL.sub("", name):
+            return custom
+        return name
     return clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
 
 
@@ -191,6 +197,7 @@ RECORDS = "~/.config/orca-strator/records"
 # Same patterns as orca-fleet's names.py (orca-move cannot import orca-fleet): keep them in step.
 _NAME = re.compile(r"^\s*(?P<base>[^#\u00b7]*?)\s*(?:#\s*(?P<n>\d+)\s*)?(?:\u00b7\s*(?P<label>.*?))?\s*$")
 _ORCH = re.compile(r"^Orchestrator\s+(?P<fleet>[a-z][a-z0-9-]*)$")
+_SLEEP_TAIL = re.compile(r"(\s*\U0001F4A4)+\s*$")  # orca-fleet's sleep mark at the end of a title
 
 
 def _record(sid):
@@ -202,7 +209,7 @@ def _record(sid):
 
 
 def _role_and_fleet(name):
-    m = _NAME.match(name or "")
+    m = _NAME.match(_SLEEP_TAIL.sub("", name or ""))  # a sleeping session's mark is not part of its name
     base = (m.group("base") if m else (name or "")).strip()
     first = base.split()[0].lower() if base.split() else ""
     om = _ORCH.match(base)

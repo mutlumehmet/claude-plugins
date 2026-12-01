@@ -17,6 +17,10 @@ Usage: names.py next "<name>" [--label "<new label>"] [--fleet <id>]   the succe
        names.py slug "<name>"                         the handoff note's file name part
        names.py base "<name>"                         `Lane 38`, for matching a lane by id
        names.py check "<name>"                        exit 1 with the reason if the label breaks the rule
+       names.py awake "<name>"                        the name without the sleep mark
+       names.py sleeping "<name>"                     the name with the sleep mark at the end
+Every command ignores a trailing sleep mark (the emoji a sleeping orchestrator adds to its title), and a
+successor's name never carries it.
 
 A handover keeps the label: `Lane 38 #4 · page access` becomes `Lane 38 #5 · page access`.
 With `--fleet`, an older name moves to the fleet pattern at its handover: `Lane 38 #4` becomes
@@ -30,6 +34,7 @@ import sys
 sys.dont_write_bytecode = True
 
 DOT = "·"  # the middle dot between the number and the label
+SLEEP = "\U0001F4A4"  # the sleep mark a sleeping session carries at the end of its title
 MAX_WORDS = 3
 
 _NAME = re.compile(
@@ -39,9 +44,28 @@ _NAME = re.compile(
 )
 
 
+def asleep(name):
+    """True when the title ends with the sleep mark."""
+    return (name or "").rstrip().endswith(SLEEP)
+
+
+def awake(name):
+    """The title without the sleep mark (and the space before it)."""
+    out = (name or "").rstrip()
+    while out.endswith(SLEEP):
+        out = out[: -len(SLEEP)].rstrip()
+    return out
+
+
+def sleeping(name):
+    """The title with the sleep mark at the end, once."""
+    return f"{awake(name)} {SLEEP}"
+
+
 def parse(name):
-    """(base, number or None, label or None). Never fails: an odd name is all base."""
-    m = _NAME.match(name or "")
+    """(base, number or None, label or None). Never fails: an odd name is all base. The sleep mark
+    is ignored, so a sleeping session is still the same orchestrator or lane."""
+    m = _NAME.match(awake(name))
     if not m:
         return (name or "").strip(), None, None
     n = int(m.group("n")) if m.group("n") else None
@@ -121,7 +145,7 @@ def label_problem(label):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["next", "slug", "base", "check", "lane", "orchestrator", "fleet", "number"])
+    ap.add_argument("action", choices=["next", "slug", "base", "check", "lane", "orchestrator", "fleet", "number", "awake", "sleeping"])
     ap.add_argument("name")
     ap.add_argument("num", nargs="?")
     ap.add_argument("--label")
@@ -149,6 +173,10 @@ def main():
         print(slug(a.name))
     elif a.action == "base":
         print(parse(a.name)[0])
+    elif a.action == "awake":
+        print(awake(a.name))
+    elif a.action == "sleeping":
+        print(sleeping(a.name))
     else:
         problem = label_problem(parse(a.name)[2])
         if problem:

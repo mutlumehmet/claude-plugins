@@ -35,6 +35,8 @@ background jobs ended; its message address changed.
      `--fleet <id>` when the project has a `fleets` map);
    - the Admiral (title `Admiral #n`): `admiral.crons.rollup` with `/orca-fleet:admiral rollup`;
    - anyone else (lanes, checkers, sessions outside a fleet): no crons.
+   - a session whose title ends with the sleep mark (an orca-fleet orchestrator put to sleep with
+     `conduct sleep`): no crons, whatever its role; it gets them back when it wakes.
    Without that file, or with a role it does not cover, recreate nothing and say so in the report.
    When the project config has `jobRegistry`, update the registry row of each cron you recreated
    (new cron id, this session's name and seat, last checked), because the old ids died with the

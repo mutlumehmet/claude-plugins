@@ -13,6 +13,8 @@ Makes this session the orchestrator of a fleet. It takes over from a handoff not
 /orca-fleet:conduct notes/handoff-sprint-4.md    take over from this note
 /orca-fleet:conduct status                       the status round (the cron runs it)
 /orca-fleet:conduct nudge                        the nudge round (the cron runs it)
+/orca-fleet:conduct sleep                        park this fleet: no crons, sleep mark on the title
+/orca-fleet:conduct wake                         bring it back: crons recreated, mark removed
 ```
 
 The project config, templates, and what it reads and writes: see the [plugin README](../../README.md).

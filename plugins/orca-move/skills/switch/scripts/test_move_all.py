@@ -430,6 +430,24 @@ class Resume(unittest.TestCase):
         r = {"sessionId": "22222222-0000-4000-8000-000000000000", "name": "host-polished-kahn", "nameSource": "derived"}
         self.assertIsNone(move.session_name(r, str(d)))
 
+    def test_session_name_keeps_the_sleep_mark_across_a_move(self):
+        d = Path(tempfile.mkdtemp())
+        sid = "33333333-0000-4000-8000-000000000000"
+        (d / "projects" / "-p").mkdir(parents=True)
+        rows = [{"type": "custom-title", "customTitle": "Orchestrator clients #3", "sessionId": sid},
+                {"type": "custom-title", "customTitle": "Orchestrator clients #3 \U0001F4A4", "sessionId": sid}]
+        (d / "projects" / "-p" / f"{sid}.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        r = {"sessionId": sid, "name": "Orchestrator clients #3", "nameSource": "user"}
+        self.assertEqual(move.session_name(r, str(d)), "Orchestrator clients #3 \U0001F4A4")
+        self.assertEqual(move._role_and_fleet("Orchestrator clients #3 \U0001F4A4"), ("orchestrator", "clients"))
+        r = {"sessionId": sid, "name": "Something else", "nameSource": "user"}
+        self.assertEqual(move.session_name(r, str(d)), "Something else")  # a different set name still wins
+        # resumed asleep (pid name carries the mark), then woken: the next move drops the mark
+        with open(d / "projects" / "-p" / f"{sid}.jsonl", "a") as f:
+            f.write(json.dumps({"type": "custom-title", "customTitle": "Orchestrator clients #3", "sessionId": sid}) + "\n")
+        r = {"sessionId": sid, "name": "Orchestrator clients #3 \U0001F4A4", "nameSource": "user"}
+        self.assertEqual(move.session_name(r, str(d)), "Orchestrator clients #3")
+
 
 class Preflight(unittest.TestCase):
     """Two fake seats on disk; the MCP health check is replaced."""

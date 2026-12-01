@@ -56,6 +56,8 @@ migration). Give each its own fleet: add a `fleets` map to the config, start eac
   refuses this session, the Admiral, and anything outside the caller's fleet (the Admiral may close
   any session but itself).
 
+**Sleep and wake.** A fleet with nothing to build can sleep instead of closing: `conduct sleep` deletes the orchestrator's status and nudge crons, marks the fleet `asleep` (`fleets.py sleep --fleet <id>`, shown by `fleets.py list`), writes `asleep since <time>` in its state file, pauses its job registry rows, and adds the sleep mark (the 💤 emoji) to the end of its title with `scripts/rename_self.py --sleep`. `conduct wake` reverses each step and recreates the crons from the config. The Admiral's roll-up gives a sleeping fleet one line and sends it no FYIs; `admiral sleep <id>` / `wake <id>` route the person's ask to the orchestrator. A sleeping orchestrator still answers messages, and work for it wakes it. Every name match ignores the mark and a successor never carries it. The title changes in the transcript only (the custom-title line `/rename` writes): peers and fleet tools show it at once, but the prompt bar, the pid record name and the Remote Control name keep the old name until the session is renamed by hand (a session dashboard may type `/rename` for it). A successor that takes over a sleeping fleet runs it awake.
+
 A config without `fleets` is one fleet, exactly as before.
 
 Sessions talk with SendMessage. [`orca-peers`](../orca-peers) finds their addresses in every account and reads their context use, so install it too. [`orca-move`](../orca-move) moves sessions to a twin account when one nears its limit, and [`watch-ci`](../dev-workflow/skills/watch-ci) watches merges, when installed.

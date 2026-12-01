@@ -14,6 +14,8 @@ Runs several fleets in one project from above. Each fleet has its own orchestrat
 /orca-fleet:admiral rollup                            the hourly roll-up (the cron runs it)
 /orca-fleet:admiral start-fleet agentic "agent layer"  add a fleet and start its orchestrator
 /orca-fleet:admiral close-fleet agentic               park a fleet and close its orchestrator
+/orca-fleet:admiral sleep agentic                     ask its orchestrator to sleep (no crons, keeps context)
+/orca-fleet:admiral wake agentic                      ask it to wake
 /orca-fleet:admiral loops                             list the recurring jobs it keeps
 ```
 

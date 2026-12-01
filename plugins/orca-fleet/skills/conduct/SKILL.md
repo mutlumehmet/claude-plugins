@@ -1,7 +1,7 @@
 ---
 name: conduct
-description: Runs this session as the orchestrator of a fleet of Claude Code sessions (lanes that build, checkers that verify). It starts or takes over the fleet from a handoff note, keeps two crons (a status round with every session's context use, and a nudge for idle lanes), tells every lane and checker to report to it, and keeps the orders file. In a project that runs several fleets, `--fleet <id>` makes it the orchestrator of that one fleet only. Use when the user says "conduct", "be the orchestrator", "take over the fleet", "start the sprint", "you are the sprint N orchestrator", "read the handover and run the lanes", or a handoff note says to start with /orca-fleet:conduct. The crons call it as `conduct status` and `conduct nudge`.
-argument-hint: "[--fleet <id>] [handoff note] | status | nudge"
+description: Runs this session as the orchestrator of a fleet of Claude Code sessions (lanes that build, checkers that verify). It starts or takes over the fleet from a handoff note, keeps two crons (a status round with every session's context use, and a nudge for idle lanes), tells every lane and checker to report to it, and keeps the orders file. In a project that runs several fleets, `--fleet <id>` makes it the orchestrator of that one fleet only. Use when the user says "conduct", "be the orchestrator", "take over the fleet", "start the sprint", "you are the sprint N orchestrator", "read the handover and run the lanes", or a handoff note says to start with /orca-fleet:conduct. The crons call it as `conduct status` and `conduct nudge`. `conduct sleep` parks an idle fleet without closing it (no crons, a sleep mark on the name) and `conduct wake` brings it back.
+argument-hint: "[--fleet <id>] [handoff note] | status | nudge | sleep | wake"
 ---
 
 # Conduct the fleet
@@ -57,6 +57,7 @@ lanes and orders file, and an Admiral above them (`/orca-fleet:admiral`). Then:
 - **A handoff note path** (or none): start or take over. Below.
 - **`status`**: the status round (the status cron sends this).
 - **`nudge`**: wake idle lanes (the nudge cron sends this).
+- **`sleep`** / **`wake`**: park this fleet while it has nothing to do, and bring it back. Below.
 
 ## Session names
 
@@ -379,6 +380,49 @@ For each lane that peers shows `idle` with work left in its queue (from its last
 orders), send: "Nudge from <your name>: carry on with <its next item>, or tell me what blocks
 you." Never nudge a session that is `waiting` (it is blocked on the person) or a checker with an
 empty queue. Say nothing to the person unless a lane is blocked.
+
+## `sleep` and `wake`
+
+A fleet with nothing to build for a while sleeps instead of closing, so it keeps its context and
+starts again in one step. Why: an idle orchestrator's status and nudge crons keep spending the
+account's quota every hour, and closing a fleet means rebuilding its context later. Sleep only when
+the person or the Admiral says so, or your orders do; there is no automatic sleep.
+
+**`conduct sleep`** (finish or park the step in hand first):
+
+1. Delete your status and nudge crons (CronList, then CronDelete each). CronList must come back
+   empty for this fleet.
+2. Several fleets: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" sleep --fleet <id>`, so
+   `fleets.py list` shows the fleet `asleep`.
+3. Add a line `asleep since <UTC time>` under the state file's work in flight.
+4. Job registry (when the config has `jobRegistry`): set each of your crons' rows to Paused, with
+   the date in its source.
+5. `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/rename_self.py" --sleep`: your title gets the sleep
+   mark at its end, so peers and other session lists show the fleet asleep. It changes the title
+   in the transcript only: the prompt bar and the Remote Control name keep the old name until the
+   session is resumed or renamed by hand.
+6. Tell the Admiral one line (several fleets): "<your name> asleep: fleet <id>, no crons."
+
+While asleep you still read and answer messages: no timer is needed for that. A message that asks
+for work (a merge, a new lane, a status round) makes you wake first, then do it.
+
+**`conduct wake`**:
+
+1. Recreate the two crons from the config, as in Start or take over step 3 (fleet overrides
+   included).
+2. Re-read your state file and the orders file (newest first), and run the state audit.
+3. Several fleets: `fleets.py wake --fleet <id>`.
+4. Replace the `asleep since` line with `awake since <UTC time>`.
+5. Job registry: set the crons' rows back to Running.
+6. `rename_self.py --wake`: the mark comes off the title.
+7. Tell the Admiral one line: "<your name> awake: fleet <id>, crons at <minutes>."
+
+A successor that takes over a sleeping fleet runs it awake: its `fleets.py register` clears the
+asleep mark (re-registering the same session after a seat move does not), and the successor's name carries no sleep mark. To keep the fleet asleep, run `conduct sleep`
+again after taking over.
+
+Names: every script ignores the sleep mark, so a sleeping orchestrator is still found by its name,
+and a successor's name never carries it (`names.py next` drops it).
 
 ## Questions for the person
 
