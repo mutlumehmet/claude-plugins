@@ -34,7 +34,7 @@ Without auto move it never switches accounts: it warns, and you move with `/orca
 /quota refresh off   never run anything in another account
 ```
 
-Defaults for every account can live in `~/.config/orca-strator/config.yaml` as `auto_move: true`, `warn_percent: 85`, `auto_refresh: false`, `handover_percent: 85`, `place_stop_percent: 75`, `place_weekly_stop_percent: 70` and `max_context_tokens: 300000` (the `/orca` setup screen writes them). `/quota warn`, `/quota auto`, `/quota refresh` and the fold are kept per config directory (per account), in Claude Code's plugin store.
+Defaults for every account can live in `~/.config/orca-strator/config.yaml` as `auto_move: true`, `warn_percent: 85`, `auto_refresh: false`, `handover_percent: 85`, `place_stop_percent: 75`, `place_weekly_stop_percent: 70`, `move_weekly_percent: 92` and `max_context_tokens: 300000` (the `/orca` setup screen writes them). `/quota warn`, `/quota auto`, `/quota refresh` and the fold are kept per config directory (per account), in Claude Code's plugin store.
 
 ## How the numbers get there
 

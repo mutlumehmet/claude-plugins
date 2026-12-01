@@ -130,6 +130,13 @@ class WeeklyStop(unittest.TestCase):
         self.assertTrue(watch.placeable(rd(10, seven=75), cfg)[0])
         self.assertEqual(watch.placeable(rd(10, seven=80), cfg), (False, "7d at 80%"))
 
+    def test_move_flag_at_92_by_default(self):
+        self.assertEqual(watch.DEFAULTS["move_weekly_percent"], 92)
+        self.assertTrue(watch.must_move(rd(10, seven=92), CFG))
+        self.assertFalse(watch.must_move(rd(10, seven=91.9), CFG))
+        self.assertFalse(watch.must_move(rd(10, seven=None), CFG))
+        self.assertTrue(watch.must_move(rd(10, seven=85), dict(CFG, move_weekly_percent=85)))
+
     def test_bad_value_takes_the_default(self):
         with tempfile.TemporaryDirectory() as d:
             cfgfile = os.path.join(d, "config.yaml")
@@ -186,6 +193,15 @@ class EndToEnd(unittest.TestCase):
             f.write("place_weekly_stop_percent: 10   # tighter for a test\n")
         code, out = self.run_it("seats")
         self.assertIn("NOT placeable: 7d at 10%", out.splitlines()[1])
+        self.assertNotIn("MOVE", out)
+        with open(os.path.join(self.dir, "config.yaml"), "w") as f:
+            f.write("move_weekly_percent: 15\n")
+        code, out = self.run_it("seats")
+        a, b = out.splitlines()
+        self.assertIn("MOVE: 7d at or over 15%", a)
+        self.assertNotIn("MOVE", b)
+        code, out = self.run_it("seats", "--json")
+        self.assertEqual([r["move"] for r in json.loads(out)], [True, False])
 
     def test_busy_session_is_asked_and_logged_once(self):
         code, out = self.run_it("watch", "--account", "a", "--session", "s-busy")
