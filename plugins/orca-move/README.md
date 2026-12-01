@@ -82,7 +82,7 @@ It prints "clean" or a numbered to-do list and exits 1 until clean. `go` and `mo
 
 ## Setup
 
-Twins must already exist and be logged in on their own; this never reads or copies login tokens. Optional: the same `~/.config/orca-strator/config.yaml` that [`orca-peers`](../orca-peers) and [`orca-quota`](../orca-quota) read, pointing at an accounts file that names your accounts and marks twins with `twinOf` (see the orca-quota README). Without it, an account whose `projects/` is a link into another account's counts as that account's twin.
+Twins must already exist and be logged in on their own; this never reads or copies login tokens. Optional: the same `~/.config/orca-strator/config.yaml` that [`orca-peers`](../orca-peers) and [`orca-quota`](../orca-quota) read, pointing at an accounts file that names your accounts and marks twins with `twinOf` (see the orca-quota README). Without it, an account whose `projects/` is a link into another account's counts as that account's twin. An account may carry a `label` (a display name): every command that takes an account accepts its id or its label (case and spaces ignored), and `watch.py seats` shows `label (id)`.
 
 Two optional keys in that config file, both off by default:
 

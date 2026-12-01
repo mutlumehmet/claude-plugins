@@ -6,7 +6,7 @@ Part of **Orca Strator**, a set of small plugins for running many Claude Code se
 
 | Skill | What it does |
 |---|---|
-| [`peers`](skills/peers) | Lists every live Claude Code session on this machine, in every account, with how full its context is and the address to message it across accounts. A title ending in the sleep mark (💤, an orca-fleet fleet that sleeps) shows as such, and `--json` rows carry `asleep`; fleet grouping ignores the mark |
+| [`peers`](skills/peers) | Lists every live Claude Code session on this machine, in every account, with how full its context is and the address to message it across accounts. A title ending in the sleep mark (💤, an orca-fleet fleet that sleeps) shows as such, and `--json` rows carry `asleep`; fleet grouping ignores the mark. An account with a `label` in the accounts file is listed by that label; `--json` keeps the id in `account` and adds `label` |
 
 ## Install
 

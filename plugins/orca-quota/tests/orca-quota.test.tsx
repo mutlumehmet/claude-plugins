@@ -130,6 +130,46 @@ test('a registered account with no reading yet shows on the band as never read',
   expect(r.text).toContain('workc     5h ·   7d ·   (no reading yet)')
 })
 
+test('the band and /quota show an account by its label, the id stays the file key', async ($, on) => {
+  const { disk } = engine(on, {
+    env: { CLAUDE_CONFIG_DIR: '~/.claude' },
+    files: {
+      [HOME + '/.config/orca-strator/config.yaml']: 'accounts_file: ~/acc.json\n',
+      [HOME + '/acc.json']: JSON.stringify({ accounts: { work: { configDir: '~/.claude', label: 'alpha' }, workc: { configDir: '~/.claude-workc', twinOf: 'work', label: 'gamma' } } }),
+    },
+  })
+  await measure($, limits(40))
+  expect(JSON.parse(disk[Q + '/work.json']).id).toBe('work')
+  const band = { plugin: 'orca-quota', component: 'AbovePrompt', props: { hasSurvey: false } } as const
+  const ui = await $.ui.mount({ ...band, surface: 'terminal' } as never)
+  expect((await ui.find({ type: 'Text', text: /alpha 5h 40%/ }))?.text).toBeTruthy()
+  expect((await ui.find({ type: 'Text', text: /gamma 5h ·/ }))?.text).toContain('(never)')
+  expect(await ui.find({ type: 'Text', text: /workc 5h/ })).toBeFalsy()
+  await ui.unmount()
+  const r = await $.command.run({ command: 'quota', args: '' })
+  expect(r.text).toContain('* alpha')
+})
+
+test('a seat added to the accounts file while the session runs shows on the next refresh', async ($, on) => {
+  const { disk } = engine(on, {
+    env: { CLAUDE_CONFIG_DIR: '~/.claude' },
+    files: {
+      [HOME + '/.config/orca-strator/config.yaml']: 'accounts_file: ~/acc.json\n',
+      [HOME + '/acc.json']: JSON.stringify({ accounts: { work: { configDir: '~/.claude' } } }),
+    },
+  })
+  await measure($, limits(40))
+  const band = { plugin: 'orca-quota', component: 'AbovePrompt', props: { hasSurvey: false } } as const
+  let ui = await $.ui.mount({ ...band, surface: 'terminal' } as never)
+  expect(await ui.find({ type: 'Text', text: /newseat/ })).toBeFalsy()
+  await ui.unmount()
+  disk[HOME + '/acc.json'] = JSON.stringify({ accounts: { work: { configDir: '~/.claude' }, newseat: { configDir: '~/.claude-new', twinOf: 'work' } } })
+  await measure($, limits(41))
+  ui = await $.ui.mount({ ...band, surface: 'terminal' } as never)
+  expect((await ui.find({ type: 'Text', text: /newseat 5h ·/ }))?.text).toContain('(never)')
+  await ui.unmount()
+})
+
 test('a passed reset reads as 0', async ($, on) => {
   engine(on, { files: { [Q + '/old.json']: JSON.stringify({ id: 'old', family: 'old', readAt: NOW - 9e6, windows: { five_hour: { percent: 99, resetsAt: '2026-10-26T11:00:00Z' } } }) } })
   await measure($, limits(1))
