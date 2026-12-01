@@ -417,8 +417,8 @@ for work (a merge, a new lane, a status round) makes you wake first, then do it.
 6. `rename_self.py --wake`: the mark comes off the title.
 7. Tell the Admiral one line: "<your name> awake: fleet <id>, crons at <minutes>."
 
-A successor that takes over a sleeping fleet runs it awake: `fleets.py register` clears the asleep
-mark, and the successor's name carries no sleep mark. To keep the fleet asleep, run `conduct sleep`
+A successor that takes over a sleeping fleet runs it awake: its `fleets.py register` clears the
+asleep mark (re-registering the same session after a seat move does not), and the successor's name carries no sleep mark. To keep the fleet asleep, run `conduct sleep`
 again after taking over.
 
 Names: every script ignores the sleep mark, so a sleeping orchestrator is still found by its name,

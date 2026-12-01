@@ -104,7 +104,7 @@ def main(argv=None, rec=None):
         print(f"Already: {cur}")
         return 0
     append_title(path, rec["sessionId"], new)
-    print(f"Title now: {new} (was: {cur}). The prompt bar and Remote Control name keep the old one until a resume.")
+    print(f"Title now: {new} (was: {cur}). The prompt bar, pid record name and Remote Control name are unchanged.")
     return 0
 
 

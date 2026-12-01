@@ -442,6 +442,11 @@ class Resume(unittest.TestCase):
         self.assertEqual(move._role_and_fleet("Orchestrator clients #3 \U0001F4A4"), ("orchestrator", "clients"))
         r = {"sessionId": sid, "name": "Something else", "nameSource": "user"}
         self.assertEqual(move.session_name(r, str(d)), "Something else")  # a different set name still wins
+        # resumed asleep (pid name carries the mark), then woken: the next move drops the mark
+        with open(d / "projects" / "-p" / f"{sid}.jsonl", "a") as f:
+            f.write(json.dumps({"type": "custom-title", "customTitle": "Orchestrator clients #3", "sessionId": sid}) + "\n")
+        r = {"sessionId": sid, "name": "Orchestrator clients #3 \U0001F4A4", "nameSource": "user"}
+        self.assertEqual(move.session_name(r, str(d)), "Orchestrator clients #3")
 
 
 class Preflight(unittest.TestCase):

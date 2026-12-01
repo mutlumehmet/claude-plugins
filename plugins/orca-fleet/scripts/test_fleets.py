@@ -64,6 +64,8 @@ class Fleets(unittest.TestCase):
         self.assertEqual(self.run_it("sleep", "--fleet", "nope", session="o1")[0], 1)
         self.run_it("sleep", "--fleet", "v1", session="o1")
         self.assertRegex(self.run_it("list", session="o1")[1], r"v1\s+asleep\s.*since \d")
+        self.run_it("register", "orchestrator", "--fleet", "v1", session="o1")  # the same session after a seat move
+        self.assertRegex(self.run_it("list", session="o1")[1], r"v1\s+asleep\s")
         code, out = self.run_it("register", "orchestrator", "--fleet", "v1", "--takeover", session="o2")
         self.assertIn("awake now", out)
         self.assertRegex(self.run_it("list", session="o2")[1], r"v1\s+running\s")  # a successor runs it awake

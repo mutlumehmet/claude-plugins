@@ -200,7 +200,8 @@ def cmd_register(d, a):
             old = fleet.get("orchestrator")
             fleet["orchestrator"] = entry
             fleet["status"] = "running"
-            woke = fleet.pop("asleep", None)  # registering means running with crons: never asleep
+            # A successor runs the fleet awake; the same session re-registering after a seat move stays as it was
+            woke = fleet.pop("asleep", None) if (old or {}).get("sessionId") != ident["sessionId"] else None
             if a.label:
                 fleet["label"] = a.label
             fleet.setdefault("startedAt", now())

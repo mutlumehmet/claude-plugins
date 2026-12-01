@@ -185,9 +185,11 @@ def session_name(rec, cfg_dir):
     if rec.get("nameSource") == "user" and clean_name(rec.get("name")):
         custom = clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
         # A sleeping orchestrator's mark lives only in the transcript: keep it across the move
-        if custom and custom != rec.get("name") and _SLEEP_TAIL.sub("", custom) == clean_name(rec.get("name")):
+        name = clean_name(rec.get("name"))
+        # The sleep mark lives in the transcript title: follow it both ways (asleep, then woken again)
+        if custom and custom != name and _SLEEP_TAIL.sub("", custom) == _SLEEP_TAIL.sub("", name):
             return custom
-        return clean_name(rec.get("name"))
+        return name
     return clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
 
 
