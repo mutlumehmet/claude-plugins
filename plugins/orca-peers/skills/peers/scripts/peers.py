@@ -32,6 +32,7 @@ fleets; a session without that file shows nothing extra.
 Accounts, first match wins:
   1. `accounts_file:` in ~/.config/orca-strator/config.yaml, a JSON file shaped
      {"accounts": {"<id>": {"configDir": "~/.claude", "label": "..."}}}
+     The label is what the list shows; the id stays in --json (`account`, plus `label`).
   2. otherwise every ~/.claude and ~/.claude-<name> dir that has a sessions/ folder, plus
      $CLAUDE_CONFIG_DIR. The id is "default" for ~/.claude and <name> for the others.
 """
@@ -66,15 +67,19 @@ def read_config():
     return out
 
 
+LABELS = {}  # id -> display label from the accounts file, filled by accounts()
+
+
 def accounts():
-    """Return [(id, real config dir path)], one per distinct dir."""
+    """Return [(id, real config dir path)], one per distinct dir. Fills LABELS on the way."""
     found, seen = [], set()
 
-    def add(ident, d):
+    def add(ident, d, label=None):
         real = os.path.realpath(os.path.expanduser(d))
         if real not in seen and os.path.isdir(real):
             seen.add(real)
             found.append((ident, real))
+            LABELS[ident] = label or ident
 
     reg = read_config().get("accounts_file")
     if reg:
@@ -82,7 +87,7 @@ def accounts():
             data = json.loads(Path(reg).expanduser().read_text())
             for ident, a in (data.get("accounts") or {}).items():
                 if isinstance(a, dict) and a.get("configDir"):
-                    add(ident, a["configDir"])
+                    add(ident, a["configDir"], str(a.get("label") or "").strip() or None)
         except (OSError, ValueError) as e:
             print(f"Could not read accounts_file {reg} ({e}); looking for config dirs instead.", file=sys.stderr)
     if not found:
@@ -376,6 +381,7 @@ def main():
             path = transcript(cfg, rec.get("sessionId"))
             row = {
                 "account": ident,
+                "label": LABELS.get(ident) or ident,
                 "project": Path(rec.get("cwd") or "?").name,
                 "cwd": rec.get("cwd"),
                 "title": title_for(cfg, rec, path),
@@ -389,7 +395,7 @@ def main():
                 "reports": reporting_line(rec.get("sessionId")),
             }
             row["asleep"] = row["title"].rstrip().endswith(SLEEP)
-            hay = f"{row['title']} {row['project']} {ident}".lower()
+            hay = f"{row['title']} {row['project']} {ident} {row['label']}".lower()
             if words and not all(w in hay for w in words):
                 continue
             rows.append(row)
@@ -412,7 +418,7 @@ def main():
         rep = r["reports"]
         reports = (f"  reports: {rep['kind']}{' ' + rep['name'] if rep.get('name') else ''}"
                    f"{'  fleet: ' + rep['fleet'] if rep.get('fleet') else ''}") if rep else ""
-        return (f"{r['account']:<9} {r['project'][:22]:<22} {r['title'][:48]:<48} {r['state']:<8} {ctx:>4}  "
+        return (f"{r['label'][:9]:<9} {r['project'][:22]:<22} {r['title'][:48]:<48} {r['state']:<8} {ctx:>4}  "
                 f"{r['address'] or '(no address)'}{'  (this session)' if r['self'] else ''}{flag}{reports}")
 
     grouped = [r for r in rows if r["fleetRole"]]

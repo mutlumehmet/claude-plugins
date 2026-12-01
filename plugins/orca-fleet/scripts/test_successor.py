@@ -8,10 +8,12 @@ Nothing opens: the Terminal and clipboard calls are replaced in the module.
 
 import contextlib
 import io
+import json
 import os
 import shlex
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -413,5 +415,36 @@ class NewestCopy(unittest.TestCase):
             successor.reexec_newest(["successor.py", "--name", "X #2"], {}, lambda *a: None, here=self.path("0.5.21"))
         self.assertEqual(logp.call_args[0][0]["event"], "reexec")
 
+
+class AccountLabels(unittest.TestCase):
+    """--account takes an id or its label; the id stays what the command uses."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        for k in ("one", "two"):
+            os.mkdir(os.path.join(self.tmp, k))
+        reg = os.path.join(self.tmp, "accounts.json")
+        with open(reg, "w") as f:
+            json.dump({"accounts": {"one": {"configDir": os.path.join(self.tmp, "one"), "label": "Alpha"},
+                                    "two": {"configDir": os.path.join(self.tmp, "two"), "twinOf": "one"}}}, f)
+        cfg = os.path.join(self.tmp, "config.yaml")
+        with open(cfg, "w") as f:
+            f.write(f"accounts_file: {reg}\n")
+        self.saved = successor.CONFIG
+        successor.CONFIG = Path(cfg)
+
+    def tearDown(self):
+        successor.CONFIG = self.saved
+
+    def test_label_resolves_and_id_still_works(self):
+        self.assertEqual(successor.resolve_account("alpha"), "one")
+        self.assertEqual(successor.resolve_account("one"), "one")
+        self.assertEqual(successor.resolve_account("two"), "two")
+        self.assertEqual(successor.resolve_account("nobody"), "nobody")
+        self.assertIn(os.path.join(self.tmp, "one"), successor.account_env(successor.resolve_account("Alpha")))
+
+
 if __name__ == "__main__":
     unittest.main()
+

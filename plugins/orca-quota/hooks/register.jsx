@@ -27,7 +27,7 @@ const STALE_MS = 3600000 // older readings are dimmed on the band, with their ag
 let warnAt = 85
 let handoverAt = 85 // handover_percent in config.yaml; watch.py reads the same key
 let me = null // { id, family }
-let accounts = [] // [{ id, configDir, family }] from accounts_file, when set
+let accounts = [] // [{ id, configDir, family, label }] from accounts_file, when set; re-read on every refresh
 let dir = null
 let cache = { at: 0, rows: [] }
 let warned = {} // window kind -> true while over the threshold
@@ -127,7 +127,7 @@ export function register(on) {
     const now = await $.clock.now()
     const lines = rows.map(r => {
       const parts = WINDOWS.map(([kind, label]) => label + ' ' + pct(r, kind, now) + resetText(r, kind, now))
-      return (r.id === me.id ? '* ' : '  ') + pad(r.id, 10) + parts.join('   ') + '   (' + (r.readAt === null ? 'no reading yet' : ago(now - r.readAt)) + ')'
+      return (r.id === me.id ? '* ' : '  ') + pad(shown(r.id), 10) + parts.join('   ') + '   (' + (r.readAt === null ? 'no reading yet' : ago(now - r.readAt)) + ')'
     })
     return { text: 'Usage by account (* = this session), warns at ' + warnAt + '%, auto move ' + (auto ? 'on' : 'off') + ', auto refresh ' + (refresh ? 'on' : 'off') + '\n' + lines.join('\n') + '\n\n' + HELP.join('\n') }
   })
@@ -151,7 +151,7 @@ export function register(on) {
           // A dim bar between accounts, two spaces between one account's windows
           ...(i ? [<Text key={'bar-' + r.id} dimColor>{' │ '}</Text>] : []),
           <Text key={r.id} color={hot(r, now) ? 'red' : undefined} bold={r.id === me.id} dimColor={stale(r, now)}>
-            {r.id} {WINDOWS.map(([kind, label]) => label + ' ' + pct(r, kind, now) + countdown(r, kind, now)).join('  ')}
+            {shown(r.id)} {WINDOWS.map(([kind, label]) => label + ' ' + pct(r, kind, now) + countdown(r, kind, now)).join('  ')}
             {r.readAt === null ? ' (never)' : stale(r, now) ? ' (' + short(now - r.readAt) + ')' : ''}
           </Text>,
         ])}
@@ -197,6 +197,13 @@ async function readSettings($, home) {
   }
 }
 
+// The name the band shows: the account's label from the accounts file, else its id. Ids stay the
+// key for files, claims and moves, so labels are display only.
+function shown(id) {
+  const a = accounts.find(x => x.id === id)
+  return (a && a.label) || id
+}
+
 // accounts_file in ~/.config/orca-strator/config.yaml, the same file orca-peers reads
 async function readAccounts($, home) {
   try {
@@ -208,6 +215,7 @@ async function readAccounts($, home) {
       id,
       configDir: clean(a.configDir || '', home),
       family: a.twinOf || id,
+      label: String(a.label || '').trim() || id,
     }))
   } catch {
     return []
@@ -228,6 +236,10 @@ async function save($, rateLimits) {
 async function load($, fresh) {
   const now = await $.clock.now()
   if (!fresh && now - cache.at < REFRESH_MS) return cache.rows
+  // Re-read the accounts file each refresh, so a seat added while this session runs shows up
+  // without a restart (it was read once at start before 0.4.2)
+  const listed = await readAccounts($, home)
+  if (listed.length) accounts = listed
   const rows = []
   try {
     for (const f of await $.fs.list(dir)) {
@@ -260,7 +272,7 @@ async function warn($, rateLimits) {
     const others = (await load($, true)).filter(r => r.id !== me.id && r.family === me.family)
     const best = others.map(r => ({ r, used: Math.max(...WINDOWS.map(([k]) => live(r, k, now) ?? 0)) }))
       .sort((a, b) => a.used - b.used)[0]
-    const tip = best ? ' ' + best.r.id + ' is at ' + Math.round(best.used) + '%.' : ''
+    const tip = best ? ' ' + shown(best.r.id) + ' is at ' + Math.round(best.used) + '%.' : ''
     $.ui.toast(me.id + ' is at ' + Math.round(w.percentUsed) + '% of its ' + label + ' limit.' + tip, { timeoutMs: 12000 })
   }
 }

@@ -32,6 +32,41 @@ def rec(pid, status, waiting=None, name=None):
     return r
 
 
+class Labels(unittest.TestCase):
+    """A label is a display name: it resolves to the account id; ids keep working unchanged."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        dirs = {k: os.path.join(self.tmp, k) for k in ("one", "two", "three")}
+        for d in dirs.values():
+            os.mkdir(d)
+        reg = os.path.join(self.tmp, "accounts.json")
+        Path(reg).write_text(json.dumps({"accounts": {
+            "one": {"configDir": dirs["one"], "label": "Alpha"},
+            "two": {"configDir": dirs["two"], "twinOf": "one", "label": "same"},
+            "three": {"configDir": dirs["three"], "twinOf": "one", "label": "Same"}}}))
+        self.saved = move.read_config
+        move.read_config = lambda: {"accounts_file": reg}
+
+    def tearDown(self):
+        move.read_config = self.saved
+
+    def test_label_and_id_reach_the_same_account(self):
+        self.assertEqual(move.resolve("alpha"), "one")
+        self.assertEqual(move.resolve(" ALPHA "), "one")
+        self.assertEqual(move.resolve("one"), "one")
+        self.assertEqual(move.label("one"), "Alpha")
+
+    def test_unknown_or_shared_label_is_left_alone(self):
+        self.assertEqual(move.resolve("nobody"), "nobody")
+        self.assertEqual(move.resolve("same"), "same")  # two accounts carry it: no guess
+
+    def test_no_label_shows_the_id(self):
+        accs = move.accounts()
+        accs["one"]["label"] = "one"
+        self.assertEqual(move.label("one", accs), "one")
+
+
 class Decide(unittest.TestCase):
     def test_idle_moves(self):
         self.assertEqual(move.decide(rec(1, "idle"), False)[0], "move")

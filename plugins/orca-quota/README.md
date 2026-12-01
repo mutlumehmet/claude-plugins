@@ -41,7 +41,8 @@ Defaults for every account can live in `~/.config/orca-strator/config.yaml` as `
 Claude Code itself tells each session how much of its own account's 5-hour and 7-day limits are used. The mod saves that reading for the session's account to `~/.config/orca-strator/quota/<account>.json`, and every session, in any account, reads all of those files. So:
 
 - An account with a session open is current.
-- An account named in the accounts file that has never had a session shows as `workc 5h · 7d · (never)`, dimmed, so you can see the seat exists; its first reply in a session fills it in.
+- An account named in the accounts file that has never had a session shows as `workc 5h · 7d · (never)`, dimmed, so you can see the seat exists; its first reply in a session fills it in. The file is read again on every refresh, so a seat added while sessions run shows up without a restart.
+- An account with a `label` in the accounts file shows by that label (the band, `/quota`, the warning). The label is a display name only: the account id stays the key of its reading file, claims and moves, and orca-move, orca-fleet and orca-peers accept either.
 - An account with no session open is refreshed by auto refresh: every 15 minutes each session looks for an account whose reading is over an hour old, writes a claim file in `~/.config/orca-strator/quota/refresh/` (so no other session refreshes it in that hour), and runs one prompt in it. That run's own copy of the mod saves the reading; it carries `ORCA_QUOTA_REFRESH=1` so it never starts runs itself. An account never read is skipped (it may not be signed in), and so is this session's own.
 - With auto refresh off, an account with no session open keeps its last reading. That reading stays right until you use the account again, unless you use it elsewhere: claude.ai on the web, the desktop chat and the phone apps share the same limits but do not write readings. The dimmed age tells you how old it is.
 
@@ -63,7 +64,7 @@ The accounts file:
 {
   "accounts": {
     "work":     { "configDir": "~/.claude" },
-    "twin":     { "configDir": "~/.claude-twin", "twinOf": "work" },
+    "twin":     { "configDir": "~/.claude-twin", "twinOf": "work", "label": "alex" },
     "personal": { "configDir": "~/.claude-personal" }
   }
 }

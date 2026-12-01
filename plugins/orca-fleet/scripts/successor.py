@@ -11,7 +11,8 @@ Usage: successor.py --name "<Lane 4 #4 · page access>" --prompt "<first prompt>
        successor.py --seats [--json]
 
 --account takes an id from `accounts_file:` in ~/.config/orca-strator/config.yaml (the same lookup
-as orca-peers), so nobody sets CLAUDE_CONFIG_DIR by hand. --reports-to adds a `reports-to:` line to
+as orca-peers), or that account's `label` (a display name, matched ignoring case and spaces), so
+nobody sets CLAUDE_CONFIG_DIR by hand. --reports-to adds a `reports-to:` line to
 the prompt for join-lane; with `parent` it names this session, with its current address. Without
 these flags the command is what it always was. --fleet adds `fleet:<id>` to that line, for a project
 that runs several fleets (see fleets.py): the lane records it and answers only its own fleet's
@@ -114,6 +115,31 @@ def known_accounts():
             if os.path.isdir(os.path.join(d, "sessions")):
                 found[os.path.basename(d)[len(".claude-"):]] = os.path.realpath(d)
     return {k: v for k, v in found.items() if os.path.isdir(v)}
+
+
+def account_labels():
+    """{id: label} from accounts_file (labels are display names; the id stays the key)."""
+    reg = None
+    try:
+        for line in CONFIG.read_text().splitlines():
+            m = re.match(r"\s*accounts_file\s*:\s*(.*?)\s*$", line)
+            if m and not line.lstrip().startswith("#"):
+                reg = m.group(1).strip("'\"")
+        data = json.loads(Path(reg).expanduser().read_text()) if reg else {}
+    except (OSError, ValueError):
+        return {}
+    return {k: str(a.get("label") or "").strip() for k, a in (data.get("accounts") or {}).items()
+            if isinstance(a, dict) and str(a.get("label") or "").strip()}
+
+
+def resolve_account(name):
+    """The account id for an id or a label (case and spaces ignored), so `--account beau` and the
+    old `--account workb` reach the same seat. Unknown names come back unchanged."""
+    if not name or name in known_accounts():
+        return name
+    want = "".join(name.split()).lower()
+    hits = [k for k, v in account_labels().items() if "".join(v.split()).lower() == want]
+    return hits[0] if len(hits) == 1 else name
 
 
 def account_env(account):
@@ -365,6 +391,7 @@ def main():
         return 2
     prefix = None
     if a.account:
+        a.account = resolve_account(a.account)
         prefix = account_env(a.account)
         if prefix is None:
             return 2
@@ -386,7 +413,7 @@ def main():
     if ok is False and not a.any_seat:
         others = [r for r in room if r != account]
         print(f"Not started: {reason}. "
-              + (f"Accounts with room: {', '.join(others)} (pass --account <id>)." if others
+              + (f"Accounts with room: {', '.join(others)} (pass --account <id or label>)." if others
                  else "No account has room: ask the person (--any-seat starts it anyway)."),
               file=sys.stderr)
         if not a.dry_run:

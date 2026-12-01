@@ -203,6 +203,27 @@ class EndToEnd(unittest.TestCase):
         code, out = self.run_it("seats", "--json")
         self.assertEqual([r["move"] for r in json.loads(out)], [True, False])
 
+    def test_seats_show_the_label_and_watch_takes_a_label(self):
+        os.environ["ORCA_WATCH_LABELS"] = json.dumps({"a": "alpha", "b": "b"})
+        try:
+            code, out = self.run_it("seats")
+            self.assertEqual(code, 0, out)
+            a, b = out.splitlines()
+            self.assertTrue(a.startswith("alpha (a) "), a)
+            self.assertTrue(b.startswith("b "), b)  # no label: the id alone, as before
+            code, out = self.run_it("watch", "--account", "Alpha", "--session", "s-busy", "--dry-run")
+            self.assertNotIn("Unknown account", out)
+            self.assertTrue(out.startswith("a: "), out)
+        finally:
+            del os.environ["ORCA_WATCH_LABELS"]
+
+    def test_resolve_ignores_case_and_spaces_and_keeps_ids(self):
+        names = {"work": "Work A", "workb": "beau"}
+        self.assertEqual(watch.resolve("work a", names), "work")
+        self.assertEqual(watch.resolve("BEAU", names), "workb")
+        self.assertEqual(watch.resolve("workb", names), "workb")
+        self.assertEqual(watch.resolve("nobody", names), "nobody")
+
     def test_busy_session_is_asked_and_logged_once(self):
         code, out = self.run_it("watch", "--account", "a", "--session", "s-busy")
         self.assertEqual(code, 0, out)

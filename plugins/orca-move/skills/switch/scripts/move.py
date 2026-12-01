@@ -79,7 +79,8 @@ def accounts():
             data = json.loads(Path(reg).expanduser().read_text())
             for ident, a in (data.get("accounts") or {}).items():
                 if isinstance(a, dict) and a.get("configDir"):
-                    found[ident] = {"dir": real(a["configDir"]), "family": a.get("twinOf") or ident}
+                    found[ident] = {"dir": real(a["configDir"]), "family": a.get("twinOf") or ident,
+                                    "label": str(a.get("label") or "").strip() or ident}
         except (OSError, ValueError):
             pass
     if not found:
@@ -95,7 +96,29 @@ def accounts():
                 target = real(os.path.join(v["dir"], "projects"))
                 base = next((i for d, i in by_dir.items() if target == real(os.path.join(d, "projects")) and i != k), None)
                 v["family"] = found[base]["family"] if base and found[base]["family"] else k
+    for k, v in found.items():
+        v.setdefault("label", k)
     return found
+
+
+def resolve(name, accs=None):
+    """The account id for a name the person typed: the id itself, else an account whose label
+    matches (case and spaces ignored). Labels are display names only; ids stay the key everywhere
+    (config dirs, records, logs), so an old id keeps working. Unknown names come back unchanged."""
+    if not name:
+        return name
+    accs = accounts() if accs is None else accs
+    if name in accs:
+        return name
+    want = "".join(name.split()).lower()
+    hits = [k for k, v in accs.items() if "".join(str(v.get("label") or "").split()).lower() == want]
+    return hits[0] if len(hits) == 1 else name
+
+
+def label(ident, accs=None):
+    """The display name of an account: its label from the accounts file, else its id."""
+    accs = accounts() if accs is None else accs
+    return (accs.get(ident) or {}).get("label") or ident
 
 
 # Claude Code writes procStart as `ps -o lstart=` prints it in the C locale ("Mon Nov 16 ...").
@@ -1180,6 +1203,10 @@ def main():
         print(__doc__)
         return 0
     cmd, rest = args[0], args[1:]
+    # A label works wherever an account id does: map it to the id before anything reads it
+    accs = accounts()
+    rest = [resolve(a, accs) if i == 0 or (i > 0 and rest[i - 1] == "--account") else a
+            for i, a in enumerate(rest)]
     if cmd == "plan":
         as_json = "--json" in rest
         rest = [a for a in rest if a != "--json"]
@@ -1191,7 +1218,7 @@ def main():
         else:
             q = ", ".join(f"{a} {'?' if v is None else str(round(v)) + '%'}" for a, v in p["quota"].items())
             print(f"Session  {p['title'] or p['session']} ({p['session']}), pid {p['pid']}")
-            print(f"Move     {p['from']} -> {p['to']}   (family: {q})")
+            print(f"Move     {label(p['from'], accs)} -> {label(p['to'], accs)}   (family: {q})")
             print("Reopen   a new Terminal window" + ("" if sys.platform == "darwin" else ": not macOS, you will paste the line"))
             print(f"Resume   {p['line']}  ({p['body'].strip()})")
             print("Exit     " + {True: "automatic (the orca-move mod is loaded)", False: "by hand: this session started before orca-move was installed, so type /exit", None: "automatic if the orca-move mod is loaded; otherwise type /exit"}[p["autoExit"]])

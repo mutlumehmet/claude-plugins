@@ -124,6 +124,24 @@ def accounts():
     return {k: v["family"] for k, v in move.accounts().items()}
 
 
+def labels():
+    """{id: display label}: the accounts file's label, else the id. Ids stay the key everywhere."""
+    if os.environ.get("ORCA_WATCH_ACCOUNTS"):  # tests only
+        return json.loads(os.environ.get("ORCA_WATCH_LABELS") or "{}")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import move  # noqa: E402
+    return {k: v.get("label") or k for k, v in move.accounts().items()}
+
+
+def resolve(name, names):
+    """An account id for an id or a label (case and spaces ignored); unknown names unchanged."""
+    if not name or name in names:
+        return name
+    want = "".join(name.split()).lower()
+    hits = [k for k, v in names.items() if "".join(str(v).split()).lower() == want]
+    return hits[0] if len(hits) == 1 else name
+
+
 def placeable(rd, cfg):
     if rd["age"] is None or rd["age"] > TARGET_STALE_S:
         return False, rd["why"] or "no fresh reading"
@@ -300,9 +318,10 @@ def main(argv):
         print(__doc__)
         return 2
     fams = accounts()
+    names = labels()
     readings = {a: reading(a, now) for a in fams}
     if argv[0] == "seats":
-        rows = [dict(account=a, **readings[a], placeable=placeable(readings[a], cfg)[0],
+        rows = [dict(account=a, label=names.get(a) or a, **readings[a], placeable=placeable(readings[a], cfg)[0],
                      note=placeable(readings[a], cfg)[1], move=must_move(readings[a], cfg)) for a in sorted(fams)]
         if "--json" in argv:
             print(json.dumps(rows, indent=2))
@@ -312,9 +331,10 @@ def main(argv):
                 seven = "·" if r["seven"] is None else f"{int(r['seven'])}%"
                 reset = time.strftime("%H:%M", time.localtime(r["fiveReset"])) if r.get("fiveReset") else "·"
                 move = f"  MOVE: 7d at or over {cfg['move_weekly_percent']}%, move its sessions off" if r["move"] else ""
-                print(f"{r['account']:<10} 5h {five:<5} (resets {reset}) 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}{move}")
+                shown = r["account"] if r["label"] == r["account"] else f"{r['label']} ({r['account']})"
+                print(f"{shown:<18} 5h {five:<5} (resets {reset}) 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}{move}")
         return 0
-    src = opt("--account") or current_account()
+    src = resolve(opt("--account"), {a: names.get(a) or a for a in fams}) or current_account()
     if src not in fams:
         print(f"Unknown account {src}. Known: {', '.join(sorted(fams))}.")
         return 2
