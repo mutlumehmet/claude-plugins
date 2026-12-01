@@ -200,11 +200,13 @@ def cmd_register(d, a):
             old = fleet.get("orchestrator")
             fleet["orchestrator"] = entry
             fleet["status"] = "running"
+            woke = fleet.pop("asleep", None)  # registering means running with crons: never asleep
             if a.label:
                 fleet["label"] = a.label
             fleet.setdefault("startedAt", now())
             was = f" (was {old['name']})" if old and old.get("session") != ident["sessionId"] else ""
-            print(f"Registered {ident['name']} as the orchestrator of fleet {a.fleet}{was}.")
+            print(f"Registered {ident['name']} as the orchestrator of fleet {a.fleet}{was}."
+                  + (" It was marked asleep; it is awake now." if woke else ""))
         write(d / "directory.json", data)
     return 0
 
@@ -243,6 +245,12 @@ def cmd_sleep(d, a, waking=False):
             write(d / "directory.json", data)
             print(f"Fleet {a.fleet} is awake." + ("" if was else " (It was not marked asleep.)"))
             return 0
+        if f.get("status") == "closed":
+            print(f"Fleet {a.fleet} is closed; there is nothing to put to sleep.", file=sys.stderr)
+            return 1
+        if f.get("asleep"):
+            print(f"Fleet {a.fleet} is already asleep.")
+            return 0
         f["asleep"] = {"since": now(), "by": names.awake((me() or {}).get("name") or "")}
         write(d / "directory.json", data)
     print(f"Fleet {a.fleet} marked asleep.")
@@ -265,7 +273,10 @@ def cmd_list(d, a):
         print("No fleets registered.")
     for fid, f in sorted(data["fleets"].items()):
         o = f.get("orchestrator") or {}
-        print(f"  {fid:<14} {status_of(f):<8} {o.get('name', '-'):<28} {o.get('address') or ''}"
+        since = ""
+        if status_of(f) == "asleep" and isinstance((f.get("asleep") or {}).get("since"), (int, float)):
+            since = time.strftime("  since %d %b %H:%M UTC", time.gmtime(f["asleep"]["since"]))
+        print(f"  {fid:<14} {status_of(f):<8} {o.get('name', '-'):<28} {o.get('address') or ''}{since}"
               f"{'  · ' + f['label'] if f.get('label') else ''}")
     return 0
 

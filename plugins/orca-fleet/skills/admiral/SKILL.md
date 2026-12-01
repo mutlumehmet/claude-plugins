@@ -81,9 +81,10 @@ say-so). Every placement is logged in `~/.config/orca-strator/moves/place.log`.
 Run `fleets.py list` and `peers --json`. Then:
 
 - **Sleeping fleets:** a fleet `fleets.py list` shows `asleep` (its orchestrator's title also ends
-  with the sleep mark in peers) gets one roll-up line, "<id>: asleep since <time>", and nothing
-  else: no handover warnings, no FYIs or broadcasts. Message it only when there is work for it,
-  which wakes it.
+  with the sleep mark in peers) gets one roll-up line, "<id>: asleep since <time>" (`fleets.py list`
+  prints the time), and no handover warnings, FYIs or broadcasts. Still check its orchestrator is
+  live: one that is gone is reported like any gone orchestrator below. Message it only when there is
+  work for it, which wakes it.
 
 - **Each fleet's orchestrator:** gone with no successor: tell the person, with the command to start one
   from its newest handoff note (`successor.py --name "Orchestrator <id> #<n+1>" --fleet <id>

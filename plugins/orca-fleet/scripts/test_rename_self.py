@@ -59,6 +59,20 @@ class RenameSelf(unittest.TestCase):
         self.run_it("--wake")
         self.assertEqual(self.last_lines()[0]["customTitle"], "Orchestrator clients #3")
 
+    def test_cut_short_last_line_is_not_glued(self):
+        with open(self.path, "a") as f:
+            f.write('{"type":"user","partial')
+        self.run_it("--sleep")
+        with open(self.path, encoding="utf-8") as f:
+            tail = f.read().splitlines()[-2:]
+        self.assertTrue(all(json.loads(l)["sessionId"] == SID for l in tail))
+
+    def test_empty_custom_title_falls_back_to_the_pid_name(self):
+        with open(self.path, "a") as f:
+            f.write(json.dumps({"type": "custom-title", "customTitle": "", "sessionId": SID}, separators=(",", ":")) + "\n")
+        self.assertEqual(self.run_it("--sleep")[0], 0)
+        self.assertEqual(self.last_lines()[0]["customTitle"], f"Orchestrator clients #3 {names.SLEEP}")
+
     def test_no_transcript_is_an_error(self):
         os.remove(self.path)
         self.assertEqual(self.run_it("--sleep")[0], 2)

@@ -7,8 +7,10 @@ Usage: rename_self.py --sleep       title ends with the sleep mark (the emoji in
 
 It appends the two lines `/rename` writes to this session's transcript, in one append:
 {"type":"custom-title","customTitle":<title>} and {"type":"agent-name","agentName":<title>}. Measured
-1 Dec 2026: orca-peers, fleet tools, other session lists that read the transcript and the resume
-picker show the new title at once, and Claude Code keeps it (its own next title line carries it on).
+1 Dec 2026, for about a minute on one live session: orca-peers and fleet tools showed the new title
+at once, and Claude Code's own next custom-title line carried it on. Its next agent-name line went back
+to the old name, so only the custom title holds. Longer survival, a compaction and the resume picker
+were not tested.
 What it does NOT change until the session is resumed or `/rename` is typed into it: the prompt bar,
 the pid record's `name` (`<config dir>/sessions/<pid>.json`) and the Remote Control name, which were
 fixed by the `-n` and `--remote-control` flags at launch. A typed `/rename` is left to a tool that
@@ -49,7 +51,9 @@ def current_title(path, rec):
                 while end > 0 and m[end - 1:end] == b"\\":
                     end = m.find(b'"', end + 1)
                 if end > 0:
-                    return json.loads(b'"' + m[start:end] + b'"')
+                    title = json.loads(b'"' + m[start:end] + b'"')
+                    if title:
+                        return title
     except (OSError, ValueError):
         pass
     return rec.get("name") or ""
@@ -59,6 +63,13 @@ def append_title(path, sid, title):
     lines = [{"type": "custom-title", "customTitle": title, "sessionId": sid},
              {"type": "agent-name", "agentName": title, "sessionId": sid}]
     data = "".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) + "\n" for x in lines).encode("utf-8")
+    try:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                data = b"\n" + data  # never glue onto a line that was cut short
+    except OSError:
+        pass
     fd = os.open(path, os.O_WRONLY | os.O_APPEND)
     try:
         os.write(fd, data)  # one write: never interleaves with Claude Code's own appends
