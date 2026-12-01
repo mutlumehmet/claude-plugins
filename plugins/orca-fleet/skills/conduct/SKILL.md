@@ -265,6 +265,21 @@ down at the start, and checked at the end, catches both.
    raised to the person the same round; it is never carried forward as a reason.
    Why: a fleet merged look changes for two days against a structure-only check and saw its first
    real instance only when the person asked; it showed four gaps at once.
+9. **A change that reaches only new records says so, and is checked on an old one too.** When a
+   change applies only to records made after it (a new layout, a lock set at build time, a new
+   default), the PR, the checker's look and the person's test steps say so in one line, and the
+   checker also opens one record made before the change and reports what it shows. Before guiding
+   the person through a hand test, name the exact record to open (its id or link and the date it
+   was made), never only its name: several test records often share a name.
+   Why: the person tested a record made the day before a layout change, saw none of it, and lost an
+   hour; about ten test records shared that name.
+10. **The person's words are the spec; a lane cannot narrow them.** When a lane proposes its own
+   "design call", an exception, a default or a remembered state that changes or narrows what the
+   person said, it is a question for the person (see Questions for the person), never something
+   the orchestrator agrees. Build exactly what was said meanwhile. No reply is not a yes. Where the
+   person's words and another Done when line disagree, their words win.
+   Why: a lane built an exception to "hidden by default, always", the orchestrator agreed it on the
+   person's behalf, and the person had to find and correct it.
 
 ## State questions
 
