@@ -13,6 +13,9 @@ own line only: a "move" runs `/orca-move:switch <target>` (the normal `go` path,
 Rules (config.yaml keys, defaults in brackets):
   place_stop_percent [75]   at or over it, no new session is placed on the account
   place_weekly_stop_percent [70]   the same for the 7-day window
+  move_weekly_percent [92]   at or over it (7-day window), the seat table says MOVE: the account's
+                             still-useful sessions should move to an account with room (the Admiral
+                             does it through their orchestrators; this script only flags it)
   handover_percent   [85]   at or over it, the watcher acts:
     - an IDLE session with no background command, no local server and under
       max_context_tokens [300000] is moved to the target;
@@ -55,7 +58,7 @@ TARGET_STALE_S = 75 * 60  # a twin nobody uses is refreshed hourly by orca-quota
 RESET_SOON_S = 45 * 60
 STAY_S = 2 * 3600
 DEFAULTS = {"place_stop_percent": 75, "place_weekly_stop_percent": 70, "handover_percent": 85,
-            "max_context_tokens": 300000}
+            "max_context_tokens": 300000, "move_weekly_percent": 92}
 BUSY = ("busy", "shell")
 
 
@@ -129,6 +132,11 @@ def placeable(rd, cfg):
     if rd["seven"] is not None and rd["seven"] >= cfg["place_weekly_stop_percent"]:
         return False, f"7d at {int(rd['seven'])}%"
     return True, "room"
+
+
+def must_move(rd, cfg):
+    """True when the account's 7-day use is at or over move_weekly_percent: its sessions should move."""
+    return rd.get("seven") is not None and rd["seven"] >= cfg["move_weekly_percent"]
 
 
 def best_target(src, fams, readings, cfg):
@@ -295,7 +303,7 @@ def main(argv):
     readings = {a: reading(a, now) for a in fams}
     if argv[0] == "seats":
         rows = [dict(account=a, **readings[a], placeable=placeable(readings[a], cfg)[0],
-                     note=placeable(readings[a], cfg)[1]) for a in sorted(fams)]
+                     note=placeable(readings[a], cfg)[1], move=must_move(readings[a], cfg)) for a in sorted(fams)]
         if "--json" in argv:
             print(json.dumps(rows, indent=2))
         else:
@@ -303,7 +311,8 @@ def main(argv):
                 five = "·" if r["five"] is None else f"{int(r['five'])}%"  # rounded down, so 69.6 never shows as 70
                 seven = "·" if r["seven"] is None else f"{int(r['seven'])}%"
                 reset = time.strftime("%H:%M", time.localtime(r["fiveReset"])) if r.get("fiveReset") else "·"
-                print(f"{r['account']:<10} 5h {five:<5} (resets {reset}) 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}")
+                move = f"  MOVE: 7d at or over {cfg['move_weekly_percent']}%, move its sessions off" if r["move"] else ""
+                print(f"{r['account']:<10} 5h {five:<5} (resets {reset}) 7d {seven:<5} {'placeable' if r['placeable'] else 'NOT placeable'}: {r['note']}{move}")
         return 0
     src = opt("--account") or current_account()
     if src not in fams:

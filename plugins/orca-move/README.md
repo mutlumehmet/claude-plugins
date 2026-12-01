@@ -56,7 +56,7 @@ python3 -I <orca-move>/skills/switch/scripts/watch.py seats [--json]
 python3 -I <orca-move>/skills/switch/scripts/watch.py watch [--account <id>] [--session <id>] [--json] [--dry-run]
 ```
 
-`seats` lists every account with its 5-hour and 7-day use, the age of its reading, and whether a new session may start there (fresh reading, 5-hour under `place_stop_percent`, 75% by default, 7-day under `place_weekly_stop_percent`, 70% by default). `watch` decides, for every live session of the account (listed with orca-peers in the C locale), what it should do once the account passes `handover_percent` (85%) of its 5-hour window, busiest first:
+`seats` lists every account with its 5-hour and 7-day use, the age of its reading, and whether a new session may start there (fresh reading, 5-hour under `place_stop_percent`, 75% by default, 7-day under `place_weekly_stop_percent`, 70% by default), and flags `MOVE` on an account at or over `move_weekly_percent` (92% by default) of its 7-day window, whose sessions should move to an account with room (the orca-fleet Admiral does it through their orchestrators; `seats --json` rows carry `move`). `watch` decides, for every live session of the account (listed with orca-peers in the C locale), what it should do once the account passes `handover_percent` (85%) of its 5-hour window, busiest first:
 
 - **move**: idle, no background command, nothing under it listening on a TCP port, under `max_context_tokens` (300000).
 - **ask**: busy (working, or running a background command): hand over to a fresh session on the twin, once per session per 5-hour window. A session in an orca-fleet early-compaction trial (`compactTrial` in the project config) is never asked; it waits, and a move resumes it with the same `--autocompact` window.

@@ -103,6 +103,14 @@ Run `fleets.py list` and `peers --json`. Then:
   `successor.py` refuses it too). For an account at or over it, or within 5 points under it, name
   its idle or small sessions (light work, low context) to move to an account with room at their
   next handover, and say so to their orchestrator; never move a busy session for this.
+- **Weekly move at 92%.** When an account's weekly (7-day) use reaches orca-move's
+  `move_weekly_percent` (92% by default; the seat table prints `MOVE` on that row), move its
+  still-useful sessions to an account under the weekly stop, through their orchestrators, each at
+  its next quiet point; never wait for 95% or for a session to get stuck. Order: sessions that spend
+  quota while idle (sweep or loop crons) first, then busy ones at a quiet point; idle sessions with
+  nothing to do may stay or sleep (`conduct sleep`) instead. Check it in every roll-up and tell the
+  person after each move. Why: an account past 92% weekly is days from its limit, and a session that
+  hits the limit mid-work cannot move itself.
 - **5-hour window filling.** In every roll-up, for each account with busy sessions on it, work out
   when its 5-hour use reaches 100% at the rate since the last roll-up (keep each account's reading
   and time in your state file; after a window reset, or with no earlier reading, use the 5-hour
