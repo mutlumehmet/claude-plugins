@@ -31,6 +31,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import names  # noqa: E402
 import session_record as sr  # noqa: E402
 import state_audit  # noqa: E402
 import state_hook  # noqa: E402
@@ -159,7 +160,7 @@ def in_trial(name, cwd):
             rec = json.loads(p.read_text())
         except (OSError, ValueError):
             continue
-        if isinstance(rec, dict) and rec.get("name") == name:
+        if isinstance(rec, dict) and names.awake(rec.get("name")) == names.awake(name):
             w = sr.trial_session_window(name, cwd, rec)
             if w:
                 return w

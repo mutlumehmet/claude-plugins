@@ -240,6 +240,15 @@ def reporting_line(sid):
 FLEETS_DIR = Path("~/.config/orca-strator/fleets").expanduser()
 _LANE = re.compile(r"^Lane\s+([a-z][a-z0-9-]*)\s+\d+\b")
 _ORCH = re.compile(r"^Orchestrator\s+([a-z][a-z0-9-]*)(?:\s+#\d+)?(?:\s*·.*)?$")
+SLEEP = "\U0001F4A4"  # the mark a sleeping session (orca-fleet `conduct sleep`) carries at the end of its title
+
+
+def awake(name):
+    """The title without a trailing sleep mark, for matching names."""
+    out = (name or "").rstrip()
+    while out.endswith(SLEEP):
+        out = out[: -len(SLEEP)].rstrip()
+    return out
 
 
 def registered_roles():
@@ -254,12 +263,12 @@ def registered_roles():
         adm = (d.get("admiral") or {}).get("sessionId")
         if adm:
             out[adm] = "admiral"
-            out["name:" + (d["admiral"].get("name") or "")] = "admiral"
+            out["name:" + awake(d["admiral"].get("name"))] = "admiral"
         for fid, fl in (d.get("fleets") or {}).items():
             sid = ((fl or {}).get("orchestrator") or {}).get("sessionId")
             if sid and fl.get("status") != "closed":
                 out[sid] = f"fleet:{fid}"
-                out["name:" + (fl["orchestrator"].get("name") or "")] = f"fleet:{fid}"
+                out["name:" + awake(fl["orchestrator"].get("name"))] = f"fleet:{fid}"
     return out
 
 
@@ -273,12 +282,12 @@ def fleet_group(row, roles):
     rep = row.get("reports") or {}
     if rep.get("fleet"):
         return "fleet", rep["fleet"]
-    boss = roles.get("name:" + (rep.get("name") or "")) if rep.get("name") else None
+    boss = roles.get("name:" + awake(rep.get("name"))) if rep.get("name") else None
     if rep.get("kind") == "admiral" or boss == "admiral" or (rep.get("name") or "").startswith("Admiral"):
         return "admiral", None
     if boss and boss.startswith("fleet:"):
         return "fleet", boss[6:]
-    m = _LANE.match(row["title"]) or _ORCH.match(row["title"])
+    m = _LANE.match(awake(row["title"])) or _ORCH.match(awake(row["title"]))
     return ("fleet", m.group(1)) if m else (None, None)
 
 
@@ -371,6 +380,7 @@ def main():
                 "cwd": rec.get("cwd"),
                 "title": title_for(cfg, rec, path),
                 "state": rec.get("status") or "",
+                "asleep": False,  # set below from the title
                 "address": f"uds:{sock}" if sock and os.path.exists(sock) else None,
                 "sessionId": rec.get("sessionId"),
                 "pid": rec.get("pid"),
@@ -378,6 +388,7 @@ def main():
                 "context": context_of(path, cfg, configured, rec.get("sessionId")),
                 "reports": reporting_line(rec.get("sessionId")),
             }
+            row["asleep"] = row["title"].rstrip().endswith(SLEEP)
             hay = f"{row['title']} {row['project']} {ident}".lower()
             if words and not all(w in hay for w in words):
                 continue

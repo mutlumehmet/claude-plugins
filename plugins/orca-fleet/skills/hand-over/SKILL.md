@@ -60,7 +60,7 @@ hands over only when the person asks, a seat move fails or the trial is stopped.
 - Name the successor: the same name with the number after `#` raised by one and the label after
   the middle dot kept as it is (`Lane 38 #4 · page access` becomes `Lane 38 #5 · page access`;
   `Lane 4 #3` becomes `Lane 4 #4`; a name without `#` gets ` #2`). Let the script do it, so the
-  label survives: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/names.py" next "<your name>"`, adding
+  label survives (and a sleep mark on your title is dropped): `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/names.py" next "<your name>"`, adding
   `--fleet <id>` in a project with several fleets (an orchestrator or a lane), so the successor carries
   the fleet: `Lane 38 #4` becomes `Lane v1 38 #5`, `sprint 26 orchestrator` becomes
   `Orchestrator v1 #27`. The

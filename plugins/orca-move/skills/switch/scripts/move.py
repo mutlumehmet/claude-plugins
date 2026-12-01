@@ -202,7 +202,7 @@ def _record(sid):
 
 
 def _role_and_fleet(name):
-    m = _NAME.match(name or "")
+    m = _NAME.match(re.sub(r"(\s*\U0001F4A4)+\s*$", "", name or ""))  # a sleeping session's mark is not part of its name
     base = (m.group("base") if m else (name or "")).strip()
     first = base.split()[0].lower() if base.split() else ""
     om = _ORCH.match(base)

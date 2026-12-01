@@ -1,7 +1,7 @@
 ---
 name: admiral
 description: Runs this session as the Admiral, the session above several orchestrators that each run their own fleet in the same project. It starts and closes fleets (each with its own orchestrator), keeps one hourly roll-up of every fleet for the person, owns what the fleets share (the merge lock on the default branch, numbered claims such as migration numbers, the shared checker pool, CI and account budgets), settles clashes between fleets, and sets up the person's recurring loops. It never builds and never gives lanes orders directly. Use when the user says "admiral", "be the admiral", "run all the fleets", "master orchestrator", "start a new fleet", "close the X fleet", "how are all the fleets doing", "orchestrate the orchestrators", or a handoff note says to start with /orca-fleet:admiral. The cron calls it as `admiral rollup`.
-argument-hint: "[handoff note] | rollup | start-fleet <id> \"<label>\" [brief] | close-fleet <id> | loops"
+argument-hint: "[handoff note] | rollup | start-fleet <id> \"<label>\" [brief] | close-fleet <id> | sleep <id> | wake <id> | loops"
 ---
 
 # The Admiral
@@ -79,6 +79,11 @@ say-so). Every placement is logged in `~/.config/orca-strator/moves/place.log`.
 ## `rollup` round (hourly)
 
 Run `fleets.py list` and `peers --json`. Then:
+
+- **Sleeping fleets:** a fleet `fleets.py list` shows `asleep` (its orchestrator's title also ends
+  with the sleep mark in peers) gets one roll-up line, "<id>: asleep since <time>", and nothing
+  else: no handover warnings, no FYIs or broadcasts. Message it only when there is work for it,
+  which wakes it.
 
 - **Each fleet's orchestrator:** gone with no successor: tell the person, with the command to start one
   from its newest handoff note (`successor.py --name "Orchestrator <id> #<n+1>" --fleet <id>
@@ -211,6 +216,14 @@ a compaction or a handover. If it does not exist yet:
 2. On `fleet parked`: close the orchestrator (`fleets.py close "<name>" --by "<your name>"`), run
    `fleets.py retire --fleet <id>`, add an orders entry, and tell the person. The `fleets.<id>` config
    entry stays until the person asks to remove it.
+
+## `sleep <id>` and `wake <id>`
+
+When the person says to park a fleet that has nothing to build ("sleep the clients fleet"), message
+its orchestrator: "Sleep now: `/orca-fleet:conduct sleep`." To bring it back: "Wake now:
+`/orca-fleet:conduct wake`" (or simply give it work). Wait for its one line and say it in the next
+roll-up. If the orchestrator is gone, there is nothing to sleep: say so. Sleeping is not closing: the
+session, its context, its lanes' notes and its config entry all stay.
 
 ## Starting and closing any session
 

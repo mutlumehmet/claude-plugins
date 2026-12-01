@@ -101,5 +101,30 @@ class Label(unittest.TestCase):
             self.assertIsNotNone(names.label_problem(bad), bad)
 
 
+
+class Sleep(unittest.TestCase):
+    Z = names.SLEEP
+
+    def test_mark_is_ignored_everywhere(self):
+        t = f"Orchestrator clients #3 {self.Z}"
+        self.assertEqual(names.parse(t), names.parse("Orchestrator clients #3"))
+        self.assertEqual(names.parse(t)[0], "Orchestrator clients")
+        self.assertEqual(names.fleet_of(t), "clients")
+        self.assertEqual(names.slug(t), "orchestrator-clients-3")
+        lane = f"Lane v1 38 #4 · page access {self.Z}"
+        self.assertEqual(names.parse(lane), ("Lane v1 38", 4, "page access"))
+        self.assertEqual(names.lane_number(lane), "38")
+
+    def test_successor_never_carries_it(self):
+        self.assertEqual(names.next_name(f"Orchestrator clients #3 {self.Z}"), "Orchestrator clients #4")
+        self.assertEqual(names.next_name(f"Lane v1 38 #4 · page access {self.Z}"), "Lane v1 38 #5 · page access")
+
+    def test_add_and_remove_once(self):
+        t = "Admiral #22"
+        self.assertEqual(names.sleeping(t), f"Admiral #22 {self.Z}")
+        self.assertEqual(names.sleeping(names.sleeping(t)), f"Admiral #22 {self.Z}")
+        self.assertEqual(names.awake(f"Admiral #22 {self.Z} {self.Z}"), t)
+        self.assertTrue(names.asleep(names.sleeping(t)) and not names.asleep(t))
+
 if __name__ == "__main__":
     unittest.main()

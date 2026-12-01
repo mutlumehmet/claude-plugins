@@ -13,6 +13,8 @@ Usage:
   fleets.py register orchestrator --fleet <id> [--label "<what it works on>"] [--takeover]
   fleets.py register admiral [--takeover]
   fleets.py retire --fleet <id>                      mark a fleet closed (its orchestrator stopped)
+  fleets.py sleep --fleet <id>                       mark a fleet asleep: its orchestrator is idle with no crons
+  fleets.py wake --fleet <id>                        clear the asleep mark
   fleets.py list [--json]
   fleets.py lock take --by "<name>" [--fleet <id>] [--pr <N>] [--ttl <minutes, default 45>]
   fleets.py lock release --by "<name>"
@@ -175,7 +177,7 @@ def cmd_register(d, a):
     if not ident:
         print("Could not find this session (run it from inside a Claude Code session).", file=sys.stderr)
         return 2
-    entry = dict(ident, updatedAt=now())
+    entry = dict(ident, name=names.awake(ident.get("name")), updatedAt=now())  # never register the sleep mark
     with locked(d):
         data = read(d / "directory.json", {"fleets": {}, "admiral": None})
         current = data.get("admiral") if a.role == "admiral" else \
@@ -224,6 +226,34 @@ def cmd_retire(d, a):
     return 0
 
 
+def cmd_sleep(d, a, waking=False):
+    """Mark a fleet asleep, or awake again. Only the Admiral or the fleet's own orchestrator."""
+    with locked(d):
+        data = read(d / "directory.json", {"fleets": {}, "admiral": None})
+        role, fleet = role_of(data, (me() or {}).get("sessionId"))
+        if not (role == "admiral" or (role == "orchestrator" and fleet == a.fleet)):
+            print("Only the Admiral or the fleet's own orchestrator puts a fleet to sleep or wakes it.", file=sys.stderr)
+            return 1
+        f = data["fleets"].get(a.fleet)
+        if f is None:
+            print(f"No fleet {a.fleet}.", file=sys.stderr)
+            return 1
+        if waking:
+            was = f.pop("asleep", None)
+            write(d / "directory.json", data)
+            print(f"Fleet {a.fleet} is awake." + ("" if was else " (It was not marked asleep.)"))
+            return 0
+        f["asleep"] = {"since": now(), "by": names.awake((me() or {}).get("name") or "")}
+        write(d / "directory.json", data)
+    print(f"Fleet {a.fleet} marked asleep.")
+    return 0
+
+
+def status_of(f):
+    """What `list` shows for a fleet: asleep wins over running."""
+    return "asleep" if f.get("asleep") and f.get("status", "running") == "running" else f.get("status", "?")
+
+
 def cmd_list(d, a):
     data = read(d / "directory.json", {"fleets": {}, "admiral": None})
     if a.json:
@@ -235,7 +265,7 @@ def cmd_list(d, a):
         print("No fleets registered.")
     for fid, f in sorted(data["fleets"].items()):
         o = f.get("orchestrator") or {}
-        print(f"  {fid:<14} {f.get('status', '?'):<8} {o.get('name', '-'):<28} {o.get('address') or ''}"
+        print(f"  {fid:<14} {status_of(f):<8} {o.get('name', '-'):<28} {o.get('address') or ''}"
               f"{'  · ' + f['label'] if f.get('label') else ''}")
     return 0
 
@@ -519,6 +549,12 @@ def main():
     p = sub.add_parser("retire")
     p.add_argument("--fleet", required=True)
 
+    p = sub.add_parser("sleep")
+    p.add_argument("--fleet", required=True)
+
+    p = sub.add_parser("wake")
+    p.add_argument("--fleet", required=True)
+
     p = sub.add_parser("list")
     p.add_argument("--json", action="store_true")
 
@@ -554,7 +590,8 @@ def main():
     a = ap.parse_args()
     a.root = command_project(a.project)
     d = project_dir(a.root)
-    return {"register": cmd_register, "retire": cmd_retire, "list": cmd_list, "lock": cmd_lock,
+    return {"register": cmd_register, "retire": cmd_retire, "list": cmd_list,
+            "sleep": cmd_sleep, "wake": lambda d, a: cmd_sleep(d, a, waking=True), "lock": cmd_lock,
             "claim": cmd_claim, "next": cmd_next, "claims": cmd_claims, "close": cmd_close}[a.cmd](d, a)
 
 
