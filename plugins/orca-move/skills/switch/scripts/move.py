@@ -1204,9 +1204,11 @@ def main():
         return 0
     cmd, rest = args[0], args[1:]
     # A label works wherever an account id does: map it to the id before anything reads it
-    accs = accounts()
-    rest = [resolve(a, accs) if i == 0 or (i > 0 and rest[i - 1] == "--account") else a
-            for i, a in enumerate(rest)]
+    # (only for the commands that take one, so status, cancel and _helper never read the file)
+    if cmd in ("plan", "go", "preflight", "move-all"):
+        accs = accounts()
+        rest = [resolve(a, accs) if i == 0 or (i > 0 and rest[i - 1] == "--account") else a
+                for i, a in enumerate(rest)]
     if cmd == "plan":
         as_json = "--json" in rest
         rest = [a for a in rest if a != "--json"]
@@ -1218,7 +1220,9 @@ def main():
         else:
             q = ", ".join(f"{a} {'?' if v is None else str(round(v)) + '%'}" for a, v in p["quota"].items())
             print(f"Session  {p['title'] or p['session']} ({p['session']}), pid {p['pid']}")
-            print(f"Move     {label(p['from'], accs)} -> {label(p['to'], accs)}   (family: {q})")
+            def both(i):  # the id is what preflight and go take; the label is only shown beside it
+                return i if label(i, accs) == i else f"{label(i, accs)} ({i})"
+            print(f"Move     {both(p['from'])} -> {both(p['to'])}   (family: {q})")
             print("Reopen   a new Terminal window" + ("" if sys.platform == "darwin" else ": not macOS, you will paste the line"))
             print(f"Resume   {p['line']}  ({p['body'].strip()})")
             print("Exit     " + {True: "automatic (the orca-move mod is loaded)", False: "by hand: this session started before orca-move was installed, so type /exit", None: "automatic if the orca-move mod is loaded; otherwise type /exit"}[p["autoExit"]])

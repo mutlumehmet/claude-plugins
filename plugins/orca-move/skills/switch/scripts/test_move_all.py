@@ -61,6 +61,11 @@ class Labels(unittest.TestCase):
         self.assertEqual(move.resolve("nobody"), "nobody")
         self.assertEqual(move.resolve("same"), "same")  # two accounts carry it: no guess
 
+    def test_an_id_wins_over_a_label_that_copies_it(self):
+        accs = move.accounts()
+        accs["two"]["label"] = "one"
+        self.assertEqual(move.resolve("one", accs), "one")
+
     def test_no_label_shows_the_id(self):
         accs = move.accounts()
         accs["one"]["label"] = "one"

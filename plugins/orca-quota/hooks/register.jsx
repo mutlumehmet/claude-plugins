@@ -273,7 +273,7 @@ async function warn($, rateLimits) {
     const best = others.map(r => ({ r, used: Math.max(...WINDOWS.map(([k]) => live(r, k, now) ?? 0)) }))
       .sort((a, b) => a.used - b.used)[0]
     const tip = best ? ' ' + shown(best.r.id) + ' is at ' + Math.round(best.used) + '%.' : ''
-    $.ui.toast(me.id + ' is at ' + Math.round(w.percentUsed) + '% of its ' + label + ' limit.' + tip, { timeoutMs: 12000 })
+    $.ui.toast(shown(me.id) + ' is at ' + Math.round(w.percentUsed) + '% of its ' + label + ' limit.' + tip, { timeoutMs: 12000 })
   }
 }
 

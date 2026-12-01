@@ -133,8 +133,9 @@ def account_labels():
 
 
 def resolve_account(name):
-    """The account id for an id or a label (case and spaces ignored), so `--account beau` and the
-    old `--account workb` reach the same seat. Unknown names come back unchanged."""
+    """The account id for an id or a label (case and spaces ignored), so `--account alex` and the
+    old `--account workb` reach the same seat. An id always wins over a label, so a label that
+    equals another account's id never takes that name. Unknown names come back unchanged."""
     if not name or name in known_accounts():
         return name
     want = "".join(name.split()).lower()

@@ -418,7 +418,7 @@ def main():
         rep = r["reports"]
         reports = (f"  reports: {rep['kind']}{' ' + rep['name'] if rep.get('name') else ''}"
                    f"{'  fleet: ' + rep['fleet'] if rep.get('fleet') else ''}") if rep else ""
-        return (f"{r['label'][:9]:<9} {r['project'][:22]:<22} {r['title'][:48]:<48} {r['state']:<8} {ctx:>4}  "
+        return (f"{r['label']:<9} {r['project'][:22]:<22} {r['title'][:48]:<48} {r['state']:<8} {ctx:>4}  "
                 f"{r['address'] or '(no address)'}{'  (this session)' if r['self'] else ''}{flag}{reports}")
 
     grouped = [r for r in rows if r["fleetRole"]]

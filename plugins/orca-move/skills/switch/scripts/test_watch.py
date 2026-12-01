@@ -218,9 +218,9 @@ class EndToEnd(unittest.TestCase):
             del os.environ["ORCA_WATCH_LABELS"]
 
     def test_resolve_ignores_case_and_spaces_and_keeps_ids(self):
-        names = {"work": "Work A", "workb": "beau"}
+        names = {"work": "Work A", "workb": "alex"}
         self.assertEqual(watch.resolve("work a", names), "work")
-        self.assertEqual(watch.resolve("BEAU", names), "workb")
+        self.assertEqual(watch.resolve("ALEX", names), "workb")
         self.assertEqual(watch.resolve("workb", names), "workb")
         self.assertEqual(watch.resolve("nobody", names), "nobody")
 
