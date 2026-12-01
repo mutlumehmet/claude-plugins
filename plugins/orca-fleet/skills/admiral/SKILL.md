@@ -98,7 +98,8 @@ Run `fleets.py list` and `peers --json`. Then:
 - **Seats:** one line per account from `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py"
   --seats`: its weekly (7-day) use, its 5-hour use and when that window resets, and whether it is
   placeable. Account names are the ids the seat table prints (from the accounts file; a labelled
-  account shows as `label (id)`, and either works with `--account`), never ones you assume. Place no new session on an account at or over the weekly stop (orca-move's
+  account shows as `label (id)`, and either works with `--account`), never ones you assume.
+  Place no new session on an account at or over the weekly stop (orca-move's
   `place_weekly_stop_percent`, 70% by default; `successor.py` refuses it too). For an account at or
   over it, or within 5 points under it, name its idle or small sessions (light work, low context) to
   move to an account with room at their next handover, and say so to their orchestrator; never move

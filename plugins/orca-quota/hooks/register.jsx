@@ -237,7 +237,7 @@ async function load($, fresh) {
   const now = await $.clock.now()
   if (!fresh && now - cache.at < REFRESH_MS) return cache.rows
   // Re-read the accounts file each refresh, so a seat added while this session runs shows up
-  // without a restart (it was read once at start before 0.4.2)
+  // without a restart (it was read once at start before 0.4.3)
   const listed = await readAccounts($, home)
   if (listed.length) accounts = listed
   const rows = []
