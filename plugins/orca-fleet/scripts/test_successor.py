@@ -193,6 +193,27 @@ class Seats(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("orca-quota not set up", out)
 
+    def test_seats_prints_a_filling_line_under_its_row(self):
+        import json
+        rows = [{"account": "a", "label": "a", "five": 70, "seven": 10, "age": 0, "fiveReset": None, "placeable": True},
+                {"account": "b", "label": "b", "five": 5, "seven": 10, "age": 0, "fiveReset": None, "placeable": True}]
+        with open(self.watch, "w") as f:
+            f.write("import sys\n"
+                    f"if '--json' in sys.argv: print({json.dumps(json.dumps(rows))})\n"
+                    "else: print('a row'); print('b row')\n")
+        sys.argv = ["successor.py", "--seats", "--skill-version", "0.0.1", "--skill", "admiral"]
+        out = io.StringIO()
+        with mock.patch.object(successor, "SEATS_HISTORY", Path(self.dir) / "h.json"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = successor.main()
+        lines = out.getvalue().splitlines()
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertTrue(lines[0].startswith("STALE SKILL: this session loaded orca-fleet 0.0.1"))
+        self.assertEqual(lines[1], "a row")
+        self.assertTrue(lines[2].startswith("  FILLING: 5h 70%"), lines)
+        self.assertIn("Move its busy sessions now to b", lines[2])
+        self.assertEqual(lines[3:], ["b row"])
+
     def test_dry_run_refuses_but_logs_nothing(self):
         self.seats([self.row("a", 80, False), self.row("b", 10, True)])
         code, out = self.run_it("--dry-run")
@@ -443,6 +464,96 @@ class AccountLabels(unittest.TestCase):
         self.assertEqual(successor.resolve_account("two"), "two")
         self.assertEqual(successor.resolve_account("nobody"), "nobody")
         self.assertIn(os.path.join(self.tmp, "one"), successor.account_env(successor.resolve_account("Alpha")))
+
+
+class Forecast(unittest.TestCase):
+    """The 5-hour filling forecast and the stale skill check behind --seats."""
+
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.hist = os.path.join(self.dir, "seats-history.json")
+
+    def test_rate_uses_the_reading_about_an_hour_back(self):
+        samples = [[0, 10], [1800, 30], [3000, 40], [3600, 50]]
+        self.assertAlmostEqual(successor.rate_per_hour(samples, 3600, 50), 40.0)
+
+    def test_no_rate_without_a_reading_ten_minutes_back(self):
+        self.assertIsNone(successor.rate_per_hour([[3300, 40], [3600, 50]], 3600, 50))
+
+    def test_forecast_before_the_reset_is_filling(self):
+        filling, caps = successor.forecast(40, 30.0, 0, 3 * 3600, 75)
+        self.assertTrue(filling)
+        self.assertAlmostEqual(caps, 2 * 3600)
+
+    def test_forecast_after_the_reset_under_the_margin_is_not_filling(self):
+        filling, caps = successor.forecast(40, 10.0, 0, 3 * 3600, 75)
+        self.assertFalse(filling)
+        self.assertAlmostEqual(caps, 6 * 3600)
+
+    def test_within_fifteen_points_of_the_stop_is_filling_without_a_rate(self):
+        self.assertTrue(successor.forecast(60, None, 0, None, 75)[0])
+        self.assertFalse(successor.forecast(59, None, 0, None, 75)[0])
+
+    def test_new_reset_or_lower_reading_starts_the_window_again(self):
+        e = successor.record_reading({}, 20, 0, 18000)
+        e = successor.record_reading(e, 30, 1200, 18000)
+        self.assertEqual(len(e["samples"]), 2)
+        self.assertEqual(successor.record_reading(e, 40, 2400, 36000)["samples"], [[2400, 40]])
+        self.assertEqual(successor.record_reading(e, 5, 2400, 18000)["samples"], [[2400, 5]])
+
+    def test_broken_history_file_starts_over(self):
+        with open(self.hist, "w") as f:
+            f.write("{not json")
+        self.assertEqual(successor.load_history(self.hist), {})
+
+    def rows(self, five_a, age=0):
+        return [{"account": "a", "label": "a", "family": "f", "five": five_a, "seven": 20, "age": age,
+                 "fiveReset": 10000.0 + 5 * 3600, "placeable": True},
+                {"account": "b", "label": "bee", "family": "f", "five": 5, "seven": 10, "age": 0,
+                 "fiveReset": None, "placeable": True},
+                {"account": "c", "label": "c", "family": "f", "five": 0, "seven": 90, "age": 0,
+                 "fiveReset": None, "placeable": False}]
+
+    def test_filling_line_names_the_placeable_accounts(self):
+        successor.seat_forecasts(self.rows(20), 10000.0, self.hist, stop=75)
+        rows = self.rows(50)
+        lines = successor.seat_forecasts(rows, 10000.0 + 3600, self.hist, stop=75)
+        self.assertEqual(rows[0]["rate5h"], 30.0)
+        self.assertTrue(rows[0]["filling"])
+        self.assertIn("FILLING: 5h 50%, +30/h, caps about", lines["a"])
+        self.assertIn("before the", lines["a"])
+        self.assertIn("Move its busy sessions now to bee (b), largest first", lines["a"])
+        self.assertEqual(set(lines), {"a"})
+
+    def test_no_room_elsewhere_says_ask_the_person(self):
+        rows = self.rows(70)
+        rows[1]["placeable"] = False
+        lines = successor.seat_forecasts(rows, 10000.0, self.hist, stop=75)
+        self.assertIn("ask the person", lines["a"])
+        self.assertIn("within 15 points of the 75% place stop", lines["a"])
+
+    def plugin(self, version):
+        root = Path(self.dir) / version
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}))
+        (root / "scripts").mkdir()
+        return str(root / "scripts" / "successor.py")
+
+    def test_older_skill_version_is_stale(self):
+        here = self.plugin("0.5.30")
+        line = successor.stale_skill_line("0.5.24", here=here, env={"ORCA_ROLE": "admiral"})
+        self.assertTrue(line.startswith("STALE SKILL: this session loaded orca-fleet 0.5.24, installed is 0.5.30."))
+        self.assertIn(os.path.join("0.5.30", "skills", "admiral", "SKILL.md"), line)
+        self.assertIn(os.path.join("skills", "conduct", "SKILL.md"),
+                      successor.stale_skill_line("0.5.9", here=here, env={"ORCA_ROLE": "orchestrator"}))
+
+    def test_same_or_newer_skill_version_is_quiet(self):
+        here = self.plugin("0.5.30")
+        self.assertIsNone(successor.stale_skill_line("0.5.30", here=here, env={}))
+        self.assertIsNone(successor.stale_skill_line("0.6.0", here=here, env={}))
+        self.assertIsNone(successor.stale_skill_line(None, here=here, env={}))
+        self.assertIn("not a version", successor.stale_skill_line("latest", here=here, env={}))
 
 
 if __name__ == "__main__":
