@@ -147,7 +147,10 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --name "Lane [<fleet> ]<
 
 **Pick the seat first** when the project has several accounts: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats`
 lists each account's 5-hour and 7-day use and whether it is placeable; pass a placeable one as
-`--account <id>`. `successor.py` checks the same reading itself and refuses a full account with
+`--account <id>`. Add `--skill-version <v>` (the version folder in this skill's "Base directory for
+this skill" path): a `STALE SKILL` line means read the SKILL.md it names first. Never place on an
+account with a `FILLING` line under it (its 5-hour window caps before it resets); the line names
+where to go instead. `successor.py` checks the same reading itself and refuses a full account with
 exit 3 (nothing opens), naming the accounts with room. When none has room, stop and ask the
 person; `--any-seat` is for the person's say-so only. Decisions are logged in
 `~/.config/orca-strator/moves/place.log`.

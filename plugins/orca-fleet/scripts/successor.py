@@ -8,7 +8,7 @@ same account as this session (the same CLAUDE_CONFIG_DIR). The same script start
 Usage: successor.py --name "<Lane 4 #4 · page access>" --prompt "<first prompt>" [--cwd <folder>] [--dry-run]
                     [--account <id>] [--reports-to orchestrator|parent|independent|admiral] [--fleet <id>]
                     [--no-remote-control] [--any-seat]
-       successor.py --seats [--json]
+       successor.py --seats [--json] [--skill-version <x>] [--skill <name>]
 
 --account takes an id from `accounts_file:` in ~/.config/orca-strator/config.yaml (the same lookup
 as orca-peers), or that account's `label` (a display name, matched ignoring case and spaces), so
@@ -38,6 +38,21 @@ have room; nothing opens. --any-seat starts it anyway (for the person). Every de
 refused, is one JSON line in ~/.config/orca-strator/moves/place.log (not on --dry-run). Without
 orca-move installed, or when no account has a quota reading at all (orca-quota not set up), it says
 so and starts as before. `successor.py --seats [--json]` prints that seat table by itself.
+
+Filling forecast: `--seats` also keeps each account's 5-hour readings for the current window in
+~/.config/orca-strator/seats-history.json (a missing or broken file starts over; a new reset time
+or a lower reading starts the window's history again). From the reading about an hour back (at
+least 10 minutes back) it works out the rate per hour and when 5-hour use reaches 100%. An account
+is FILLING when that comes before its reset, or when its 5-hour use is within 15 points of
+place_stop_percent (default 75, so from 60%). Under such a row it prints one `FILLING:` line naming
+the placeable, not filling accounts of the same family to move its busy sessions to, largest
+first, or, when there is none, that the person must be asked. --json adds `rate5h`, `capsAt`,
+`filling` and `action` to each row.
+
+Stale skill: a running session keeps the skill text it loaded at start, while this script is
+always the newest installed copy. `--skill-version <x>` (the version in the session's own "Base
+directory for this skill" path) prints `STALE SKILL: ...` when x is older than this plugin's
+installed version, with the SKILL.md to read again (`--skill <name>`, else the one for ORCA_ROLE).
 
 --state-file <path> gives the new session its state file (see state_hook.py): the command carries
 ORCA_STATE_FILE, ORCA_ROLE (from --name), ORCA_FLEET (from --fleet) and, when the new name has the
@@ -87,6 +102,11 @@ import session_record  # noqa: E402
 
 CONFIG = Path("~/.config/orca-strator/config.yaml").expanduser()
 PLACE_LOG = Path("~/.config/orca-strator/moves/place.log").expanduser()
+SEATS_HISTORY = Path("~/.config/orca-strator/seats-history.json").expanduser()
+FILLING_MARGIN = 15  # points under place_stop_percent where an account counts as filling
+MIN_GAP_S = 600  # a rate needs a reading at least this much older
+RATE_SPAN_S = 3600  # and uses the oldest one within this span
+ROLE_SKILLS = {"admiral": "admiral", "orchestrator": "conduct", "lane": "join-lane", "checker": "join-checker"}
 
 
 def known_accounts():
@@ -364,15 +384,221 @@ def trial_line(line, name, cwd, prompt, fleet=None):
             why = "its role or fleet is not listed in compactTrial"
     return f"compaction trial: OUT ({why})"
 
+def place_stop_percent():
+    """orca-move's place_stop_percent from the shared config, read the way watch.py reads it."""
+    n = 75
+    try:
+        for line in CONFIG.read_text().splitlines():
+            if line.lstrip().startswith("#") or ":" not in line:
+                continue
+            k, v = line.split(":", 1)
+            if k.strip() == "place_stop_percent":
+                v = re.split(r"\s+#", v, maxsplit=1)[0].strip().strip("'\"")
+                try:
+                    got = int(float(v))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if 0 < got <= 100:
+                    n = got
+    except OSError:
+        pass
+    return n
+
+
+def load_history(path=None):
+    try:
+        data = json.loads(Path(path or SEATS_HISTORY).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_history(hist, path=None):
+    path = Path(path or SEATS_HISTORY)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # sessions may run --seats at once
+        tmp.write_text(json.dumps(hist))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def record_reading(entry, five, at, reset):
+    """One account's history after this reading: {"reset": ts|None, "samples": [[at, five], ...]}.
+    A changed (or absent) reset time, or a reading lower than the last, starts the window again."""
+    entry = entry if isinstance(entry, dict) else {}
+    samples = [s for s in entry.get("samples") or []
+               if isinstance(s, list) and len(s) == 2 and all(isinstance(x, (int, float)) for x in s)]
+    old = entry.get("reset")
+    same = reset is not None and isinstance(old, (int, float)) and abs(reset - old) < 120
+    if not same or (samples and five < samples[-1][1]):
+        samples = []
+    if not samples or at >= samples[-1][0] + 60:  # the same reading read again only jitters by a second
+        samples.append([at, five])
+    samples = [s for s in samples if s[0] >= at - 5 * 3600][-48:]
+    return {"reset": reset, "samples": samples}
+
+
+def rate_per_hour(samples, at, five):
+    """Points per hour from the oldest reading within the last hour that is at least 10 minutes
+    old (else the newest older one); None without such a reading."""
+    older = [s for s in samples if s[0] <= at - MIN_GAP_S]
+    if not older:
+        return None
+    recent = [s for s in older if s[0] >= at - RATE_SPAN_S]
+    ref = recent[0] if recent else older[-1]
+    return (five - ref[1]) * 3600 / (at - ref[0])
+
+
+def forecast(five, rate, at, reset, stop):
+    """(filling, caps_at): when 5-hour use reaches 100% at this rate (None if it is not rising),
+    and whether the account is filling: capped before its reset, or within FILLING_MARGIN of stop."""
+    caps = None
+    if five >= 100:
+        caps = at
+    elif rate is not None and rate > 0:
+        caps = at + (100 - five) / rate * 3600
+    filling = five >= stop - FILLING_MARGIN or (caps is not None and reset is not None and caps < reset)
+    return filling, caps
+
+
+def shown_name(row):
+    label = row.get("label")
+    return row["account"] if not label or label == row["account"] else f"{label} ({row['account']})"
+
+
+def seat_forecasts(rows, now, hist_path=None, stop=None):
+    """Adds rate5h, capsAt, filling and action to each row, saves the readings, returns
+    {account: FILLING line}."""
+    stop = place_stop_percent() if stop is None else stop
+    hist = load_history(hist_path)
+    hm = lambda t: time.strftime("%H:%M", time.localtime(t))  # noqa: E731
+    for r in rows:
+        r.update(rate5h=None, capsAt=None, filling=False, action=None)
+        five, age = r.get("five"), r.get("age")
+        if not isinstance(five, (int, float)) or not isinstance(age, (int, float)) or not r.get("account"):
+            continue
+        at, reset = now - age, r.get("fiveReset")
+        entry = record_reading(hist.get(r["account"]), five, at, reset)
+        hist[r["account"]] = entry
+        rate = rate_per_hour(entry["samples"], at, five)
+        filling, caps = forecast(five, rate, at, reset, stop)
+        r.update(rate5h=None if rate is None else round(rate, 1), capsAt=caps, filling=filling)
+    save_history(hist, hist_path)
+    lines = {}
+    for r in rows:
+        if not r["filling"]:
+            continue
+        five, rate, caps, reset = r["five"], r["rate5h"], r["capsAt"], r.get("fiveReset")
+        bits = [f"5h {int(five)}%"]
+        if rate is not None:
+            bits.append(f"{rate:+.0f}/h")
+        if five >= 100:
+            bits.append("capped now")
+        elif caps is not None and reset:
+            bits.append(f"caps about {hm(caps)}, {'before' if caps < reset else 'after'} the {hm(reset)} reset")
+        elif caps is not None:
+            bits.append(f"caps about {hm(caps)}")
+        else:
+            where = "at or over" if five >= stop else f"within {FILLING_MARGIN} points of"
+            bits.append(f"{where} the {stop}% place stop")
+        targets = sorted((t for t in rows if t is not r and t.get("placeable") and not t["filling"]
+                          and (not r.get("family") or not t.get("family") or t["family"] == r["family"])),
+                         key=lambda t: (t.get("five") or 0, t.get("seven") or 0))
+        if targets:
+            act = (f"Move its busy sessions now to {', '.join(shown_name(t) for t in targets)}, largest first;"
+                   " start nothing here.")
+        else:
+            until = f" until {hm(reset)}" if reset else ""
+            act = ("No other account is placeable and not filling: start nothing here and ask the person"
+                   f" (allow starts past the weekly stop{until}, or let its sessions pause{until}).")
+        r["action"] = act
+        lines[r["account"]] = f"FILLING: {', '.join(bits)}. {act}"
+    return lines
+
+
+def plugin_version(here=None):
+    root = Path(here or os.path.abspath(__file__)).parent.parent
+    try:
+        v = json.loads((root / ".claude-plugin" / "plugin.json").read_text()).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return str(v) if v else None
+
+
+def stale_skill_line(loaded, skill=None, here=None, env=None):
+    """The STALE SKILL warning when the session's skill text is older than this installed plugin."""
+    if not loaded:
+        return None
+    env = os.environ if env is None else env
+    installed = plugin_version(here)
+    mine, new = _version(str(loaded).strip().lstrip("v")), _version(installed or "")
+    if mine is None:
+        return f"--skill-version {loaded} is not a version (expected something like 0.5.30): stale check skipped."
+    if new is None or mine >= new:
+        return None
+    root = Path(here or os.path.abspath(__file__)).parent.parent
+    skill = skill or ROLE_SKILLS.get(env.get("ORCA_ROLE", ""))
+    path = root / "skills" / skill / "SKILL.md" if skill else root / "skills" / "<your role>" / "SKILL.md"
+    return f"STALE SKILL: this session loaded orca-fleet {loaded}, installed is {installed}. Read {path} before acting."
+
+
+def seats_main(argv):
+    """--seats: the seat table from watch.py, a FILLING line under each filling account, and the
+    STALE SKILL check."""
+    args, opts = [], {}
+    i = 0
+    while i < len(argv):
+        if argv[i] in ("--skill-version", "--skill"):
+            opts[argv[i]] = argv[i + 1] if i + 1 < len(argv) else None
+            i += 2
+            continue
+        args.append(argv[i])
+        i += 1
+    as_json = "--json" in args
+    stale = stale_skill_line(opts.get("--skill-version"), opts.get("--skill"))
+    if stale:
+        print(stale, file=sys.stderr if as_json else sys.stdout)
+    script = watch_script()
+    if not script:
+        print("orca-move is not installed: no seat readings.", file=sys.stderr)
+        return 1
+    try:
+        ran = subprocess.run([sys.executable, "-I", script, "seats", "--json"], capture_output=True,
+                             text=True, timeout=60)
+        rows = json.loads(ran.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        rows = None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return subprocess.run([sys.executable, "-I", script, "seats", *args]).returncode  # the table as before
+    notes = seat_forecasts(rows, time.time())
+    if as_json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    try:
+        text = subprocess.run([sys.executable, "-I", script, "seats"], capture_output=True, text=True, timeout=60)
+        out, code = text.stdout, text.returncode
+    except (OSError, subprocess.SubprocessError):
+        out, code = "", 1
+    lines = out.splitlines()
+    if len(lines) == len(rows):
+        for r, line in zip(rows, lines):
+            print(line)
+            if r.get("account") in notes:
+                print(f"  {notes[r['account']]}")
+    else:
+        print(out, end="")
+        for r in rows:
+            if r.get("account") in notes:
+                print(f"  {r['account']}: {notes[r['account']]}")
+    return code
+
 
 def main():
     reexec_newest()
     if sys.argv[1:2] == ["--seats"]:
-        script = watch_script()
-        if not script:
-            print("orca-move is not installed: no seat readings.", file=sys.stderr)
-            return 1
-        return subprocess.run([sys.executable, "-I", script, "seats", *sys.argv[2:]]).returncode
+        return seats_main(sys.argv[2:])
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("--name", required=True)
     ap.add_argument("--prompt", required=True)

@@ -70,8 +70,8 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
    line per fleet (id, orchestrator, context, lanes, what waits on them), the pool, and what you do
    first.
 
-**Placing a session.** Before any `successor.py` start, read `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats`
-and pass a placeable account as `--account <id>` (busy fleets and light sessions by the project's
+**Placing a session.** Before any `successor.py` start, read `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --skill-version <v>`
+(`<v>` as in the roll-up's Seats line) and pass a placeable account that has no `FILLING` line as `--account <id>` (busy fleets and light sessions by the project's
 seat rules). `successor.py` refuses a full or unread account itself with exit 3 and names the
 accounts with room; when no account has room, stop and ask the person (`--any-seat` only on their
 say-so). Every placement is logged in `~/.config/orca-strator/moves/place.log`.
@@ -96,14 +96,19 @@ Run `fleets.py list` and `peers --json`. Then:
   For the trial's checks, `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py"` prints compactions, audit misses and carried yeses, and a last line saying whether the trial is running or ENDED (`compactTrial.maxCompactions` in total across all trial sessions, default 8, or `compactTrial.days` from the first trial launch, default 7, whichever first). Run it in each roll-up while a trial runs, since nothing else watches the limits; on ENDED, run the end-of-trial check with the person.
   Never nudge its lanes yourself; that is its job.
 - **Seats:** one line per account from `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py"
-  --seats`: its weekly (7-day) use, its 5-hour use and when that window resets, and whether it is
-  placeable. Account names are the ids the seat table prints (from the accounts file; a labelled
+  --seats --skill-version <v>`, where `<v>` is the version folder in this skill's own "Base
+  directory for this skill" path (for `.../orca-fleet/0.5.30/skills/admiral`, pass `0.5.30`): its
+  weekly (7-day) use, its 5-hour use and when that window resets, and whether it is placeable. Act
+  on every `STALE SKILL` and `FILLING` line it prints. `STALE SKILL` means this session still runs
+  older skill text than the installed plugin (a running session keeps the text it loaded, while the
+  script is always the newest copy): read the SKILL.md it names before acting on anything else. Account names are the ids the seat table prints (from the accounts file; a labelled
   account shows as `label (id)`, and either works with `--account`), never ones you assume.
   Place no new session on an account at or over the weekly stop (orca-move's
   `place_weekly_stop_percent`, 70% by default; `successor.py` refuses it too). For an account at or
   over it, or within 5 points under it, name its idle or small sessions (light work, low context) to
   move to an account with room at their next handover, and say so to their orchestrator; never move
-  a busy session for this. From `move_weekly_percent` up, the weekly move rule below replaces this
+  a busy session for the weekly stop (a `FILLING` line is the 5-hour rule below, and it does move
+  busy sessions). From `move_weekly_percent` up, the weekly move rule below replaces this
   one.
 - **Weekly move at 92%.** When an account's weekly (7-day) use reaches orca-move's
   `move_weekly_percent` (92% by default; the seat table prints `MOVE` on that row), move its
@@ -113,12 +118,13 @@ Run `fleets.py list` and `peers --json`. Then:
   a quiet point; idle sessions with nothing to do may stay or sleep instead (a whole idle fleet: its
   orchestrator runs `conduct sleep`). Check it in every roll-up and tell the person after each move.
   Why: a session that hits the weekly limit mid-work cannot move itself.
-- **5-hour window filling.** In every roll-up, for each account with busy sessions on it, work out
-  when its 5-hour use reaches 100% at the rate since the last roll-up (keep each account's reading
-  and time in your state file; after a window reset, or with no earlier reading, use the 5-hour
-  figure alone). The account is filling when that forecast comes before its window resets, or when
-  it is within 15 points of orca-move's `place_stop_percent` (default 75, so from 60%). For a
-  filling account, act in this roll-up; it is never "nothing to do": (1) start no more sessions on
+- **5-hour window filling.** `successor.py --seats` forecasts this for you: it keeps each account's
+  5-hour readings, works out when its use reaches 100% at the rate over about the last hour, and
+  prints a `FILLING:` line under every account whose forecast comes before its window resets, or
+  whose 5-hour use is within 15 points of orca-move's `place_stop_percent` (default 75, so from
+  60%). The line names the placeable, not filling accounts to move to, or says none is left. Do not
+  work the forecast out by hand. For every `FILLING` account with busy sessions, act in this
+  roll-up; it is never "nothing to do": (1) start no more sessions on
   it, even while the seat table still calls it placeable; (2) if another account is placeable and
   not filling itself, tell the orchestrators to move the filling account's busy lanes there now by
   an early handover, largest users first; (3) if the only accounts with 5-hour room are past the
