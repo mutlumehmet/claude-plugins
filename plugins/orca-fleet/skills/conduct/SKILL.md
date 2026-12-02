@@ -155,6 +155,15 @@ exit 3 (nothing opens), naming the accounts with room. When none has room, stop 
 person; `--any-seat` is for the person's say-so only. Decisions are logged in
 `~/.config/orca-strator/moves/place.log`.
 
+**Pick the model** for routine roles: start them with `--model sonnet`. Routine means checkers,
+lanes that only watch or loop (problem sweeps, digests, board or dashboard syncs and refreshes,
+ticket triage, reply drafting), and orchestrators of a fleet that is asleep or idle with nothing to
+build. Building lanes, active orchestrators and the Admiral stay on the account's default model.
+Why: routine work runs all day on timers, so a lighter model saves quota for the sessions that
+build. A session started with `--model` passes it on at its handover by itself (`ORCA_MODEL`); when
+an idle orchestrator becomes active again, its next handover goes back to the default with
+`--model` set to that default.
+
 Pick `<N>` as the next number no live session and no orders entry uses, across every fleet of the
 project (lane numbers stay unique project wide, so `Lane 38` is always one lane). With several
 fleets, claim it first: `fleets.py claim lane <N> --by "<your name>" --fleet <id>`. Write the brief

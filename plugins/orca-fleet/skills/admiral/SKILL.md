@@ -89,6 +89,15 @@ seat rules). `successor.py` refuses a full or unread account itself with exit 3 
 accounts with room; when no account has room, stop and ask the person (`--any-seat` only on their
 say-so). Every placement is logged in `~/.config/orca-strator/moves/place.log`.
 
+**Pick the model** for routine roles: start them with `--model sonnet`. Routine means checkers,
+lanes that only watch or loop (problem sweeps, digests, board or dashboard syncs and refreshes,
+ticket triage, reply drafting), and orchestrators of a fleet that is asleep or idle with nothing to
+build. Building lanes, active orchestrators and the Admiral stay on the account's default model.
+Why: routine work runs all day on timers, so a lighter model saves quota for the sessions that
+build. A session started with `--model` passes it on at its handover by itself (`ORCA_MODEL`); when
+an idle orchestrator becomes active again, its next handover goes back to the default with
+`--model` set to that default.
+
 ## `rollup` round (hourly)
 
 Run `fleets.py list` and `peers --json`. Then:

@@ -7,7 +7,7 @@ same account as this session (the same CLAUDE_CONFIG_DIR). The same script start
 
 Usage: successor.py --name "<Lane 4 #4 · page access>" --prompt "<first prompt>" [--cwd <folder>] [--dry-run]
                     [--account <id>] [--reports-to orchestrator|parent|independent|admiral] [--fleet <id>]
-                    [--no-remote-control] [--any-seat]
+                    [--no-remote-control] [--any-seat] [--model <name>]
        successor.py --seats [--json] [--skill-version <x>] [--skill <name>]
 
 --account takes an id from `accounts_file:` in ~/.config/orca-strator/config.yaml (the same lookup
@@ -29,6 +29,11 @@ sessions") rather than by the flag, `-n` alone did not reach the Remote Control 
 an automatic host name (`myhost-graceful-unicorn`) instead. The flag names that same one remote
 session (one per process), it does not open a second. --no-remote-control leaves the flag out, for
 a seat where Remote Control is not allowed. (--remote-control is still accepted, as the default.)
+
+--model <name> starts the new session on that model (`claude --model <name>`, an alias such as
+`sonnet` or a full model id). The new session gets ORCA_MODEL, and a later start from it whose name
+continues its line (a handover) keeps the same model unless --model says otherwise. Without --model
+and with no inherited ORCA_MODEL, the account's default model is used, as before.
 
 Seat check: before anything opens, the target account (--account, else this session's own) is
 checked with orca-move's `watch.py seats --json`, the same reading the five-hour watcher uses. An
@@ -248,6 +253,20 @@ def reports_to_line(kind, fleet=None):
     return f'reports-to: parent "{name}" {me["address"]} session:{me["sessionId"]}{tail}'
 
 
+def model_for(name, model):
+    """The model for the new session: --model when given, else this session's own ORCA_MODEL when the
+    new name continues its line (a handover), so a session started on a lighter model hands over on it."""
+    if model:
+        return model
+    inherited = os.environ.get("ORCA_MODEL")
+    if not inherited:
+        return None
+    me = reporting.this_session()
+    if me and me.get("name") and session_record.same_line(me["name"], name):
+        return inherited
+    return None
+
+
 def state_env(name, state_file, fleet, cwd):
     """{ORCA_*: value} for the new session, or {} when it has no state file."""
     path = state_file
@@ -265,7 +284,8 @@ def state_env(name, state_file, fleet, cwd):
     return out
 
 
-def command(name, prompt, cwd, account_prefix=None, remote_control=True, extra_env=None, autocompact=None):
+def command(name, prompt, cwd, account_prefix=None, remote_control=True, extra_env=None, autocompact=None,
+            model=None):
     cfg = os.environ.get("CLAUDE_CONFIG_DIR")
     env = f"CLAUDE_CONFIG_DIR={shlex.quote(cfg)} " if cfg and account_prefix is None else ""
     for k, v in sorted((extra_env or {}).items()):
@@ -280,6 +300,8 @@ def command(name, prompt, cwd, account_prefix=None, remote_control=True, extra_e
     rc = f"--remote-control {shlex.quote(name)} " if remote_control else ""
     if autocompact:
         rc += f"--autocompact {int(autocompact)} "
+    if model:
+        rc += f"--model {shlex.quote(model)} "
     return (f"cd {shlex.quote(cwd)} && {account_prefix or ''}{env}command claude -n {shlex.quote(name)} "
             f"{rc}{shlex.quote(prompt)}")
 
@@ -358,7 +380,8 @@ def trial_line(line, name, cwd, prompt, fleet=None):
     Only the flags count: the match is anchored right after `-n <name>` and `--remote-control <name>`,
     so a name or prompt that mentions the flag never reads as IN."""
     q = re.escape(shlex.quote(name))
-    flags = rf"command claude -n {q} (?:--remote-control {q} )?--autocompact (\d+) {re.escape(shlex.quote(prompt))}$"
+    flags = (rf"command claude -n {q} (?:--remote-control {q} )?--autocompact (\d+) "
+             rf"(?:--model (?:'[^']*'|[^ ]+) )?{re.escape(shlex.quote(prompt))}$")
     m = re.search(flags, line)
     if m:
         return f"compaction trial: IN (--autocompact {m.group(1)})"
@@ -611,7 +634,11 @@ def main():
     ap.add_argument("--remote-control", dest="remote_control", action="store_true", default=True)
     ap.add_argument("--no-remote-control", dest="remote_control", action="store_false")
     ap.add_argument("--any-seat", action="store_true", help="start even on an account the seat check refuses")
+    ap.add_argument("--model", help="model for the new session (passed as claude --model), e.g. sonnet")
     a = ap.parse_args()
+    if a.model and not re.match(r"^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,63}$", a.model):
+        print(f"Not started: model '{a.model}' is not a model name or alias.", file=sys.stderr)
+        return 2
     problem = names.label_problem(names.parse(a.name)[2])
     if problem:
         print(f"Not started: {problem}. Name it like `Lane 38 #4 {names.DOT} page access`.", file=sys.stderr)
@@ -649,8 +676,12 @@ def main():
     if ok is None:
         print(f"Note: {reason}.", file=sys.stderr)
     cwd = os.path.abspath(os.path.expanduser(a.cwd))
-    line = command(a.name, prompt, cwd, prefix, a.remote_control, state_env(a.name, a.state_file, a.fleet, cwd),
-                   session_record.trial_window(a.name, cwd, a.fleet))
+    model = model_for(a.name, a.model)
+    env = state_env(a.name, a.state_file, a.fleet, cwd)
+    if model:
+        env["ORCA_MODEL"] = model  # a handover from the new session keeps the same model
+    line = command(a.name, prompt, cwd, prefix, a.remote_control, env,
+                   session_record.trial_window(a.name, cwd, a.fleet), model)
     decision = "override" if ok is False else "started"
     trial = trial_line(line, a.name, cwd, prompt, a.fleet)
     if not a.dry_run and os.environ.get("TERM_PROGRAM") == "Apple_Terminal" and open_tab(line):
