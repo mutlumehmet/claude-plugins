@@ -365,6 +365,50 @@ class StateEnv(unittest.TestCase):
         lines = out.getvalue().strip().splitlines()
         self.assertEqual(lines, ["Opened a new Terminal window for Admiral #23.", "compaction trial: IN (--autocompact 550000)"])
 
+    def test_model_goes_in_after_the_flags(self):
+        line = successor.command("Checker H #4", "go", "/p", model="sonnet")
+        self.assertEqual(words(line), ["-n", "Checker H #4", "--remote-control", "Checker H #4", "--model", "sonnet", "go"])
+        self.assertNotIn("--model", successor.command("Checker H #4", "go", "/p"))
+
+    def test_trial_line_still_in_with_a_model(self):
+        line = successor.command("Admiral #21", "p", "/p", autocompact=550000, model="opus[1m]")
+        self.assertEqual(successor.trial_line(line, "Admiral #21", "/p", "p"), "compaction trial: IN (--autocompact 550000)")
+
+    def _dry(self, *extra, env=None, me=None):
+        with mock.patch.object(sys, "argv", ["successor.py", "--name", "Lane 9 #3 · sweep", "--cwd", "/tmp",
+                                            "--prompt", "p", "--dry-run", *extra]), \
+                mock.patch.dict(os.environ, env or {}, clear=False), \
+                mock.patch.object(successor, "seat_check", return_value=(True, "room", None, [])), \
+                mock.patch.object(successor, "reexec_newest", return_value=None), \
+                mock.patch.object(successor.reporting, "this_session", return_value=me), \
+                mock.patch.object(successor.subprocess, "run"), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = successor.main()
+        return code, out.getvalue(), err.getvalue()
+
+    def test_model_flag_reaches_the_launch_line_and_env(self):
+        os.environ.pop("ORCA_MODEL", None)
+        code, out, _ = self._dry("--model", "sonnet")
+        self.assertEqual(code, 0)
+        self.assertIn("ORCA_MODEL=sonnet ", out)
+        self.assertIn("--model sonnet ", out)
+
+    def test_bad_model_name_is_refused(self):
+        code, out, err = self._dry("--model", "sonnet; rm -rf ~")
+        self.assertEqual(code, 2)
+        self.assertIn("not a model name", err)
+
+    def test_handover_keeps_the_model(self):
+        me = {"name": "Lane 9 #2 · sweep", "sessionId": "s1"}
+        code, out, _ = self._dry(env={"ORCA_MODEL": "sonnet"}, me=me)
+        self.assertIn("--model sonnet ", out)
+        # a session of another line (a new lane started by an orchestrator on sonnet) does not inherit
+        code, out, _ = self._dry(env={"ORCA_MODEL": "sonnet"}, me={"name": "Orchestrator v1 #3", "sessionId": "s2"})
+        self.assertNotIn("--model", out)
+        # --model wins over the inherited one
+        code, out, _ = self._dry("--model", "opus", env={"ORCA_MODEL": "sonnet"}, me=me)
+        self.assertIn("--model opus ", out)
+
     def test_no_state_file_no_env(self):
         self.assertEqual(successor.state_env("some chat", None, None, "/nonexistent"), {})
 
