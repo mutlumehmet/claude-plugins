@@ -38,7 +38,7 @@ Defaults for every account can live in `~/.config/orca-strator/config.yaml` as `
 
 ## How the numbers get there
 
-Claude Code itself tells each session how much of its own account's 5-hour and 7-day limits are used. The mod saves that reading for the session's account to `~/.config/orca-strator/quota/<account>.json`, and every session, in any account, reads all of those files. So:
+Claude Code itself tells each session how much of its own account's 5-hour and 7-day limits are used. The mod saves that reading for the session's account to `~/.config/orca-strator/quota/<account>.json`, and every session, in any account, reads those files. With an accounts file, only the accounts it lists (plus the session's own account) show; without one, every file in the folder shows. So:
 
 - An account with a session open is current.
 - An account named in the accounts file that has never had a session shows as `workc 5h · 7d · (never)`, dimmed, so you can see the seat exists; its first reply in a session fills it in. The file is read again on every refresh, so a seat added while sessions run shows up without a restart.
@@ -104,7 +104,7 @@ Install it in every account you use, so each one writes its own reading. A mod r
 - An account only reports the windows its plan has; some report only the 7-day window.
 - Usage on claude.ai, the desktop chat or the phone apps is not seen until a Claude Code session (or an auto refresh) runs on that account again.
 - Auto refresh covers only accounts on this machine; another machine refreshes its own.
-- Readings from before you set `accounts_file` stay under their folder names until you delete them from `~/.config/orca-strator/quota/`.
+- With an accounts file, readings for ids it does not list (a second config folder of a listed account, an account taken off the file, readings from before you set `accounts_file`) are ignored on the band and in `/quota`, and auto refresh skips them. Without an accounts file, every reading shows until you delete it from `~/.config/orca-strator/quota/`.
 
 ## About
 
