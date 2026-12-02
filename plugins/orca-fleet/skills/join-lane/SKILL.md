@@ -77,8 +77,10 @@ handover on, and say so in your next report.
    If you started from a handoff note, also message the session that wrote it (named in the
    note's title; find its address with peers): "<your name> took over. You can close."
 4. Read your state file (see State file) and carry on with the note's exact next step.
-5. **Started from a parked lane's note?** Take it off the parked list: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" unpark --lane "<your name>"`
-   (it matches the lane by name without `#<n>` or label, and says so when the lane was not parked).
+5. **Started from a handoff note?** Always run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" unpark --lane "<your name>" [--fleet <id>]`,
+   whether or not you think the lane was parked: it matches the lane by fleet and by name without
+   `#<n>` or label, and does nothing when the lane was not parked. Why: a lane restarted after a
+   crash or a restart often does not know it was parked, and a stale row would show it as still down.
 
 ## State file
 

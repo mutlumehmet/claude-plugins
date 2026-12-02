@@ -83,7 +83,7 @@ class Fleets(unittest.TestCase):
         self.run_it("park", "--lane", "Lane 9 #1", "--note", "n9.md", "--wake", "the person asks")
         out = self.run_it("list")[1]
         self.assertRegex(out, r"v1\s+running[^\n]*\n\s+parked: Lane v1 38 #4 \u00b7 page access\s+since \d")
-        self.assertIn("wakes on: the person answers the layout question", out)
+        self.assertIn('wakes on: "the person answers the layout question"', out)
         self.assertRegex(out, r"docs\s+\(not registered\)\n\s+parked: Lane 7 #2")
         self.assertRegex(out, r"no fleet\s+\(Admiral or independent\)\n\s+parked: Lane 9 #1")
         rows = json.loads(self.run_it("parked", "--json")[1])
@@ -98,6 +98,49 @@ class Fleets(unittest.TestCase):
         self.assertIn("Unparked Lane v1 38 #5", out)
         self.assertNotIn("Lane v1 38", self.run_it("list")[1])
         self.assertIn("not on the parked list", self.run_it("unpark", "--lane", "Lane v1 38 #6")[1])
+
+    def test_same_lane_name_in_two_fleets_keeps_two_rows(self):
+        self.run_it("park", "--lane", "Lane 4 #2", "--fleet", "v1", "--note", "a.md", "--wake", "wa")
+        self.run_it("park", "--lane", "Lane 4 #3", "--fleet", "docs", "--note", "b.md", "--wake", "wb")
+        rows = json.loads(self.run_it("parked", "--json")[1])
+        self.assertEqual((rows["v1"][0]["note"], rows["docs"][0]["note"]), ("a.md", "b.md"))
+        code, out = self.run_it("unpark", "--lane", "Lane 4 #4")
+        self.assertEqual(code, 1)  # ambiguous without a fleet
+        self.assertIn("pass --fleet", out)
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane 4 #4", "--fleet", "docs")[0], 0)
+        self.assertEqual(list(json.loads(self.run_it("parked", "--json")[1])), ["v1"])
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane 4 #4")[0], 0)  # one row left: the base finds it
+
+    def test_fleet_flag_must_match_the_name_and_admiral_is_no_fleet(self):
+        code, out = self.run_it("park", "--lane", "Lane v1 5 #1", "--fleet", "docs", "--note", "n", "--wake", "w")
+        self.assertEqual(code, 2)
+        self.assertIn("carries fleet v1", out)
+        self.assertEqual(self.run_it("park", "--lane", "Lane admiral 7 #1", "--note", "n", "--wake", "w")[0], 0)
+        self.assertEqual(list(json.loads(self.run_it("parked", "--json")[1])), [""])  # no fleet
+        self.assertRegex(self.run_it("list")[1], r"no fleet\s+\(Admiral or independent\)\n\s+parked: Lane admiral 7")
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane admiral 7 #2")[0], 0)
+
+    def test_wake_text_stays_on_one_quoted_line(self):
+        self.run_it("register", "orchestrator", "--fleet", "v1", session="o1")
+        self.run_it("park", "--lane", "Lane v1 2", "--note", "n.md", "--wake", "after merge\n  v1   running   x")
+        out = self.run_it("list")[1]
+        self.assertEqual(len([l for l in out.splitlines() if "running" in l and not l.strip().startswith("parked:")]), 1)
+        self.assertIn('wakes on: "after merge v1 running x"', out)
+
+    def test_unpark_is_a_no_op_when_not_parked(self):
+        code, out = self.run_it("unpark", "--lane", "Lane v1 9 #3")
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to do", out)
+
+    def test_rows_from_0_5_33_are_rekeyed(self):
+        store = os.path.join(self.store)
+        self.run_it("list")  # creates the project directory
+        d = [os.path.join(store, x) for x in os.listdir(store)][0]
+        with open(os.path.join(d, "directory.json"), "w") as f:
+            json.dump({"fleets": {}, "admiral": None, "parked": {"Lane v1 3": {
+                "name": "Lane v1 3 #1", "fleet": "v1", "note": "n", "wake": "w", "since": 1}}}, f)
+        self.assertIn("Lane v1 3 #1", self.run_it("parked", "--fleet", "v1")[1])
+        self.assertIn("Unparked Lane v1 3 #1", self.run_it("unpark", "--lane", "Lane v1 3 #2")[1])
 
     def test_closing_a_fleet_keeps_its_parked_lanes(self):
         self.run_it("register", "orchestrator", "--fleet", "v1", session="o1")
