@@ -31,8 +31,9 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
 1. **Read** the handoff note if given, else the newest `handoff-admiral*` in `files.handoffDir`; then
    the Admiral orders file, newest first; then `fleets.py list` and `/orca-peers:peers`.
    **Pending yeses first.** Before reporting, grep the whole note for `no yes`, `not sent`,
-   `drafted` and `waiting` (case insensitive), and move every hit that is a yes the person has not
-   given, or a message not sent, into `## Waiting on the person's yes in this window`. The
+   `drafted` and `waiting` (case insensitive), and move every hit that is a yes already asked of
+   the person and not given, or a message not sent, into `## Waiting on the person's yes in this
+   window`. A question never asked does not go there: it goes to step 6 instead. The
    takeover report opens with every row of that section, word for word. Why: on 27 Nov 2026 a
    reply drafted for a staff member sat under `## Clashes and decisions in flight`, the next
    Admiral built its report from the other sections, and the person was never asked again.
@@ -66,9 +67,21 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
    to you.
 6. **Report** to the person. Open with every row of the note's `## Waiting on the person's yes in
    this window`, word for word (the yes sentence, what is held behind it, channel, open item), so
-   the person can answer each at once; write "none waiting on your yes" when it is empty. Then one
-   line per fleet (id, orchestrator, context, lanes, what waits on them), the pool, and what you do
-   first.
+   the person can answer each at once; write "none waiting on your yes" when it is empty.
+   Before sending the report, read the note's `## Asked by the person in this window, not
+   finished`. For every row whose owner is the Admiral and whose state shows it was not started or
+   not yet asked, or whose next step is a question to the person (propose, ask, buttons), ask it
+   now. If the person is in this window (they started this session or are typing here), the box
+   comes first, in the same turn as the report, before any orchestrator message. If they are not,
+   record the question in the decision channel and ask it in the first turn they type. A row whose
+   next step is an action the person already ordered (close a fleet, start what they named) is
+   done now, not asked. Never write it as 'then I will' or 'later'. A question not yet asked is
+   not a row of `## Waiting on the person's yes in this window`: that section holds only questions
+   already put to the person. Why: on 2
+   Dec 2026 a fleet the person asked for was listed as waiting on them, queued third, and
+   proposed only after they asked again.
+   Then one line per fleet (id, orchestrator, context, lanes, what waits on them), the pool, and
+   what you do first.
 
 **Placing a session.** Before any `successor.py` start, read `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --skill-version <v>`
 (`<v>` as in the roll-up's Seats line) and pass a placeable account that has no `FILLING` line as `--account <id>` (busy fleets and light sessions by the project's
@@ -346,7 +359,8 @@ both follows this and makes it work for the fleets:
    Then carry on with everything that does not depend on it, and raise it in the roll-up.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (the Admiral window is often where they are, so this is more
-   common here than in a fleet).
+   common here than in a fleet). At a takeover, the Admiral's own unasked questions from the old
+   note follow step 6 of Start or take over.
 4. **Alert the person to boxes elsewhere.** When a session says "waiting on the person", or peers
    shows one `waiting`, tell the person in one line which window holds it and what is stuck behind
    it, in the same turn when other fleets wait on it, else in the next roll-up.
