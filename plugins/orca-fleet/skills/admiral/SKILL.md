@@ -94,9 +94,10 @@ lanes that only watch or loop (problem sweeps, digests, board or dashboard syncs
 ticket triage, reply drafting), and orchestrators of a fleet that is asleep or idle with nothing to
 build. Building lanes, active orchestrators and the Admiral stay on the account's default model.
 Why: routine work runs all day on timers, so a lighter model saves quota for the sessions that
-build. A session started with `--model` passes it on at its handover by itself (`ORCA_MODEL`); when
-an idle orchestrator becomes active again, its next handover goes back to the default with
-`--model` set to that default.
+build. A session started with `--model` passes it on at its handover by itself (`ORCA_MODEL`). An
+orchestrator woken from sleep that will run lanes hands over at once with `--model default`, so
+active orchestrators run on the default model; `--model default` is the literal word, and leaving
+the flag out keeps the inherited model.
 
 ## `rollup` round (hourly)
 
