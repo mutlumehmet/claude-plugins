@@ -66,9 +66,17 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
    to you.
 6. **Report** to the person. Open with every row of the note's `## Waiting on the person's yes in
    this window`, word for word (the yes sentence, what is held behind it, channel, open item), so
-   the person can answer each at once; write "none waiting on your yes" when it is empty. Then one
-   line per fleet (id, orchestrator, context, lanes, what waits on them), the pool, and what you do
-   first.
+   the person can answer each at once; write "none waiting on your yes" when it is empty.
+   Before sending the report, read the note's `## Asked by the person in this window, not
+   finished`. For every row whose owner is the Admiral and whose state is `not started`, or whose
+   next step is a question to the person (propose, ask, buttons), ask it now with a question box
+   in the same turn as the report, before answering any orchestrator message. Never write it as
+   'then I will' or 'later'. A question not yet asked is not a row of `## Waiting on the person's
+   yes in this window`: that section holds only questions already put to the person. Why: on 2
+   Dec 2026 a fleet the person asked for was listed as waiting on them, queued third, and
+   proposed only after they asked again.
+   Then one line per fleet (id, orchestrator, context, lanes, what waits on them), the pool, and
+   what you do first.
 
 **Placing a session.** Before any `successor.py` start, read `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --skill-version <v>`
 (`<v>` as in the roll-up's Seats line) and pass a placeable account that has no `FILLING` line as `--account <id>` (busy fleets and light sessions by the project's
