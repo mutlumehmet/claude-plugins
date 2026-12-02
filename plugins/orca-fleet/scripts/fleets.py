@@ -5,7 +5,8 @@ One project (one repo folder) can run several fleets at once, each with its own 
 and orders file, and one Admiral above them. This script keeps what they share, per project, under
 `~/.config/orca-strator/fleets/<project key>/` (never inside the repo):
 
-  directory.json   each fleet's current orchestrator (name, address, session) and the Admiral
+  directory.json   each fleet's current orchestrator (name, address, session), the Admiral, and
+                   the parked lanes (name, fleet, handoff note, wake trigger, since)
   merge.lock       who is merging into the shared default branch right now
   claims.json      numbered things that must not collide: migration numbers, ports, lane numbers
 
@@ -15,7 +16,10 @@ Usage:
   fleets.py retire --fleet <id>                      mark a fleet closed (its orchestrator stopped)
   fleets.py sleep --fleet <id>                       mark a fleet asleep: its orchestrator is idle with no crons
   fleets.py wake --fleet <id>                        clear the asleep mark
-  fleets.py list [--json]
+  fleets.py list [--json]                            fleets, then each fleet's parked lanes
+  fleets.py park --lane "<name>" [--fleet <id>] --note <handoff note path> --wake "<what brings it back>"
+  fleets.py unpark --lane "<name>"                   the lane was restarted from its note
+  fleets.py parked [--fleet <id>] [--json]           only the parked lanes
   fleets.py lock take --by "<name>" [--fleet <id>] [--pr <N>] [--ttl <minutes, default 45>]
   fleets.py lock release --by "<name>"
   fleets.py lock show
@@ -268,6 +272,7 @@ def cmd_list(d, a):
     if a.json:
         print(json.dumps(data, indent=2))
         return 0
+    parked = parked_by_fleet(data)
     adm = data.get("admiral")
     print(f"Admiral: {adm['name']}  {adm.get('address') or ''}" if adm else "Admiral: none")
     if not data["fleets"]:
@@ -279,6 +284,101 @@ def cmd_list(d, a):
             since = time.strftime("  since %d %b %H:%M UTC", time.gmtime(f["asleep"]["since"]))
         print(f"  {fid:<14} {status_of(f):<8} {o.get('name', '-'):<28} {o.get('address') or ''}{since}"
               f"{'  · ' + f['label'] if f.get('label') else ''}")
+        print_parked(parked.pop(fid, []), "      ")
+    # Parked lanes of a fleet that was never registered here, or of no fleet (a lane under the Admiral)
+    for fid in sorted(parked, key=lambda f: (f is None, f or "")):
+        print(f"  {fid or 'no fleet':<14} {'(not registered)' if fid else '(Admiral or independent)'}")
+        print_parked(parked[fid], "      ")
+    return 0
+
+
+# ---------- parked lanes ----------
+
+def lane_key(name):
+    """A lane is the same lane across handovers and label changes: `Lane v1 38 #4 · x` and
+    `Lane v1 38 #5 · y` share the key `Lane v1 38`."""
+    return names.parse(name)[0]
+
+
+def parked_rows(data):
+    return data.setdefault("parked", {})
+
+
+def cmd_park(d, a):
+    """Record a parked lane where every orchestrator and the Admiral can see it. Anyone may park:
+    a lane parks itself, an orchestrator parks a lane it closed. Closing or retiring a fleet keeps
+    these rows; only `unpark` removes one."""
+    lane = (a.lane or "").strip()
+    if not lane:
+        print("--lane needs the lane's name.", file=sys.stderr)
+        return 2
+    fleet = a.fleet or names.fleet_of(lane)
+    if fleet and not FLEET_ID.match(fleet):
+        print("--fleet needs an id: lowercase letters, digits and dashes, starting with a letter.", file=sys.stderr)
+        return 2
+    if not a.note.strip() or not a.wake.strip():
+        print("--note (the handoff note path) and --wake (what brings it back) are both required.", file=sys.stderr)
+        return 2
+    with locked(d):
+        data = read(d / "directory.json", {"fleets": {}, "admiral": None})
+        rows = parked_rows(data)
+        key = lane_key(lane)
+        old = rows.get(key)
+        rows[key] = {"name": names.awake(lane), "fleet": fleet, "note": a.note.strip(), "wake": a.wake.strip(),
+                     "since": now(), "by": names.awake((me() or {}).get("name") or "")}
+        write(d / "directory.json", data)
+    print(f"Parked {lane}{' (fleet ' + fleet + ')' if fleet else ''}: note {a.note.strip()}, wakes on: {a.wake.strip()}."
+          + (f" (Replaced the earlier row for {old['name']}.)" if old else ""))
+    return 0
+
+
+def cmd_unpark(d, a):
+    lane = (a.lane or "").strip()
+    with locked(d):
+        data = read(d / "directory.json", {"fleets": {}, "admiral": None})
+        rows = parked_rows(data)
+        row = rows.pop(lane_key(lane), None)
+        if row is None:
+            print(f"{lane} is not on the parked list.")
+            return 0
+        write(d / "directory.json", data)
+    print(f"Unparked {row['name']} (was parked since {when(row.get('since'))}).")
+    return 0
+
+
+def when(ts):
+    return time.strftime("%d %b %H:%M UTC", time.gmtime(ts)) if isinstance(ts, (int, float)) else "?"
+
+
+def parked_by_fleet(data, only=None):
+    """{fleet id or None: [rows, oldest first]}, every fleet included whatever its status."""
+    out = {}
+    for row in (data.get("parked") or {}).values():
+        if only and row.get("fleet") != only:
+            continue
+        out.setdefault(row.get("fleet"), []).append(row)
+    for rows in out.values():
+        rows.sort(key=lambda r: r.get("since") or 0)
+    return out
+
+
+def print_parked(rows, indent):
+    for r in rows:
+        print(f"{indent}parked: {r['name']}  since {when(r.get('since'))}  note {r.get('note')}  wakes on: {r.get('wake')}")
+
+
+def cmd_parked(d, a):
+    data = read(d / "directory.json", {"fleets": {}, "admiral": None})
+    groups = parked_by_fleet(data, a.fleet)
+    if a.json:
+        print(json.dumps({fid or "": rows for fid, rows in groups.items()}, indent=2))
+        return 0
+    if not groups:
+        print("No parked lanes." if not a.fleet else f"No parked lanes in fleet {a.fleet}.")
+        return 0
+    for fid in sorted(groups, key=lambda f: (f is None, f or "")):
+        print(f"{fid or 'no fleet'}:")
+        print_parked(groups[fid], "  ")
     return 0
 
 
@@ -570,6 +670,19 @@ def main():
     p = sub.add_parser("list")
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("park")
+    p.add_argument("--lane", required=True)
+    p.add_argument("--fleet")
+    p.add_argument("--note", required=True)
+    p.add_argument("--wake", required=True)
+
+    p = sub.add_parser("unpark")
+    p.add_argument("--lane", required=True)
+
+    p = sub.add_parser("parked")
+    p.add_argument("--fleet")
+    p.add_argument("--json", action="store_true")
+
     p = sub.add_parser("lock")
     p.add_argument("action", choices=["take", "release", "show", "break"])
     p.add_argument("--by")
@@ -604,7 +717,7 @@ def main():
     d = project_dir(a.root)
     return {"register": cmd_register, "retire": cmd_retire, "list": cmd_list,
             "sleep": cmd_sleep, "wake": lambda d, a: cmd_sleep(d, a, waking=True), "lock": cmd_lock,
-            "claim": cmd_claim, "next": cmd_next, "claims": cmd_claims, "close": cmd_close}[a.cmd](d, a)
+            "park": cmd_park, "unpark": cmd_unpark, "parked": cmd_parked, "claim": cmd_claim, "next": cmd_next, "claims": cmd_claims, "close": cmd_close}[a.cmd](d, a)
 
 
 if __name__ == "__main__":

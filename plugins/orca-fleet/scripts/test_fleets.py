@@ -72,6 +72,45 @@ class Fleets(unittest.TestCase):
         self.run_it("retire", "--fleet", "v1", session="o2")
         self.assertEqual(self.run_it("sleep", "--fleet", "v1", session="o2")[0], 1)  # closed: nothing to sleep
 
+    def test_park_unpark_and_list(self):
+        self.run_it("register", "orchestrator", "--fleet", "v1", "--label", "build", session="o1")
+        self.assertEqual(self.run_it("parked")[1], "No parked lanes.")
+        code, out = self.run_it("park", "--lane", "Lane v1 38 #4 \u00b7 page access", "--note", "notes/lane-v1-38.md",
+                                "--wake", "the person answers the layout question", session="lane")
+        self.assertEqual(code, 0, out)
+        self.assertIn("(fleet v1)", out)  # the fleet comes from the name when --fleet is left out
+        self.run_it("park", "--lane", "Lane 7 #2", "--fleet", "docs", "--note", "n7.md", "--wake", "next sprint")
+        self.run_it("park", "--lane", "Lane 9 #1", "--note", "n9.md", "--wake", "the person asks")
+        out = self.run_it("list")[1]
+        self.assertRegex(out, r"v1\s+running[^\n]*\n\s+parked: Lane v1 38 #4 \u00b7 page access\s+since \d")
+        self.assertIn("wakes on: the person answers the layout question", out)
+        self.assertRegex(out, r"docs\s+\(not registered\)\n\s+parked: Lane 7 #2")
+        self.assertRegex(out, r"no fleet\s+\(Admiral or independent\)\n\s+parked: Lane 9 #1")
+        rows = json.loads(self.run_it("parked", "--json")[1])
+        self.assertEqual(rows["v1"][0]["note"], "notes/lane-v1-38.md")
+        self.assertEqual(self.run_it("parked", "--fleet", "docs")[1].count("parked:"), 1)
+        # A handover or a new label is the same lane: re-parking replaces, unparking matches it
+        out = self.run_it("park", "--lane", "Lane v1 38 #5 \u00b7 access", "--note", "n2.md", "--wake", "w")[1]
+        self.assertIn("Replaced the earlier row", out)
+        self.assertEqual(self.run_it("parked", "--fleet", "v1")[1].count("parked:"), 1)
+        code, out = self.run_it("unpark", "--lane", "Lane v1 38 #6 \u00b7 access")
+        self.assertEqual(code, 0)
+        self.assertIn("Unparked Lane v1 38 #5", out)
+        self.assertNotIn("Lane v1 38", self.run_it("list")[1])
+        self.assertIn("not on the parked list", self.run_it("unpark", "--lane", "Lane v1 38 #6")[1])
+
+    def test_closing_a_fleet_keeps_its_parked_lanes(self):
+        self.run_it("register", "orchestrator", "--fleet", "v1", session="o1")
+        self.run_it("park", "--lane", "Lane v1 3 #1", "--note", "n.md", "--wake", "w", session="o1")
+        self.run_it("sleep", "--fleet", "v1", session="o1")
+        self.assertRegex(self.run_it("list")[1], r"v1\s+asleep[^\n]*\n\s+parked: Lane v1 3 #1")
+        self.run_it("retire", "--fleet", "v1", session="o1")
+        self.assertRegex(self.run_it("list")[1], r"v1\s+closed[^\n]*\n\s+parked: Lane v1 3 #1")
+
+    def test_park_needs_note_and_wake(self):
+        self.assertEqual(self.run_it("park", "--lane", "Lane 1", "--note", " ", "--wake", "w")[0], 2)
+        self.assertEqual(self.run_it("park", "--lane", "Lane 1", "--fleet", "Bad Id", "--note", "n", "--wake", "w")[0], 2)
+
     def test_expired_lock_can_be_taken(self):
         self.assertEqual(self.run_it("lock", "take", "--by", "a", "--ttl", "0")[0], 0)
         code, out = self.run_it("lock", "take", "--by", "b")

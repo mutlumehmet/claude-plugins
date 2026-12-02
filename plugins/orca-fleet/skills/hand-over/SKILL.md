@@ -75,6 +75,13 @@ hands over only when the person asks, a seat move fails or the trial is stopped.
 Without `start`: tell whoever you report to (the orchestrator, your parent, or the person) "handoff note ready: <path>" and keep
 working; update the note again just before starting the successor.
 
+**Parking instead of a successor** (a lane closed with work left, or told to wait): no successor
+starts now, so the note is all that brings the lane back. After writing it, record the lane on the
+shared parked list, with what should wake it:
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" park --lane "<your name>" [--fleet <id>] --note "<note path>" --wake "<trigger>"`.
+The session that later starts a successor from that note (`successor.py --prompt "/orca-fleet:join-lane <note>"`)
+leaves the row alone: the new lane runs `fleets.py unpark` when it joins.
+
 ## 2. Start the successor (`start`)
 
 1. Finish or park the step in hand: nothing half pushed, no merge mid way.
