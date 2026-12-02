@@ -18,6 +18,9 @@ Written at <percent>% context. Start with `/orca-fleet:conduct <this file>`.
 |---|---|---|---|---|
 | <Lane 1 #2 · label> | uds:... | <n>% | <PR, branch, sha> | <next item> |
 
+## Parked lanes
+From `fleets.py parked --fleet <id>`: each lane, its handoff note and what wakes it.
+
 ## Done when, per piece of work
 <for each open piece of work: its open-items id, its Done when list word for word, each line holds / left / not checked. Never summarised.>
 

@@ -81,7 +81,10 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
    Dec 2026 a fleet the person asked for was listed as waiting on them, queued third, and
    proposed only after they asked again.
    Then one line per fleet (id, orchestrator, context, lanes, what waits on them), the pool, and
-   what you do first.
+   what you do first. Under each fleet, asleep and closed fleets included, list its parked lanes
+   from `fleets.py list` (name, wake trigger, since), and the parked lanes of no fleet (lanes that
+   report to the Admiral). Compare them with the note's `## Parked lanes`: a lane in the note but
+   not in the list is parked again (`fleets.py park`) before you report.
 
 **Placing a session.** Before any `successor.py` start, read `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --skill-version <v>`
 (`<v>` as in the roll-up's Seats line) and pass a placeable account that has no `FILLING` line as `--account <id>` (busy fleets and light sessions by the project's
@@ -108,6 +111,13 @@ Run `fleets.py list` and `peers --json`. Then:
   prints the time), and no handover warnings, FYIs or broadcasts. Still check its orchestrator is
   live: one that is gone is reported like any gone orchestrator below. Message it only when there is
   work for it, which wakes it.
+
+- **Parked lanes:** `fleets.py list` prints them under each fleet (asleep and closed fleets
+  included) and under "no fleet". Put one line per fleet that has any in the roll-up ("<id>: parked
+  <name> since <time>, wakes on <trigger>"). When a trigger has happened, tell that fleet's
+  orchestrator to restart the lane from its note (a lane of no fleet: restart it yourself, or tell
+  the person). Why: after a restart parked lanes were left down until the person asked, because
+  only each orchestrator's own files named them.
 
 - **Each fleet's orchestrator:** gone with no successor: tell the person, with the command to start one
   from its newest handoff note (`successor.py --name "Orchestrator <id> #<n+1>" --fleet <id>

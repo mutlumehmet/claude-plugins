@@ -12,6 +12,12 @@ Written at <percent>% context. Start with `/orca-fleet:admiral <this file>`.
 |---|---|---|---|---|---|---|
 | <v1> | <V1 build> | <v1 orchestrator #26> | uds:... | <n>% | running | <item> |
 
+## Parked lanes
+Filled from `fleets.py list`, every fleet (asleep and closed ones too) and lanes of no fleet.
+| Fleet | Lane | Handoff note | Wakes on | Since |
+|---|---|---|---|---|
+| <v1> | <Lane v1 38 #4 · page access> | <path> | <the person answers the layout question> | <date time> |
+
 ## Shared
 - Merge lock: <free, or held by whom for which PR>.
 - Claims in flight: <migration 0198 by Lane 38 (v1)>.

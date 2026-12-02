@@ -77,6 +77,8 @@ handover on, and say so in your next report.
    If you started from a handoff note, also message the session that wrote it (named in the
    note's title; find its address with peers): "<your name> took over. You can close."
 4. Read your state file (see State file) and carry on with the note's exact next step.
+5. **Started from a parked lane's note?** Take it off the parked list: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" unpark --lane "<your name>"`
+   (it matches the lane by name without `#<n>` or label, and says so when the lane was not parked).
 
 ## State file
 
@@ -238,6 +240,20 @@ person can move me." The Admiral or the person can move you to another fleet: re
 **"Close now"** from your reporter (or the Admiral): finish or park the step in hand, push nothing
 half done, add an open-items row for anything unfinished, reply `parked`, and stop. The session that
 asked closes this window.
+
+**Parking with work left** (closed by "Close now" before the work is done, told to wait for
+something, or parking yourself as your brief says): write your handoff note first
+(`/orca-fleet:hand-over`, without `start`), then put the lane on the shared parked list:
+
+```bash
+python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" park --lane "<your name>" [--fleet <id>] \
+  --note "<handoff note path>" --wake "<what brings it back: an answer, a merge, a date>"
+```
+
+Then reply `parked`. A lane whose work is all done does not park: it is closed, not parked. Why:
+parked lanes used to live only in their orchestrator's state file and note, so after a crash or a
+restart nobody above the orchestrators could see them, and they were not brought back until the
+person asked. `fleets.py list` now shows them under their fleet.
 
 ## Context
 

@@ -128,8 +128,9 @@ refuses one whose label breaks the rule.
    Several fleets: add `Fleet: <id>.` to that message; a lane of another fleet will refuse it.
 6. **Orders:** add an entry at the top of the orders file: date, time, "ORCHESTRATOR HANDOVER
    (<old> to <new>)", and anything the note says every session must do now.
-7. **Report** to the person in a few lines: the fleet (session, doing what, context), what waits
-   on them (from the note), and the first thing you will do.
+7. **Report** to the person in a few lines: the fleet (session, doing what, context), its parked
+   lanes (`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" parked --fleet <id>`: name, wake trigger), what waits on them (from the note), and the
+   first thing you will do.
 
 ## Starting and closing lanes
 
@@ -184,6 +185,15 @@ its work is done, or when the person asks:
    your fleet from your registration, not from a flag), a checker of the shared pool, and one that
    reports to a parent or works independently.
 3. Add an orders entry and tell the person in one line: "closed <name>: <why>".
+4. **Closed with work left?** Then it is parked, not closed. Check `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" parked --fleet <id>` shows
+   it (the lane records itself when it parks; if it did not, run
+   `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" park --lane "<its name>" --fleet <id> --note "<its handoff note>" --wake "<trigger>"` yourself).
+   A lane closed because its work is done is never parked.
+
+**Restart a parked lane** when its wake trigger happens: start it from its note with
+`successor.py` as above (`--prompt "/orca-fleet:join-lane <note>"`); the new lane unparks itself
+when it joins. Check `fleets.py parked --fleet <id>` in every `status` round and at a takeover:
+each row is a lane of yours, not a gone session, and its wake trigger is yours to watch.
 
 Never close a session that is `waiting` on the person, or one mid-merge.
 
