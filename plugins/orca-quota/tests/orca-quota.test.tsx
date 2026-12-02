@@ -111,6 +111,30 @@ test('the band shows every account', async ($, on) => {
   await ui.unmount()
 })
 
+test('with an accounts file, the band and /quota show only its accounts, not stray readings', async ($, on) => {
+  engine(on, {
+    env: { CLAUDE_CONFIG_DIR: '~/.claude' },
+    files: {
+      [HOME + '/.config/orca-strator/config.yaml']: 'accounts_file: ~/acc.json\n',
+      [HOME + '/acc.json']: JSON.stringify({ accounts: { work: { configDir: '~/.claude' }, workc: { configDir: '~/.claude-workc', twinOf: 'work' } } }),
+      [Q + '/workc.json']: row('workc', 'work', 30),
+      [Q + '/default.json']: row('default', 'default', 0),
+      [Q + '/personal.json']: row('personal', 'personal', 12),
+    },
+  })
+  await measure($, limits(40))
+  const band = { plugin: 'orca-quota', component: 'AbovePrompt', props: { hasSurvey: false } } as const
+  const ui = await $.ui.mount({ ...band, surface: 'terminal' } as never)
+  expect((await ui.find({ type: 'Text', text: /work 5h 40%/ }))?.text).toBeTruthy()
+  expect((await ui.find({ type: 'Text', text: /workc 5h 30%/ }))?.text).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /default 5h/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /personal 5h/ })).toBeFalsy()
+  await ui.unmount()
+  const r = await $.command.run({ command: 'quota', args: '' })
+  expect(r.text).not.toMatch(/^\s*\*?\s*default\s+5h/m)
+  expect(r.text).not.toMatch(/^\s*\*?\s*personal\s+5h/m)
+})
+
 test('a registered account with no reading yet shows on the band as never read', async ($, on) => {
   engine(on, {
     env: { CLAUDE_CONFIG_DIR: '~/.claude' },

@@ -250,6 +250,13 @@ async function load($, fresh) {
       } catch {}
     }
   } catch {}
+  // With an accounts file, the band shows only its accounts (and this session's own row). A
+  // reading left in the quota dir by a config dir or account that is not listed (a second
+  // folder of a listed account, an account taken off the file) is stale and would pass for a seat
+  if (accounts.length) {
+    const ids = new Set(accounts.map(a => a.id).concat(me ? [me.id] : []))
+    for (let i = rows.length - 1; i >= 0; i--) if (!ids.has(rows[i].id)) rows.splice(i, 1)
+  }
   // A registered account nobody has opened a session in yet still gets a place on the band,
   // so a missing seat is seen, not mistaken for one that does not exist
   for (const a of accounts) {
