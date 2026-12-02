@@ -18,7 +18,7 @@ Usage:
   fleets.py wake --fleet <id>                        clear the asleep mark
   fleets.py list [--json]                            fleets, then each fleet's parked lanes
   fleets.py park --lane "<name>" [--fleet <id>] --note <handoff note path> --wake "<what brings it back>"
-  fleets.py unpark --lane "<name>"                   the lane was restarted from its note
+  fleets.py unpark --lane "<name>" [--fleet <id>]    the lane was restarted from its note (a no-op if not parked)
   fleets.py parked [--fleet <id>] [--json]           only the parked lanes
   fleets.py lock take --by "<name>" [--fleet <id>] [--pr <N>] [--ttl <minutes, default 45>]
   fleets.py lock release --by "<name>"
@@ -294,53 +294,101 @@ def cmd_list(d, a):
 
 # ---------- parked lanes ----------
 
-def lane_key(name):
+# Names whose middle word is a reporting line, not a fleet: `Lane admiral 7` reports to the Admiral
+NOT_FLEETS = {"admiral"}
+
+
+def lane_base(name):
     """A lane is the same lane across handovers and label changes: `Lane v1 38 #4 · x` and
-    `Lane v1 38 #5 · y` share the key `Lane v1 38`."""
+    `Lane v1 38 #5 · y` share the base `Lane v1 38`."""
     return names.parse(name)[0]
 
 
+def lane_key(fleet, name):
+    """Fleet and base together, so lanes of the same name in two fleets never share a row."""
+    return f"{fleet or '-'}|{lane_base(name)}"
+
+
+def one_line(text):
+    """Stored and printed on one line: a newline in a wake trigger must never start a line that a
+    caller reading `fleets.py list` takes for a fleet."""
+    return " ".join((text or "").split())
+
+
 def parked_rows(data):
-    return data.setdefault("parked", {})
+    """The parked rows, keyed by fleet and lane. Rows written by 0.5.33 (keyed by lane only) are
+    re-keyed on the way in."""
+    rows = data.setdefault("parked", {})
+    for k in [k for k in rows if "|" not in k]:
+        row = rows.pop(k)
+        rows.setdefault(lane_key(row.get("fleet"), row.get("name") or k), row)
+    return rows
+
+
+def lane_fleet(lane, given):
+    """(fleet or None, error or None). The fleet a lane's name carries wins only when --fleet is
+    left out; a --fleet that names a different fleet is refused, never silently used."""
+    named = names.fleet_of(lane)
+    named = None if named in NOT_FLEETS else named
+    given = None if given in NOT_FLEETS else given
+    if given and not FLEET_ID.match(given):
+        return None, "--fleet needs an id: lowercase letters, digits and dashes, starting with a letter."
+    if given and named and given != named:
+        return None, f"{lane} carries fleet {named} in its name, but --fleet says {given}. Fix one of them."
+    return given or named, None
 
 
 def cmd_park(d, a):
     """Record a parked lane where every orchestrator and the Admiral can see it. Anyone may park:
     a lane parks itself, an orchestrator parks a lane it closed. Closing or retiring a fleet keeps
     these rows; only `unpark` removes one."""
-    lane = (a.lane or "").strip()
+    lane = one_line(a.lane)
     if not lane:
         print("--lane needs the lane's name.", file=sys.stderr)
         return 2
-    fleet = a.fleet or names.fleet_of(lane)
-    if fleet and not FLEET_ID.match(fleet):
-        print("--fleet needs an id: lowercase letters, digits and dashes, starting with a letter.", file=sys.stderr)
+    fleet, err = lane_fleet(lane, a.fleet)
+    if err:
+        print(err, file=sys.stderr)
         return 2
-    if not a.note.strip() or not a.wake.strip():
+    note, wake = one_line(a.note), one_line(a.wake)
+    if not note or not wake:
         print("--note (the handoff note path) and --wake (what brings it back) are both required.", file=sys.stderr)
         return 2
     with locked(d):
         data = read(d / "directory.json", {"fleets": {}, "admiral": None})
         rows = parked_rows(data)
-        key = lane_key(lane)
+        key = lane_key(fleet, lane)
         old = rows.get(key)
-        rows[key] = {"name": names.awake(lane), "fleet": fleet, "note": a.note.strip(), "wake": a.wake.strip(),
+        rows[key] = {"name": names.awake(lane), "fleet": fleet, "note": note, "wake": wake,
                      "since": now(), "by": names.awake((me() or {}).get("name") or "")}
         write(d / "directory.json", data)
-    print(f"Parked {lane}{' (fleet ' + fleet + ')' if fleet else ''}: note {a.note.strip()}, wakes on: {a.wake.strip()}."
+    print(f"Parked {lane}{' (fleet ' + fleet + ')' if fleet else ''}: note {note}, wakes on: \"{wake}\"."
           + (f" (Replaced the earlier row for {old['name']}.)" if old else ""))
     return 0
 
 
 def cmd_unpark(d, a):
-    lane = (a.lane or "").strip()
+    """Safe to run on every start from a handoff note: a lane that was not parked is a no-op."""
+    lane = one_line(a.lane)
+    fleet, err = lane_fleet(lane, a.fleet)
+    if err:
+        print(err, file=sys.stderr)
+        return 2
     with locked(d):
         data = read(d / "directory.json", {"fleets": {}, "admiral": None})
         rows = parked_rows(data)
-        row = rows.pop(lane_key(lane), None)
-        if row is None:
-            print(f"{lane} is not on the parked list.")
+        if fleet:
+            keys = [lane_key(fleet, lane)] if lane_key(fleet, lane) in rows else []
+        else:  # no fleet in the name or the flag: the base alone, if it names one row
+            keys = [k for k, r in rows.items() if lane_base(r.get("name") or "") == lane_base(lane)]
+        if len(keys) > 1:
+            print(f"{lane} is parked in several fleets ("
+                  + ", ".join(rows[k].get("fleet") or "no fleet" for k in keys) + "); pass --fleet.", file=sys.stderr)
+            return 1
+        if not keys:
+            print(f"{lane} is not on the parked list (nothing to do).")
             return 0
+        row = rows.pop(keys[0])
         write(d / "directory.json", data)
     print(f"Unparked {row['name']} (was parked since {when(row.get('since'))}).")
     return 0
@@ -353,7 +401,7 @@ def when(ts):
 def parked_by_fleet(data, only=None):
     """{fleet id or None: [rows, oldest first]}, every fleet included whatever its status."""
     out = {}
-    for row in (data.get("parked") or {}).values():
+    for row in parked_rows(data).values():
         if only and row.get("fleet") != only:
             continue
         out.setdefault(row.get("fleet"), []).append(row)
@@ -364,7 +412,8 @@ def parked_by_fleet(data, only=None):
 
 def print_parked(rows, indent):
     for r in rows:
-        print(f"{indent}parked: {r['name']}  since {when(r.get('since'))}  note {r.get('note')}  wakes on: {r.get('wake')}")
+        print(f"{indent}parked: {r['name']}  since {when(r.get('since'))}  note {one_line(r.get('note'))}"
+              f"  wakes on: \"{one_line(r.get('wake'))}\"")
 
 
 def cmd_parked(d, a):
@@ -678,6 +727,7 @@ def main():
 
     p = sub.add_parser("unpark")
     p.add_argument("--lane", required=True)
+    p.add_argument("--fleet")
 
     p = sub.add_parser("parked")
     p.add_argument("--fleet")
