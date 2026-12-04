@@ -203,11 +203,12 @@ Run `fleets.py list` and `peers --json`. Then:
   recorded once in a fleet window sat three days with a finished plan behind it, because no roll-up
   repeated it.
 - **Topic board** (when `.claude/orca-strator.json` has `topicBoard`): take the open-items rows
-  (`files.openItems`) and the decision channel entries touched in the last 48 hours and compare them
-  with the project's topic board by item id. Add a row for each one missing, and refresh a row whose
+  (`files.openItems`) and the decision channel entries raised or changed since the last roll-up or
+  in the last 48 hours, whichever is longer (after a takeover, all open ones), and compare them with
+  the project's topic board by item id (an entry with no id: by its title). Add a row for each one missing, and refresh a row whose
   status, window, next step or last update no longer matches the source. The roll-up carries the
-  line `topics board: N added, N refreshed` (also when both are 0); a roll-up without it is not
-  finished. Never mark a row done: only the person does. Why: the board went stale for days once
+  line `topics board: N added, N refreshed` (also when both are 0), or `topics board: not reachable`
+  with the reason when you cannot open it; a roll-up without one of them is not finished. Never mark a row done: only the person does. Why: the board went stale for days once
   the duty lived only in an orders file, because a missing row fails nothing.
 - **Merge lock:** `fleets.py lock show`. Held past its time by a session that is gone: break it
   (`lock break --by "<your name>"`) and tell that fleet's orchestrator. When you take it yourself,
@@ -408,7 +409,7 @@ never counts.
 - **Topic board:** when `.claude/orca-strator.json` has `topicBoard` (a description of where the
   project lists every topic the person is dealing with, for example a Notion data source), every
   topic gets its row added or updated there in the same turn it comes up, moves, changes window, or
-  starts or stops waiting on the person: status, the window to talk to about it, next step, item id
+  starts or stops waiting on the person: status, Window (the session to talk to about it), next step, item id
   (open-items or decision channel), last update. Only the person marks a row done. A session without
   access to the board writes the change into the decision channel, and the Admiral syncs it in the
   next roll-up. Why: a duty kept only in an orders file was lost on handover, and the board went

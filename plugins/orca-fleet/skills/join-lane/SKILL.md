@@ -158,7 +158,7 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
 - **Topic board:** when `.claude/orca-strator.json` has `topicBoard` (a description of where the
   project lists every topic the person is dealing with, for example a Notion data source), every
   topic you own gets its row added or updated there in the same turn it comes up, moves, changes
-  window, or starts or stops waiting on the person: status, the window to talk to about it, next
+  window, or starts or stops waiting on the person: status, Window (the session to talk to about it), next
   step, item id (open-items or decision channel), last update. Lanes and orchestrators keep their
   own rows; the session where the person decides or redesigns a topic updates its row before
   relaying the decision. Only the person marks a row done. A session without access to the board
