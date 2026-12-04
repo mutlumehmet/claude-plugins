@@ -155,6 +155,15 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   updated there in the same turn: what it does, schedule, where it runs, owner, how to stop it,
   status. A stopped job keeps its row, marked stopped with the date. Why: session crons die with
   their session, and nobody can find or stop a job that is written down nowhere.
+- **Topic board:** when `.claude/orca-strator.json` has `topicBoard` (a description of where the
+  project lists every topic the person is dealing with, for example a Notion data source), every
+  topic you own gets its row added or updated there in the same turn it comes up, moves, changes
+  window, or starts or stops waiting on the person: status, Window (the session to talk to about it), next
+  step, item id (open-items or decision channel), last update. Lanes and orchestrators keep their
+  own rows; the session where the person decides or redesigns a topic updates its row before
+  relaying the decision. Only the person marks a row done. A session without access to the board
+  writes the change into the decision channel, and the Admiral syncs it. Why: a duty kept only in
+  an orders file was lost on handover, and the board went stale with nothing to say so.
 - **Merged? Remove your worktree** before you take the next change or park: from the main checkout,
   `git worktree remove <your worktree path>` (never `--force`). Skip it, and say so to your reporter,
   if it still holds uncommitted work or commits that are not in the merged PR. Why: every lane makes

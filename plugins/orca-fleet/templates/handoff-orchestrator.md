@@ -6,6 +6,7 @@ Written at <percent>% context. Start with `/orca-fleet:conduct <this file>`.
 1. The rules file (`<rules>`): who may merge what, and what always needs the person.
 2. The open-items file (`<openItems>`), rows <first id> to <last id>: today's decisions. Read the file, not memory.
 3. The ledger (`<ledger>`): one staging check per merged change.
+4. When `topicBoard` is set in the project config: open the topic board and set Window to your name on your rows now.
 
 ## How the fleet runs
 - Accounts: <which account each session is on, and the twin to move to>.
