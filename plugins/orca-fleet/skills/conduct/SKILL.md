@@ -338,7 +338,7 @@ line against the live source yourself and say what you checked. Simple single-so
 ("merged #N", "the default branch is green", "X confirmed by Y") skip the check.
 
 **A question about the state now is answered from a live check, or says it is not.** "Is there
-anything to sync", "any differences", "anything new" is never answered from a dated list or a log
+anything to sync", "any differences", "anything new" (a State question above stays as it is) is never answered from a dated list or a log
 alone. Before sending, find the read time and scope written in each source you used. If no live
 check ran in this turn, either run one (or send a lane to) and answer after, or make this the first
 line of the answer: "Not checked live. Last compare: <read time>, covering <scope>. Not covered:
