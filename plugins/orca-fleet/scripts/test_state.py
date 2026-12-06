@@ -124,7 +124,7 @@ class StateFile(Tmp):
             state_hook.cmd_new("Lane structure 680 #1 · state file", str(self.project))
         text = (self.project / "notes" / "state" / "lane-structure-680.md").read_text()
         self.assertTrue(text.startswith("# State: Lane structure 680"))
-        self.assertEqual([b for _, b in state_hook.sections(text)], [""] * 9)
+        self.assertEqual([b for _, b in state_hook.sections(text)], [""] * 10)
 
 
 def epoch(s):
