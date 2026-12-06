@@ -209,6 +209,19 @@ each row is a lane of yours, not a gone session, and its wake trigger is yours t
 
 Never close a session that is `waiting` on the person, or one mid-merge.
 
+**Never queue the person's ask behind a question box.** Before sending work to one of your own
+sessions, read its state in peers. If it shows `waiting`, it reads nothing until the person
+answers, and a send receipt that says the message is not yet read means the same. So do not send
+and wait: if the work needs no yes (a read, a compare, a check), start it by another route in the
+same turn (a new lane or a read-only subagent) and tell the person in one line which route runs it.
+Never word an order for read-only work as "after" a step that needs the person's yes. In every
+status round, for each order sent and not acknowledged: if the receiver still shows `waiting`, move
+the work to another route that round, and report "started by <route>" or "not started", never
+"waiting" alone.
+Why: a read-only compare the person asked for was sent to a lane that had a question box open and
+was worded "after" a write that needed their yes; the lane read it nearly three hours later, while
+three status rounds reported "waiting", and the person had to ask why nothing was checked.
+
 **A file many PRs need gets one owner.** When three or more PRs wait on the same file (a guide, a
 shared list), give that file to one lane and take it out of the other PRs; do not queue them. The
 other PRs leave a note naming the owning lane. Why: one fleet merged five PRs one at a time for
@@ -427,7 +440,8 @@ later look at its worktree (git status, file times) and report 'applied' or 'not
 measured. (3) Second ask: if the same ask is about to reach the person a second time, stop and find
 another route first; never send the same ask a third time. The nudge rule 'never nudge a waiting
 session' covers only a session that peers shows `waiting` (a question box, which reads no messages)
-or a lane with nothing else to do.
+or a lane with nothing else to do. Work sent to a `waiting` session counts as not started: see
+Starting and closing lanes.
 
 Give the person a status of at most six lines, and only when something changed in your fleet or something waits on
 them; other fleets' news stays out (see Talking to other fleets). Open questions for the person
