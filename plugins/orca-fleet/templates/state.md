@@ -6,18 +6,21 @@ appears, before replying. The open-items file stays the master: link rows by id.
 person's messages by its 8-character id (`state_audit.py` lists the ones not cited yet).
 
 A state question ("what's the state?") is answered by `scripts/state_answer.py`, which reads only
-this file. Three optional keys, each its own `|` field anywhere in a row, decide where a row prints:
-- `resumes: <item>`: this session's own work item that stops until the answer comes. Only rows
-  with it print under **Waiting on you**. Leave it out when the work goes on without the answer.
-- `to: <session>`: the question or work went to another session, which answers it, not the person.
-  Prints under "Sent to other sessions", never as waiting on you.
-- `owner: <who>`: the row belongs to someone else (another session, fleet, person, release or
-  reviewer). Prints under "Handed on, not ours:". This session or its predecessor (an earlier `#n`)
-  needs no owner key.
-The role skill's owner rules decide which key a row gets. Rows without keys still work: Open asks,
-Waiting on their yes, Work in flight and Drafts not sent print under In hand, and Questions to
-others under Sent to other sessions (first field is who). A field starting with "answered", "done"
-or "closed" leaves the row out.
+this file. Three optional keys decide where a row prints. Each is a whole `|` field, `key: value`,
+short and without quotes, on the row or an indented line under it:
+- `resumes: <item>`: this session's own work item that stops until the answer comes. The row
+  prints under **Waiting on you**. Leave it out when the work goes on without the answer.
+- `to: <session>`: the question or work went to another session (an orchestrator, a lane, a
+  checker), which answers it. Prints under "Sent to other sessions", never as waiting on you.
+- `owner: <who>`: the row belongs to another session, fleet, release or reviewer and prints under
+  "Handed on, not ours:". `owner: the person` (or a name in `stateFile.personNames`) with
+  `resumes:` prints under Waiting on you: the person is never handed on. This session or its
+  predecessor (an earlier `#n`) needs no owner key.
+The role skill's owner rules decide which key a row gets. Rows without keys still print: a row in
+Waiting on their yes, or one starting "Reply yes to", under Waiting on you marked "(no resumes: key
+yet)"; Open asks, Work in flight and Drafts not sent under In hand; Questions to others under Sent
+(first field is the session). A row whose first field starts with a status word (DONE, ANSWERED,
+CLOSED, RESOLVED, DROPPED, followed by a space, `:` or `~`) is left out.
 
 ## Open asks (their words)
 <!-- - <open-items id or new> | <their exact words> | asked <UTC time> (msg <id>) | open / answered <time> -->
@@ -32,7 +35,8 @@ or "closed" leaves the row out.
 <!-- - <channel, recipient> | <draft path or text> | <open-items id> -->
 
 ## Questions to others
-<!-- - to: <session or person> | asked <time> | <question> | resumes: <item, only if our work stops> | <open-items id> -->
+<!-- Sessions only: a question to the person goes in Waiting on their yes, never here.
+- to: <session> | asked <time> | <question> | resumes: <item, only if our work stops> | <open-items id> -->
 
 ## Handed on, not ours
 <!-- - owner: <who owns it now> | <what> | <open-items id> -->

@@ -379,14 +379,20 @@ above the script output. Then answer follow-ups. Add `--with-handoff` to include
 handoff note while its rows are not yet in your state file (right after a takeover). The script
 reads only your own state file (and that note): it prints **Waiting on you** first, then Source,
 then **In hand**, then "Sent to other sessions" (each "our work continues", or "our work stops at
-<item>"), then "Handed on, not ours:". Never answer from another session's or fleet's files unless
-the person asks for them, and then say whose they are.
+<item>"), then "Handed on, not ours:". Before sending, save the draft reply and run `python3 -I
+"${CLAUDE_PLUGIN_ROOT}/scripts/state_answer.py" --check <draft file>` (with the same
+`--with-handoff` if you used it): it exits 1 unless the reply opens with the script's Waiting on you
+block; fix and check again. Never answer from another session's or fleet's files unless the person
+asks for them, and then say whose they are.
 
 The script decides by the keys on each row (syntax in `templates/state.md`), so the rules below
 are how a row gets its keys, written the same turn the row is:
 
-1. `resumes: <item>` only when this session's own work item stops until the person answers. A
-   row without it never prints under **Waiting on you**, however urgent it reads.
+1. `resumes: <item>` when this session's own work item stops until the person answers. A keyless row
+   the person still owes (in Waiting on their yes, or starting "Reply yes to") also prints under
+   **Waiting on you**, marked "(no resumes: key yet)"; any other keyless row never does. On loading
+   this version, key your existing Waiting rows at your next state answer: `resumes:` when your work
+   stops on the answer, `to: <session>` when another session answers it.
 2. `to: <session>` on every question or piece of work sent to another session (another fleet's
    orchestrator, a lane, a checker). It prints as sent, never as waiting on you; add `resumes:` only
    when your own item stops until that session answers.
@@ -402,13 +408,13 @@ are how a row gets its keys, written the same turn the row is:
    state file: never carry "N older questions" as one line. When the project runs several fleets (a
    `fleets` map in `.claude/orca-strator.json`), also test each row against the fleets' labels
    (`fleets.<id>.label`); with one fleet, skip this label test. A decision-channel row, or a row of
-   `## Waiting on the person's yes in this window`, is a question the person still owes: it keeps
-   `resumes:` when this session stops on it, else it stays under In hand with the fleet it belongs
-   to named. Any other carried row whose topic is outside your fleet's label, or that another fleet
-   built or will act on, is not yours even when its Owner cell names your fleet: it gets `owner:
-   <the fleet whose label covers it>`, and you offer once to move it there ("Reply yes to move these
-   N rows to <fleet>"); move it only on the person's yes. A row with no open-items id gets `owner:
-   owner not recorded`.
+   `## Waiting on the person's yes in this window`, is a question the person still owes: it goes in
+   Waiting on their yes with the fleet it belongs to named, keyed `resumes:` when this session stops
+   on it, so it prints under **Waiting on you** either way. Any other carried row whose topic is
+   outside your fleet's label, or that another fleet built or will act on, is not yours even when
+   its Owner cell names your fleet: it gets `owner: <the fleet whose label covers it>`, and you
+   offer once to move it there ("Reply yes to move these N rows to <fleet>"); move it only on the
+   person's yes. A row with no open-items id gets `owner: owner not recorded`.
    Why: on 6 Dec 2026 a sync orchestrator answered "what is the state?" with "11 older questions
    carried over from the last handover", 9 of them other fleets' topics, and three times
    orchestrators put other fleets' items first as "blocking", read live from peers or from memory;
@@ -638,7 +644,8 @@ had already said. So a question is non blocking by default:
    for access (an account, a permission, a route), unless the rules file itself asks that exact yes
    with a box.
    The same gate rejects a state answer whose first line is not the `**Waiting on you**` line of
-   `state_answer.py` (see State questions): rerun the script and send its output first.
+   `state_answer.py` (see State questions): `state_answer.py --check <draft>` exits 1 on it; rerun
+   the script and send its output first.
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,

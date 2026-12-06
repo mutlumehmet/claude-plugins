@@ -27,7 +27,10 @@ NEW_FORMAT = """# State: Orchestrator sync
 
 ## Open asks (their words)
 - new | "compare the two lists" | asked 10:00 (msg aaaaaaaa) | open
-- new | "rename the board" | asked 09:00 (msg bbbbbbbb) | answered 09:30
+- ANSWERED 09:30 | "rename the board" | asked 09:00 (msg bbbbbbbb)
+- Done when: the board shows both lists | 2 of 3 lines hold | item-13
+- closed PR #5 and opened #6, still open | item-17
+- answered partly, waits on the rest | resumes: item-18 rest | item-18
 
 ## Waiting on their yes
 - "Reply yes to send the reply to the customer" | draft notes/reply.md | asked 10:10 | resumes: item-12 reply | item-12
@@ -114,10 +117,10 @@ class Answer(unittest.TestCase):
         self.assertEqual(code, 0)
         lines = out.splitlines()
         self.assertEqual(lines[0], sa.WAITING)
-        self.assertIn("Reply yes to send the reply to the customer", lines[1])
-        self.assertIn("(our item-12 reply stops until you answer)", lines[1])
-        self.assertTrue(lines[2].startswith("Source: "))
-        self.assertIn("2026-12-06 12:00 UTC", lines[2])
+        row = next(l for l in lines if "Reply yes to send the reply" in l)
+        self.assertIn("(our item-12 reply stops until you answer)", row)
+        self.assertLess(lines.index(row), next(i for i, l in enumerate(lines) if l.startswith("Source: ")))
+        self.assertIn("2026-12-06 12:00 UTC", self.block(out, "Source:", "**In hand**"))
 
     def test_owner_rows_and_closed_rows(self):
         out, _ = self.run_on(NEW_FORMAT)
@@ -126,7 +129,7 @@ class Answer(unittest.TestCase):
         self.assertNotIn("predecessor", handed)  # the same line's earlier #n is ours
         self.assertIn("my predecessor's check", self.block(out, "**In hand**", "Sent to"))
         self.assertNotIn("rename the board", out)
-        self.assertIn("(1 answered, done or closed row(s) left out)", out)
+        self.assertIn("(1 done, answered or closed row(s) left out)", out)
         self.assertNotIn("build it", out)  # decisions are not part of the answer
 
     def test_order_of_blocks(self):
@@ -151,10 +154,13 @@ class Answer(unittest.TestCase):
 
     def test_old_format_file(self):
         out, _ = self.run_on(OLD_FORMAT)
-        self.assertEqual(out.splitlines()[0], sa.NOTHING)  # no resumes: key, nothing blocks
+        waiting = self.block(out, sa.WAITING, "Source:")
+        self.assertEqual(out.splitlines()[0], sa.WAITING)  # a keyless yes still owed is waiting on you
+        self.assertIn("- \"Reply yes to switch on the check\" | jobs.json stays off | asked 08:10 | item-20 "
+                      + sa.NO_KEY, waiting)
+        self.assertNotIn("continues without it", out)
         in_hand = self.block(out, "**In hand**", "Sent to")
         self.assertIn("- Asked: new | \"check the watcher\"", in_hand)
-        self.assertIn("Yes asked, our work continues without it: \"Reply yes to switch on the check\"", in_hand)
         sent = self.block(out, "Sent to other sessions:", "Handed on")
         self.assertIn("- Sent to Orchestrator onboarding #11: asked 08:20 | who owns the ticket fix? | "
                       "blocks item-21 | item-21, our work continues", sent)
@@ -167,13 +173,92 @@ class Answer(unittest.TestCase):
 
     def test_handoff_note_rows(self):
         out, _ = self.run_on(OLD_FORMAT, note=NOTE)
-        self.assertEqual(out.splitlines()[0], sa.NOTHING)
-        self.assertIn("handoff-orchestrator-sync-3.md read", out.splitlines()[1])
-        self.assertIn("\"Reply yes to close item-30\"", self.block(out, "**In hand**", "Sent to"))
+        self.assertIn("handoff-orchestrator-sync-3.md read", self.block(out, "Source:", "**In hand**"))
+        self.assertIn("\"Reply yes to close item-30\"", self.block(out, sa.WAITING, "Source:"))
         self.assertNotIn("Reply yes to ...", out)  # template example rows are skipped
         self.assertNotIn("Asked at", out)  # header rows are skipped
         self.assertIn("- Sent to Orchestrator onboarding #11: item-31 ticket fix | 08:45 | busy | no",
                       self.block(out, "Sent to other sessions:", "Handed on"))
+
+    def test_closed_filter_only_status_word_first(self):
+        out, _ = self.run_on(NEW_FORMAT)
+        self.assertIn("Done when: the board shows both lists", self.block(out, "**In hand**", "Sent to"))
+        self.assertIn("closed PR #5 and opened #6, still open", self.block(out, "**In hand**", "Sent to"))
+        self.assertIn("answered partly, waits on the rest", self.block(out, sa.WAITING, "Source:"))
+        for first in ("DONE merged", "ANSWERED: yes", "Closed ~10:00", "Resolved: by #6", "DROPPED"):
+            self.assertTrue(sa.is_closed([first], {}), first)
+        for first in ("Done when x", "done later", "closed PR #5", "Closedown plan", "Answered partly"):
+            self.assertFalse(sa.is_closed([first], {}), first)
+        self.assertFalse(sa.is_closed(["DONE merged"], {"resumes": "item-1"}))
+
+    def test_closed_count_only_printed_sections(self):
+        out, _ = self.run_on("## Decisions\n- DONE x\n## Work in flight\n- DONE y\n")
+        self.assertIn("(1 done, answered or closed row(s) left out)", out)
+
+    def test_owner_person_with_resumes_is_waiting(self):
+        text = "## Work in flight\n- pick the import date | owner: the person | resumes: item-40 import\n" \
+               "- choose the name | owner: Alex | resumes: item-41\n"
+        out, _ = self.run_on(text)
+        p = self.dir / "s.md"
+        p.write_text(text)
+        out, _ = sa.answer(p, NAME, None, now=NOW, people={"alex"})
+        waiting = self.block(out, sa.WAITING, "Source:")
+        self.assertIn("pick the import date (our item-40 import stops", waiting)
+        self.assertIn("choose the name (our item-41 stops", waiting)
+        self.assertIn("Handed on, not ours:\n- none", out)
+
+    def test_key_only_as_whole_short_field(self):
+        text = "## Work in flight\n- to: do after lunch | tidy the notes | item-50\n" \
+               "- check \"to: Lane 4\" wording | item-51\n" \
+               "- to: \"Lane 4\" | item-52\n"
+        out, _ = self.run_on(text)
+        self.assertEqual(out.splitlines()[0], sa.NOTHING)
+        self.assertIn("Sent to other sessions:\n- none", out)
+        in_hand = self.block(out, "**In hand**", "Sent to")
+        self.assertIn("to: do after lunch | tidy the notes", in_hand)
+        self.assertEqual(sa.key_of(" to: Lane v1 4 #2 "), ("to", "Lane v1 4 #2"))
+        self.assertIsNone(sa.key_of("resumes: is it ok?"))
+
+    def test_keys_on_continuation_lines(self):
+        text = "## Waiting on their yes\n- \"Reply yes to send it\" | draft x.md\n" \
+               "  | resumes: item-60 send\n" \
+               "## Questions to others\n- asked 10:00 | which table?\n    to: Orchestrator data #2\n"
+        out, _ = self.run_on(text)
+        self.assertIn("(our item-60 send stops until you answer)", self.block(out, sa.WAITING, "Source:"))
+        self.assertNotIn(sa.NO_KEY, out)
+        self.assertIn("- Sent to Orchestrator data #2: asked 10:00 | which table?, our work continues", out)
+
+    def test_in_hand_cap(self):
+        text = "## Work in flight\n" + "".join(f"- step {i}\n" for i in range(20))
+        out, _ = self.run_on(text)
+        in_hand = self.block(out, "**In hand**", "Sent to")
+        self.assertIn("- step 14", in_hand)
+        self.assertNotIn("- step 15", in_hand)
+        self.assertIn("(5 more in ", in_hand)
+
+    def test_check_mode(self):
+        out, _ = self.run_on(NEW_FORMAT)
+        self.assertIsNone(sa.check(out + "\n\nfollow-up text", out))
+        self.assertIn("first line", sa.check("Blocking: Orchestrator x\n" + out, out))
+        self.assertIn("left out", sa.check(sa.WAITING + "\nSource: x", out))
+        self.assertIn("empty", sa.check("", out))
+        empty, _ = self.run_on("")
+        self.assertIsNone(sa.check(empty, empty))
+        self.assertIsNotNone(sa.check(sa.WAITING + ": none really", empty))
+
+    def test_check_cli(self):
+        own = self.dir / "own.md"
+        own.write_text(NEW_FORMAT)
+        reply = self.dir / "reply.md"
+        reply.write_text("Blocking first\n")
+        buf = io.StringIO()
+        with mock.patch.object(sa.reporting, "this_session", return_value={"sessionId": "abc", "name": NAME}), \
+                mock.patch.object(sa.sr, "load", return_value={"stateFile": str(own)}), \
+                mock.patch.object(sys, "argv", ["state_answer.py", "--check", str(reply), "--cwd", str(self.dir)]), \
+                contextlib.redirect_stdout(buf):
+            code = sa.main()
+        self.assertEqual(code, 1)
+        self.assertTrue(buf.getvalue().startswith("REJECTED"))
 
     def test_unreadable_state_file(self):
         out, code = sa.answer(self.dir / "missing.md", NAME, None, now=NOW)
