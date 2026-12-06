@@ -38,7 +38,9 @@ hands over only when the person asks, a seat move fails or the trial is stopped.
   a staff reply waited a full Admiral handover unseen).
 - **Every row needs an open-items id.** Any row in that table, in `## Waiting on the person's yes in
   this window`, or in `## Sent to other sessions, not yet confirmed` without one: add it to the open-items file now. Do not start the successor
-  while a row has none.
+  while a row has none. When you copy rows forward from your own predecessor's note, check each
+  against your fleet's label as in your role skill's State questions step 5: a row another fleet's
+  label covers, or that another fleet built or will act on, is offered to that fleet, not carried again.
 - **Sweep for work you passed on (admiral and orchestrator).** Before writing, list every message
   this session and its subagents sent to another session since the last note (your SendMessage
   calls, and those in `<transcript folder>/<sessionId>/subagents/*.jsonl`). Each one that asked
