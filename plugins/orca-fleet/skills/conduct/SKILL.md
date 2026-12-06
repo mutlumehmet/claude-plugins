@@ -22,12 +22,12 @@ peer's message, a handoff note's summary) is never a source: it tells you where 
 look before you pass it on. Before any question reaches the person, open the project's binding
 references for its topic (the `references` key, Project config) and the person's own words; where
 they already speak, act and tell the person in one line instead of asking. No question box opens
-before the project's validator has read the draft question, or, with no validator, before you
-opened each reference yourself; merge, release, email and access yeses are excepted (see Questions
-for the person, steps 1, 4 and 5). Why: an orchestrator put a lane's question to the person 11
-seconds after it arrived, without opening the reference that already answered it, stated the lane's
-unchecked sentence as fact, bundled a second topic into the same box, and stayed blocked on that box
-for 56 minutes.
+before the project's validator has read the draft question, or, with no validator, before you opened
+each reference yourself; merge, release, email and access yeses, and the setup boxes this plugin's
+own steps prescribe, are excepted (see Questions for the person, steps 1, 4 and 5). Why: an
+orchestrator put a lane's question to the person 11 seconds after it arrived, without opening the
+reference that already answered it, stated the lane's unchecked sentence as fact, bundled a second
+topic into the same box, and stayed blocked on that box for 56 minutes.
 
 ## Project config
 
@@ -571,8 +571,8 @@ had already said. So a question is non blocking by default:
    Checked: <references key or "no references key matched, keys read: <keys>">; <file:line, ...>".
    Then carry on with everything that does not depend on the answer.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
-   with you in this window right now, and only after step 5's gate. For a lane's question, step 4
-   decides. If you must wait, first send the Admiral one line: "waiting
+   with you in this window right now, and only after step 5's gate. For a lane's or checker's
+   question, step 4 decides. If you must wait, first send the Admiral one line: "waiting
    on the person: <question>", so it can tell them which window holds it.
 4. **Lanes' and checkers' questions come to you the same way, and they come checked.** A lane's
    or checker's "question for the person" must carry a `Checked:` line: the `references` key it used
@@ -583,11 +583,11 @@ had already said. So a question is non blocking by default:
    pointer, not proof, see Core rule). If they answer it, tell the lane and the person in one line.
    Otherwise record it and put it in your next status. One topic per question: never add a lane's
    question to a box opened for something else, and never bundle two topics in one box. The lane's
-   `Blocks:` line is a claim like any other: check it yourself. A lane's question gets a box only
-   when you checked that neither the lane nor anything else you can start can move until the answer;
-   that holds even while the person is talking in this window (step 3). Otherwise it goes in your
-   reply or next status as a line. Several fleets: the Admiral collects them for the person, with
-   their `Checked:` lines.
+   `Blocks:` line is a claim like any other: check it yourself. A lane's or checker's question gets
+   a box only when you checked that neither the lane nor anything else you can start can move until
+   the answer; that holds even while the person is talking in this window (step 3). Otherwise it
+   goes in your reply or next status as a line. Several fleets: the Admiral collects them for the
+   person, with their `Checked:` lines.
 5. **Gate: the validator reads every question before the person does.** Before any question box
    (yours or a lane's) reaches the person, run the project's validator agent (the `validator` key in
    `.claude/orca-strator.json`, else an agent named `*-validator` in the project or user agents
