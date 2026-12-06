@@ -337,6 +337,20 @@ Done when list and the live source. Fix what it finds, then send. Without a vali
 line against the live source yourself and say what you checked. Simple single-source replies
 ("merged #N", "the default branch is green", "X confirmed by Y") skip the check.
 
+**A question about the state now is answered from a live check, or says it is not.** "Is there
+anything to sync", "any differences", "anything new" is never answered from a dated list or a log
+alone. Before sending, find the read time and scope written in each source you used. If no live
+check ran in this turn, either run one (or send a lane to) and answer after, or make this the first
+line of the answer: "Not checked live. Last compare: <read time>, covering <scope>. Not covered:
+<what the source does not see, for example changes after that time, the other system, items
+outside the list>." A watcher or alert log showing 0 alerts only proves what that watcher watches,
+for the dates you read; name both. Never say "none are new" or "no changes" without a live check
+made in this turn.
+Why: an orchestrator answered "anything to sync now?" from a three-day-old list and an alert log
+grep, said "none are new", and the person approved writes on it; a live re-compare then found a
+price change the list had missed, and the person said they would have taken the answer as a full
+check.
+
 A link or build handed to the person to test is such an answer. Before you send it, or relay a
 lane's 'they can test now', hold the lane's evidence for every screen you name: a screenshot or
 measurement taken on this build, per Done when line. A Done when line that says 'same on A, B and C'
