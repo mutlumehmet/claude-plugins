@@ -118,6 +118,20 @@ session's or fleet's files unless the person asks for them, and then say whose t
    only when this session resumes the moment they answer. A row with no Owner cell, or one whose
    cells are shifted so the owner cannot be read, goes under **Waiting on you** if this session
    resumes the moment they answer, else under "Handed on, not ours:", marked "owner not recorded".
+5. Rows carried from a handoff note or sitting in your state file get the same check, one by one.
+   Open the note and name every row: never answer "N older questions carried over". When the
+   project runs several fleets (a `fleets` map in `.claude/orca-strator.json`), also test each row
+   against the fleets' labels (`fleets.<id>.label`); with one fleet, skip this label test. A
+   decision-channel row, or a row of `## Waiting on the person's yes in this window`, stays under
+   **Waiting on you** with the fleet it belongs to named, because the person still owes that answer.
+   Any other carried row whose topic is outside your fleet's label, or that another fleet built or
+   will act on, is not yours even when its Owner cell names your fleet: it goes on the "Handed on,
+   not ours:" line with the fleet whose label covers it, and you offer once to move it there ("Reply yes
+   to move these N rows to <fleet>"); move it only on the person's yes. A row with no open-items id
+   is listed as "owner not recorded".
+   Why: on 6 Dec 2026 a sync orchestrator answered "what is the state?" with "11 older questions
+   carried over from the last handover", 9 of them other fleets' topics, because the owner check
+   covered only open-items rows and the carried table rode every handover unchecked.
 
 ## Lanes in other fleets
 
