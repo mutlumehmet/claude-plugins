@@ -2,6 +2,9 @@
 
 Written at <percent>% context. Start with `/orca-fleet:join-lane <this file>`.
 
+## Read first
+1. When `topicBoard` is set in the project config: open the topic board and set Window to your name on your rows now.
+
 ## Reports to
 <one line, copied from the line this lane runs on: `orchestrator <name>`, `parent "<title>" uds:<address> session:<id>`, or `independent`. Find a current address with peers; it may have moved>
 

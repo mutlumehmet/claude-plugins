@@ -6,6 +6,7 @@ Written at <percent>% context. Start with `/orca-fleet:admiral <this file>`.
 1. The rules file (`<rules>`): who may merge what, and whether the person's yes in the Admiral window counts.
 2. The Admiral orders file (`<admiral.files.orders>`), newest first.
 3. The open-items file (`<openItems>`), rows <first id> to <last id>.
+4. When `topicBoard` is set in the project config: open the topic board and set Window to your name on your rows now.
 
 ## Fleets
 | Fleet | Label | Orchestrator | Address | Context | State | Waiting on the person |
@@ -54,7 +55,7 @@ Subagent output: `<same folder>/<sessionId>/subagents/`. Any seat on this machin
 ## Loops
 | Cron | Prompt | Owner | Why |
 |---|---|---|---|
-| `28 * * * *` | `/orca-fleet:admiral rollup` | Admiral | hourly roll-up |
+| `28 * * * *` | `/orca-fleet:admiral rollup` | Admiral | hourly roll-up (includes the topic board step and its `topics board:` line when `topicBoard` is set) |
 
 ## Clashes and decisions in flight
 <two fleets on the same files, an order of merges agreed, a pause in force>

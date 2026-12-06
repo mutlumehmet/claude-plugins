@@ -2,6 +2,9 @@
 
 Start with `/orca-fleet:join-lane <this file>` (or `/orca-fleet:conduct --fleet <id> <this file>`).
 
+## Read first
+1. When `topicBoard` is set in the project config: open the topic board and set Window to your name on your rows now.
+
 ## Reports to
 <`orchestrator <name>`, `parent "<title>" uds:<address> session:<id>`, or `independent`>
 
