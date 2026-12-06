@@ -19,6 +19,10 @@ Usage:
   fleets.py list [--json]                            fleets, then each fleet's parked lanes
   fleets.py park --lane "<name>" [--fleet <id>] --note <handoff note path> --wake "<what brings it back>"
   fleets.py unpark --lane "<name>" [--fleet <id>]    the lane was restarted from its note (a no-op if not parked)
+  fleets.py unpark --lane "<name>" [--fleet <id>] --retire "<item>=<where it went>" [--retire ...] [--note <path>]
+                                                     any other session dropping a parked lane: one --retire for
+                                                     every item under the note's "Where the work is" headings
+                                                     (--no-work-items when the note lists none)
   fleets.py parked [--fleet <id>] [--json]           only the parked lanes
   fleets.py lock take --by "<name>" [--fleet <id>] [--pr <N>] [--ttl <minutes, default 45>]
   fleets.py lock release --by "<name>"
@@ -148,7 +152,7 @@ def now():
 def me():
     fake = os.environ.get("ORCA_FLEETS_TEST_SESSION")  # tests only: act as this session id
     if fake:
-        return {"name": f"test {fake}", "address": None, "sessionId": fake,
+        return {"name": os.environ.get("ORCA_FLEETS_TEST_NAME") or f"test {fake}", "address": None, "sessionId": fake,
                 "cwd": os.environ.get("ORCA_FLEETS_TEST_CWD")}
     rec = reporting.this_session()
     return dict(reporting.identity(rec), cwd=rec.get("cwd")) if rec else None
@@ -367,8 +371,105 @@ def cmd_park(d, a):
     return 0
 
 
+WORK_HEADING = re.compile(r"^(?:#+\s*|\*\*\s*)(?:\d+[.)]\s*)?where the work is\b", re.I)
+LIST_MARK = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
+TABLE_RULE = re.compile(r"^\|?[\s:|-]+\|?$")
+
+
+def note_work_items(text):
+    """Every line under a "Where the work is" heading (`#` of any level, numbered or bold, any
+    number of them), up to the next heading outside a code fence: list items, table rows and prose
+    alike, so a note written in another shape is never read as empty. These are what a lane leaves
+    behind: a worktree, an open PR, a branch."""
+    items, inside, fenced = [], False, False
+    for line in text.splitlines():
+        bare = line.strip()
+        if bare.startswith("```") or bare.startswith("~~~"):
+            fenced = not fenced
+            continue
+        if not fenced and (bare.startswith("#") or WORK_HEADING.match(bare)):
+            inside = bool(WORK_HEADING.match(bare))
+            continue
+        if not inside or not bare or TABLE_RULE.match(bare):
+            continue
+        item = " ".join(LIST_MARK.sub("", bare).split())
+        if item.lower() not in (i.lower() for i in items):  # the same line twice is one item
+            items.append(item)
+    return items
+
+
+def retire_hits(key, items):
+    """The items a --retire key names: an item whose whole text is the key (case ignored) is
+    named alone, so `PR #4` can be retired next to `PR #41`; else every item containing it."""
+    k = key.lower()
+    exact = [t for t in items if t.lower() == k]
+    return exact or [t for t in items if k in t.lower()]
+
+
+NOT_YOURS = ("{name} is not your lane (if it is, your session title is not your lane name: ask the person "
+             "to type `/rename <lane name>` in your window, carry on meanwhile, and run unpark again "
+             "after; never --retire your own work).")
+
+
+def retire_check(row, a):
+    """None when another session may drop this lane, else (exit code, refusal). Each --retire is
+    `<item>=<where it went>`: the item is any part of exactly one work item's text (case ignored),
+    and where it went is a merged PR, the lane now holding it, or the person dropping it. Every
+    item needs one, every --retire must name exactly one item, and a note with no items needs
+    --no-work-items said out loud, so neither a typo nor a short key nor an odd note passes as an
+    account."""
+    path = Path(os.path.expanduser(row.get("note") or ""))
+    if not path.is_absolute():
+        path = Path(a.root) / path
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        alt = Path(os.path.expanduser(one_line(a.note))) if a.note else None
+        if alt and not alt.is_absolute():
+            alt = Path(a.root) / alt
+        try:
+            text = alt.read_text(encoding="utf-8") if alt else None
+        except (OSError, UnicodeDecodeError):
+            text = None
+        if text is None:
+            return 1, (f"Cannot read the handoff note {path}. Only the lane itself unparks without it; "
+                       "pass --note <path> to where the note is now.")
+    pairs, bad = [], []
+    for r in a.retire or []:
+        item, sep, where = r.partition("=")
+        item, where = one_line(item), one_line(where)
+        (pairs.append((item, where)) if sep and item and where else bad.append(r))
+    if bad:
+        return 2, "Each --retire is \"<item>=<merged PR#, lane now holding it, or dropped by the person>\"; not: " + "; ".join(bad)
+    items = note_work_items(text)
+    if not items:
+        if a.no_work_items and not pairs:
+            return None
+        return 1, (NOT_YOURS.format(name=row["name"]) + " Its note has nothing under a \"Where the work is\" "
+                   "heading. Open the note; if it truly leaves no work, run unpark again with --no-work-items.")
+    if a.no_work_items:
+        return 2, "--no-work-items, but the note lists work under \"Where the work is\"; use --retire for each item."
+    for i, _ in pairs:
+        hits = retire_hits(i, items)
+        if not hits:
+            return 1, "No item under \"Where the work is\" in the note matches: " + i
+        if len(hits) > 1:
+            return 1, (f"--retire \"{i}\" matches {len(hits)} items; give a longer part of one of them:\n"
+                       + "\n".join("  - " + t for t in hits))
+    named = {t for i, _ in pairs for t in retire_hits(i, items)}
+    left = [t for t in items if t not in named]
+    if left:
+        return 1, (NOT_YOURS.format(name=row["name"]) + " Its note still lists work nobody has accounted for. "
+                   "Pass one --retire \"<item>=<merged PR#|lane now holding it|dropped by the person>\" for each:\n"
+                   + "\n".join("  - " + t for t in left))
+    return None
+
+
 def cmd_unpark(d, a):
-    """Safe to run on every start from a handoff note: a lane that was not parked is a no-op."""
+    """Safe to run on every start from a handoff note: a lane that was not parked is a no-op. Only
+    the lane itself (the same lane under any `#<n>` or label) unparks with no more said. Any other
+    session dropping a parked lane must account, with --retire, for every item its note lists under
+    "Where the work is", because a dropped row is how half-finished work goes missing."""
     lane = one_line(a.lane)
     fleet, err = lane_fleet(lane, a.fleet)
     if err:
@@ -388,9 +489,20 @@ def cmd_unpark(d, a):
         if not keys:
             print(f"{lane} is not on the parked list (nothing to do).")
             return 0
-        row = rows.pop(keys[0])
+        row = rows[keys[0]]
+        caller = (me() or {}).get("name") or ""
+        itself = bool(caller) and lane_base(caller) == lane_base(row.get("name") or "")
+        if not itself:
+            refusal = retire_check(row, a)
+            if refusal:
+                print(refusal[1], file=sys.stderr)
+                return refusal[0]
+        rows.pop(keys[0])
         write(d / "directory.json", data)
-    print(f"Unparked {row['name']} (was parked since {when(row.get('since'))}).")
+    tail = ""
+    if not itself:
+        tail = (" Retired: " + "; ".join(one_line(r) for r in a.retire)) if a.retire else " Its note lists no work items (--no-work-items)."
+    print(f"Unparked {row['name']} (was parked since {when(row.get('since'))}).{tail}")
     return 0
 
 
@@ -728,6 +840,9 @@ def main():
     p = sub.add_parser("unpark")
     p.add_argument("--lane", required=True)
     p.add_argument("--fleet")
+    p.add_argument("--retire", action="append", help='"<item>=<merged PR#|lane now holding it|dropped by the person>"')
+    p.add_argument("--note", help="where the lane's handoff note is now, used only when the parked row's path cannot be read")
+    p.add_argument("--no-work-items", action="store_true", help="the note truly lists nothing under \"Where the work is\"")
 
     p = sub.add_parser("parked")
     p.add_argument("--fleet")

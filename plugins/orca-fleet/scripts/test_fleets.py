@@ -18,8 +18,10 @@ class Fleets(unittest.TestCase):
         self.store = tempfile.mkdtemp()
         self.project = tempfile.mkdtemp()
 
-    def run_it(self, *args, session="s1"):
+    def run_it(self, *args, session="s1", name=None):
         env = dict(os.environ, ORCA_FLEETS_DIR=self.store, ORCA_FLEETS_TEST_SESSION=session)
+        if name:  # act as a session with this title (the lane itself, for unpark)
+            env["ORCA_FLEETS_TEST_NAME"] = name
         r = subprocess.run([sys.executable, "-I", SCRIPT, "--project", self.project, *args],
                            capture_output=True, text=True, env=env, timeout=20)
         return r.returncode, (r.stdout + r.stderr).strip()
@@ -93,7 +95,7 @@ class Fleets(unittest.TestCase):
         out = self.run_it("park", "--lane", "Lane v1 38 #5 \u00b7 access", "--note", "n2.md", "--wake", "w")[1]
         self.assertIn("Replaced the earlier row", out)
         self.assertEqual(self.run_it("parked", "--fleet", "v1")[1].count("parked:"), 1)
-        code, out = self.run_it("unpark", "--lane", "Lane v1 38 #6 \u00b7 access")
+        code, out = self.run_it("unpark", "--lane", "Lane v1 38 #6 \u00b7 access", name="Lane v1 38 #6 \u00b7 access")
         self.assertEqual(code, 0)
         self.assertIn("Unparked Lane v1 38 #5", out)
         self.assertNotIn("Lane v1 38", self.run_it("list")[1])
@@ -107,9 +109,9 @@ class Fleets(unittest.TestCase):
         code, out = self.run_it("unpark", "--lane", "Lane 4 #4")
         self.assertEqual(code, 1)  # ambiguous without a fleet
         self.assertIn("pass --fleet", out)
-        self.assertEqual(self.run_it("unpark", "--lane", "Lane 4 #4", "--fleet", "docs")[0], 0)
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane 4 #4", "--fleet", "docs", name="Lane 4 #4")[0], 0)
         self.assertEqual(list(json.loads(self.run_it("parked", "--json")[1])), ["v1"])
-        self.assertEqual(self.run_it("unpark", "--lane", "Lane 4 #4")[0], 0)  # one row left: the base finds it
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane 4 #4", name="Lane 4 #4")[0], 0)  # one row left: the base finds it
 
     def test_fleet_flag_must_match_the_name_and_admiral_is_no_fleet(self):
         code, out = self.run_it("park", "--lane", "Lane v1 5 #1", "--fleet", "docs", "--note", "n", "--wake", "w")
@@ -118,7 +120,7 @@ class Fleets(unittest.TestCase):
         self.assertEqual(self.run_it("park", "--lane", "Lane admiral 7 #1", "--note", "n", "--wake", "w")[0], 0)
         self.assertEqual(list(json.loads(self.run_it("parked", "--json")[1])), [""])  # no fleet
         self.assertRegex(self.run_it("list")[1], r"no fleet\s+\(Admiral or independent\)\n\s+parked: Lane admiral 7")
-        self.assertEqual(self.run_it("unpark", "--lane", "Lane admiral 7 #2")[0], 0)
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane admiral 7 #2", name="Lane admiral 7 #2")[0], 0)
 
     def test_wake_text_stays_on_one_quoted_line(self):
         self.run_it("register", "orchestrator", "--fleet", "v1", session="o1")
@@ -132,6 +134,89 @@ class Fleets(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("nothing to do", out)
 
+    def test_another_session_must_retire_every_work_item_before_unparking(self):
+        note = os.path.join(self.project, "lane-v1-12.md")
+        with open(note, "w") as f:
+            f.write("# Handoff: Lane v1 12 #3\n\n## Where the work is\n"
+                    "- Worktree: ~/wt/lane-12, branch lane-12-tags, pushed: yes\n"
+                    "- Open PR: #41, CI green, validator SAFE\n\n"
+                    "## Done when\n- not a work item\n\n"
+                    "### Where the work is (second change)\n1. Draft PR #44 for the filters\n")
+        self.run_it("park", "--lane", "Lane v1 12 #3 \u00b7 tags", "--note", "lane-v1-12.md", "--wake", "w")
+        # another session, no --retire: refused, and every unaccounted item is listed
+        code, out = self.run_it("unpark", "--lane", "Lane v1 12", session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not your lane", out)
+        for item in ("Worktree: ~/wt/lane-12", "Open PR: #41", "Draft PR #44"):
+            self.assertIn(item, out)
+        self.assertNotIn("not a work item", out)  # only items under "Where the work is"
+        # some items retired, one left: still refused, and only the one left is listed
+        code, out = self.run_it("unpark", "--lane", "Lane v1 12", "--retire", "worktree=dropped by the person",
+                                "--retire", "#41=merged #41", session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Draft PR #44", out)
+        self.assertNotIn("Open PR: #41", out)
+        # a --retire that names no item, or has no destination, is refused too
+        code, out = self.run_it("unpark", "--lane", "Lane v1 12", "--retire", "#99=merged #99",
+                                session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 1)
+        self.assertIn("matches: #99", out)
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane v1 12", "--retire", "#41=",
+                                     session="o1", name="Orchestrator v1 #4")[0], 2)
+        # a short key that matches several items accounts for none of them
+        code, out = self.run_it("unpark", "--lane", "Lane v1 12", "--retire", "#4=merged #4", "--retire",
+                                "worktree=dropped by the person", session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 1, out)
+        self.assertIn("matches 2 items", out)
+        self.assertIn("Lane v1 12 #3", self.run_it("parked")[1])  # nothing was dropped
+        # every item accounted for: unparked, and the accounts are printed
+        code, out = self.run_it("unpark", "--lane", "Lane v1 12", "--retire", "worktree=dropped by the person",
+                                "--retire", "#41=merged #41", "--retire", "#44=Lane v1 15 holds it",
+                                session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Retired: worktree=dropped by the person", out)
+        self.assertNotIn("Lane v1 12", self.run_it("parked")[1])
+
+    def test_a_whole_item_text_names_that_item_alone_and_repeats_count_once(self):
+        with open(os.path.join(self.project, "terse.md"), "w") as f:
+            f.write("## Where the work is\n- PR #4\n- PR #41\n\n## Where the work is\n- PR #41\n")
+        self.run_it("park", "--lane", "Lane v1 16 #1", "--note", "terse.md", "--wake", "w")
+        code, out = self.run_it("unpark", "--lane", "Lane v1 16", "--retire", "PR #4=merged #4",
+                                "--retire", "PR #41=Lane v1 17 holds it", session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 0, out)
+
+    def test_a_note_with_no_parsed_items_needs_it_said_out_loud(self):
+        with open(os.path.join(self.project, "odd.md"), "w") as f:
+            f.write("# Handoff\n\n**Where the work is**\n\nPR #50 open, CI green.\n\n"
+                    "```\n# not a heading\n```\n| Branch | Pushed |\n|---|---|\n| lane-14 | yes |\n\n## Done when\n- x\n")
+        with open(os.path.join(self.project, "empty.md"), "w") as f:
+            f.write("# Handoff\n\n## In flight\nnothing\n")
+        self.run_it("park", "--lane", "Lane v1 14 #1", "--note", "odd.md", "--wake", "w")
+        code, out = self.run_it("unpark", "--lane", "Lane v1 14", session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 1, out)
+        for item in ("PR #50 open", "| lane-14 | yes |"):  # prose and table rows count, fences do not end it
+            self.assertIn(item, out)
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane v1 14", "--no-work-items",
+                                     session="o1", name="Orchestrator v1 #4")[0], 2)
+        # --note is only a fallback: it never replaces a readable note
+        self.assertEqual(self.run_it("unpark", "--lane", "Lane v1 14", "--note", "empty.md", "--no-work-items",
+                                     session="o1", name="Orchestrator v1 #4")[0], 2)
+        self.run_it("park", "--lane", "Lane v1 15 #1", "--note", "empty.md", "--wake", "w")
+        code, out = self.run_it("unpark", "--lane", "Lane v1 15", session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 1)
+        self.assertIn("--no-work-items", out)
+        code, out = self.run_it("unpark", "--lane", "Lane v1 15", "--no-work-items", session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 0, out)
+
+    def test_lane_itself_unparks_without_retire_and_unreadable_note_refuses_others(self):
+        self.run_it("park", "--lane", "Lane v1 13 #1", "--note", "missing.md", "--wake", "w")
+        code, out = self.run_it("unpark", "--lane", "Lane v1 13", session="o1", name="Orchestrator v1 #4")
+        self.assertEqual(code, 1)
+        self.assertIn("Cannot read the handoff note", out)
+        code, out = self.run_it("unpark", "--lane", "Lane v1 13 #2 \u00b7 new label", name="Lane v1 13 #2 \u00b7 new label")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Retired", out)
+
     def test_rows_from_0_5_33_are_rekeyed(self):
         store = os.path.join(self.store)
         self.run_it("list")  # creates the project directory
@@ -140,7 +225,7 @@ class Fleets(unittest.TestCase):
             json.dump({"fleets": {}, "admiral": None, "parked": {"Lane v1 3": {
                 "name": "Lane v1 3 #1", "fleet": "v1", "note": "n", "wake": "w", "since": 1}}}, f)
         self.assertIn("Lane v1 3 #1", self.run_it("parked", "--fleet", "v1")[1])
-        self.assertIn("Unparked Lane v1 3 #1", self.run_it("unpark", "--lane", "Lane v1 3 #2")[1])
+        self.assertIn("Unparked Lane v1 3 #1", self.run_it("unpark", "--lane", "Lane v1 3 #2", name="Lane v1 3 #2")[1])
 
     def test_closing_a_fleet_keeps_its_parked_lanes(self):
         self.run_it("register", "orchestrator", "--fleet", "v1", session="o1")

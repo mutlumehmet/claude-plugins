@@ -83,6 +83,9 @@ handover on, and say so in your next report.
    whether or not you think the lane was parked: it matches the lane by fleet and by name without
    `#<n>` or label, and does nothing when the lane was not parked. Why: a lane restarted after a
    crash or a restart often does not know it was parked, and a stale row would show it as still down.
+   If it refuses with "not your lane", your session title is not your lane name: ask the person
+   to type `/rename <your name>` in your window, carry on meanwhile, and run it again after (the
+   row stays parked until then). Never pass `--retire` for your own work.
 
 ## State file
 
