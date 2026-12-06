@@ -68,7 +68,9 @@ handover on, and say so in your next report.
    email and access rules bind this lane. If there is no config, ask your reporter for it instead
    of guessing.
 2. Read the handoff note if one was given, then the orders file (newest first) and this lane's
-   rows in the open-items file.
+   rows in the open-items file. Then open the config's `references` entries for your topic (a map
+   from topic to the sources that bind it: specifications, manuals, decision records): they settle
+   most questions before you have them.
 3. Find your reporter's current address with `/orca-peers:peers` (it may have moved accounts; for
    a parent, match the session id, then the title or its successor's `#n+1`), and send it one
    line: "<lane name> here at <your uds address>: on <item>, context <n>%, waiting on <x or
@@ -218,18 +220,23 @@ day six to eight sessions sat waiting at once, work across fleets stalled for ho
 only asked the person to confirm what they had already said. So a question is non blocking by
 default:
 
-1. **Is it a question at all?** Before asking, look for the person's own words on it: this
-   session's conversation, your brief or handoff note, the orders file, the open-items file and
-   the decision channel below. If they already said it, act on it and tell your reporter in one
-   line ("doing X, as the person said in <where>"). Never ask the person to confirm what they
-   already decided.
+1. **Is it a question at all?** Before asking, open the config's `references` for the topic and
+   look for the person's own words on it: this session's conversation, your brief or handoff note,
+   the orders file, the open-items file and the decision channel below. Where they already speak,
+   act on it and tell your reporter in one line ("doing X, as <file:line> says"). Never ask the
+   person to confirm what they already decided or what a binding reference already settles. A
+   sentence of your own that the question rests on ("we cannot do X without asking") is a claim:
+   give its source or write "not checked" next to it.
 2. **Write it down, then keep working.** Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision
    list the rules file names, else a row in the open-items file. Write it so the person can answer
    without opening this window: the question, the choices, your recommendation and why, what waits
-   on it. Send your reporter one line: "question for the person: <one line>, in <where
-   recorded>". Then carry on with everything that does not depend on the answer.
+   on it, and a `Checked:` line naming every place you searched as `file:line` (or query, or URL),
+   the topic's references included. Send your reporter: "question for the person: <one line>, in
+   <where recorded>. Checked: <file:line, ...>. Blocks: <what, or nothing else>." One topic per
+   question. A question without the `Checked:` line comes back to you. Then carry on with everything
+   that does not depend on the answer.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (on the `orchestrator` or `parent` line, only where the rules
    file lets lanes ask the person). If you must wait, first send your reporter one line: "waiting on

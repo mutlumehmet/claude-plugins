@@ -392,7 +392,12 @@ both follows this and makes it work for the fleets:
    session's conversation, the Admiral and fleet orders files, the open-items file and the decision
    channel. If they already said it, act on it and tell them in one line. Never ask the person to
    confirm what they already decided, and when an orchestrator asks you something the person
-   already settled, answer it from their words instead of passing it up.
+   already settled, answer it from their words instead of passing it up. Open the config's
+   `references` for the topic too, and pass nothing up as fact that you did not open yourself in
+   this turn: each fact carries its `file:line` (or query, or URL), or the words "not checked"
+   (see `conduct`, Core rule). A relayed question with no `Checked:` line goes back to its
+   orchestrator, and every box follows `conduct`'s validator gate (Questions for the person,
+   step 5).
 2. **Write it down, then keep working.** The decision channel is the `decisions` entry in
    `.claude/orca-strator.json` when set (a description of where the project keeps questions for
    the person, for example a database or an inbox file), else the decision list the rules file

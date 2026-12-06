@@ -12,6 +12,15 @@
   "investigator": "project-investigator",
   "validator": "project-validator",
   "decisions": "Questions for the person go to notes/decisions-inbox.md, one block each: question, choices, recommendation, what waits on it.",
+  "references": {
+    "invoices and billing": [
+      "docs/billing-spec.md",
+      "notes/billing-decisions.md"
+    ],
+    "data import mapping": [
+      "docs/import-manuals/ (never a file marked SUPERSEDED)"
+    ]
+  },
   "files": {
     "orders": "notes/orders.md",
     "ledger": "notes/preview-ledger.md",
