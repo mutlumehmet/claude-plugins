@@ -31,9 +31,17 @@ export const SHORTER_PROMPT =
   'keep any yes/no question and any copyable draft exactly as they were, drop the rest. ' +
   'Reply in the same language as before.'
 export const STATUS_PROMPT =
-  'Where are we? Answer in at most 4 short lines, one each, no other text: ' +
-  'Done: ..., Now: ..., Waiting on me: ... (or nothing), Next: .... ' +
-  'Under 15 words a line, no file paths, hashes or tables. Reply in the same language as before.'
+  'Where are we? Give me a status in plain English, in the same language as before, built from this ' +
+  'conversation and this session\'s own notes or state files if it keeps any. ' +
+  '1. In short: one or two sentences on what we are working on and where it stands. ' +
+  '2. Waiting on you: one bullet per thing that needs my answer, decision or action: what it is, what is ' +
+  'held until I act, and the exact word to reply or click to make; if nothing, say "Nothing is waiting on you." ' +
+  '3. In progress: one bullet per thing running now, who or what is doing it, and what finishes it. ' +
+  '4. Done since we last talked: up to five bullets, most important first. ' +
+  '5. Next: one line. ' +
+  'Bold the section names. Each bullet one line of at most about 25 words, plain words with any technical ' +
+  'term explained in brackets the first time. No tables, file paths, hashes or ids unless I need one to act. ' +
+  'Leave out an empty section, except Waiting on you.'
 export const RECOMMEND_PROMPT =
   'What is your recommendation? Pick one option and say why in 2 or 3 sentences, ' +
   'then name the one thing that would change your mind.'
