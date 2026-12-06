@@ -195,8 +195,11 @@ Run `fleets.py list` and `peers --json`. Then:
   `waiting` with no such line: name it too. Read the decision channel itself every round, and the
   `## Waiting on the person` and `## Waiting on the person's yes in this window` sections of each
   orchestrator's newest handoff note; do not rely on lines sent to you. The roll-up carries the line
-  `decision channel read: N open` (also when N is 0); a roll-up without it is not finished. Every
-  open row is repeated in every roll-up and every takeover report until the person answers or drops
+  `decision channel read: N open` (also when N is 0). A "question for the person" line arrives with
+  its `Checked:` line (see Questions for the person, step 1); one without it goes back to its
+  sender. A "waiting on the person" line points to a question already sent and is never bounced. A
+  roll-up without the `decision channel read` line is not finished. Every open row is repeated in
+  every roll-up and every takeover report until the person answers or drops
   it, oldest first, with its age and what is held behind it (`asked 3 days ago, in <window>:
   <question>; held: <work>`). A row that holds work is also copied into the next Admiral handoff
   note's `## Waiting on the person's yes in this window`, whichever window asked it. Why: a question
@@ -392,7 +395,12 @@ both follows this and makes it work for the fleets:
    session's conversation, the Admiral and fleet orders files, the open-items file and the decision
    channel. If they already said it, act on it and tell them in one line. Never ask the person to
    confirm what they already decided, and when an orchestrator asks you something the person
-   already settled, answer it from their words instead of passing it up.
+   already settled, answer it from their words instead of passing it up. Open the config's
+   `references` for the topic too, and pass nothing up as fact that you did not open yourself in
+   this turn: each fact carries its `file:line` (or query, or URL), or the words "not checked"
+   (see `conduct`, Core rule). A relayed question with no `Checked:` line goes back to its
+   orchestrator, and every box follows `conduct`'s validator gate (Questions for the person,
+   step 5).
 2. **Write it down, then keep working.** The decision channel is the `decisions` entry in
    `.claude/orca-strator.json` when set (a description of where the project keeps questions for
    the person, for example a database or an inbox file), else the decision list the rules file

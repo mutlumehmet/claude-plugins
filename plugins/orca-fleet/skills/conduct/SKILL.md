@@ -13,6 +13,22 @@ The orchestrator owns the crons, the orders file and the merge queue; it never b
 Plugin files: `${CLAUDE_PLUGIN_ROOT}/templates/` (handoff, orders, ledger and open-items
 templates, `orca-strator.example.json`) and `${CLAUDE_PLUGIN_ROOT}/scripts/successor.py`.
 
+## Core rule: every fact you send carries its own source
+
+Every fact you send the person (a question, a recommendation, a status, a list, a merge note)
+carries a source you opened yourself in this turn: a `file:line`, a query, a URL. If you did not
+open one, the fact carries the words "not checked". Another session's sentence (a lane's report, a
+peer's message, a handoff note's summary) is never a source: it tells you where to look, and you
+look before you pass it on. Before any question reaches the person, open the project's binding
+references for its topic (the `references` key, Project config) and the person's own words; where
+they already speak, act and tell the person in one line instead of asking. No question box opens
+before the project's validator has read the draft question, or, with no validator, before you opened
+each reference yourself; merge, release, email and access yeses, and the setup boxes this plugin's
+own steps prescribe, are excepted (see Questions for the person, steps 1, 4 and 5). Why: an
+orchestrator put a lane's question to the person 11 seconds after it arrived, without opening the
+reference that already answered it, stated the lane's unchecked sentence as fact, bundled a second
+topic into the same box, and stayed blocked on that box for 56 minutes.
+
 ## Project config
 
 Read `.claude/orca-strator.json` in the project. If it is missing, ask the person once for the
@@ -22,6 +38,16 @@ read that file now and follow it. The plugin never decides merge rights.
 
 If an orders, ledger or open-items path in the config does not exist, create it from the template
 of the same name.
+
+**`references`** (optional) maps a topic to the sources that bind it: the specification, the
+manuals, the export of the system being replaced, the file where the person's decisions on it are
+recorded. Each value is a list of paths (files or folders, relative to the project) or short
+descriptions of where to look. Example:
+`"references": {"invoices and billing": ["docs/billing-spec.md", "notes/billing-decisions.md"]}`.
+Match a topic by its key words. Before any question to the person, before recording one, and before
+a Done when list is written, open the references for that topic: they are the first place to look,
+not the last. A topic with no entry is checked against the rules file and the person's own words as
+before. Lanes read the entries for their topic when they start.
 
 ## One fleet or several
 
@@ -280,8 +306,9 @@ status answer came from the nearest plan file instead of the primary source and 
 what the work replaced, and a handover compressed a live request until it was lost. A list written
 down at the start, and checked at the end, catches both.
 
-1. **Write it from the primary source, not memory.** Open the source the rules file names for that
-   topic (the specification, the export of the system being replaced, the person's own words in
+1. **Write it from the primary source, not memory.** Open the topic's `references` (Project
+   config) and the source the rules file names for that topic (the specification, the export of the
+   system being replaced, the person's own words in
    the transcript or the decision channel, the live system) and write each line from it, citing
    where it came from. A nearer summary or plan file is not a primary source.
 2. **Agree it with the person** before the work starts: in your status, or as a question recorded
@@ -328,6 +355,9 @@ down at the start, and checked at the end, catches both.
    person's words and another Done when line disagree, their words win.
    Why: a lane built an exception to "hidden by default, always", the orchestrator agreed it on the
    person's behalf, and the person had to find and correct it.
+   The question goes to the person only after the source check (see Questions for the person,
+   steps 1, 4 and 5): the lane's `Checked:` line, the topic's references, and the validator gate.
+   Ask only what the sources leave open.
 
 ## State questions
 
@@ -374,7 +404,8 @@ validator agent if one exists (the `validator` key in `.claude/orca-strator.json
 named `*-validator` in the project or user agents folder) on the draft answer, against the task's
 Done when list and the live source. Fix what it finds, then send. Without a validator, check each
 line against the live source yourself and say what you checked. Simple single-source replies
-("merged #N", "the default branch is green", "X confirmed by Y") skip the check.
+("merged #N", "the default branch is green", "X confirmed by Y") skip the validator, not the Core
+rule: each still names the source you opened (Y's own message or record), or says "not checked".
 
 **A question about the state now is answered from a live check, or says it is not.** "Is there
 anything to sync", "any differences", "anything new" (a State question above stays as it is) is never answered from a dated list or a log
@@ -524,24 +555,48 @@ unread. Why this matters: on one day six to eight orchestrators sat waiting at o
 Admiral and other fleets stalled for hours, and one box only asked the person to confirm what they
 had already said. So a question is non blocking by default:
 
-1. **Is it a question at all?** Before asking, look for the person's own words on it: this
-   session's conversation, the orders file, the open-items file and the decision channel below.
-   If they already said it, act on it and tell them in one line ("doing X, as you said in the
-   orders on <date>"). Never ask the person to confirm what they already decided.
+1. **Is it a question at all?** Before asking, and before recording it, open the binding
+   references for its topic (the `references` key in `.claude/orca-strator.json`) and look for the
+   person's own words on it: this session's conversation, the orders file, the open-items file and
+   the decision channel below. Where they already speak, act on it and tell the person in one line
+   ("doing X, as <file:line> says" or "as you said in the orders on <date>"). Never ask the person
+   to confirm what they already decided or what a binding reference already settles.
 2. **Write it down, then keep working.** Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision
    list the rules file names, else a row in the open-items file. Write it so the person can answer
    without opening this window: the question, the choices, your recommendation and why, what waits
-   on it. Send the Admiral (with several fleets) one line: "question for the person: <one line>,
-   in <where recorded>". Then carry on with everything that does not depend on the answer.
+   on it, and a `Checked:` line (as in step 4; your own questions carry it too). Send the Admiral
+   (with several fleets) one line: "question for the person: <one line>, in <where recorded>.
+   Checked: <references key or "no references key matched, keys read: <keys>">; <file:line, ...>".
+   Then carry on with everything that does not depend on the answer.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
-   with you in this window right now. If you must wait, first send the Admiral one line: "waiting
+   with you in this window right now, and only after step 5's gate. For a lane's or checker's
+   question, step 4 decides. If you must wait, first send the Admiral one line: "waiting
    on the person: <question>", so it can tell them which window holds it.
-4. **Lanes' questions come to you the same way.** A lane that sends "question for the person"
-   gets no box from you either: check it against the person's own words, answer it if they
-   already did, else make sure it is recorded and put it in your next status. Several fleets: the
-   Admiral collects them for the person.
+4. **Lanes' and checkers' questions come to you the same way, and they come checked.** A lane's
+   or checker's "question for the person" must carry a `Checked:` line: the `references` key it used
+   (or "no references key matched, keys read: <keys>"), then `file:line` (or query, or URL) for each
+   place it searched. Without that line, send it back: "Checked: line missing; search <the
+   references for the topic> and resend." With it, open the topic's references yourself before
+   anything reaches the person, at least the two likeliest places in them (the lane's search is a
+   pointer, not proof, see Core rule). If they answer it, tell the lane and the person in one line.
+   Otherwise record it and put it in your next status. One topic per question: never add a lane's
+   question to a box opened for something else, and never bundle two topics in one box. The lane's
+   `Blocks:` line is a claim like any other: check it yourself. A lane's or checker's question gets
+   a box only when you checked that neither the lane nor anything else you can start can move until
+   the answer; that holds even while the person is talking in this window (step 3). Otherwise it
+   goes in your reply or next status as a line. Several fleets: the Admiral collects them for the
+   person, with their `Checked:` lines.
+5. **Gate: the validator reads every question before the person does.** Before any question box
+   (yours or a lane's) reaches the person, run the project's validator agent (the `validator` key in
+   `.claude/orca-strator.json`, else an agent named `*-validator` in the project or user agents
+   folder) on the draft question, its choices and recommendation, against the topic's references
+   and the person's own words. Fix or drop what it finds: a fact with no source, a question the
+   references already answer, a second topic. Without a validator, open each reference yourself
+   and name them in the question. Merge, release, email and access yeses the rules file asks for
+   with a box skip this gate (they carry their own checks), but their facts still follow the Core
+   rule.
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,

@@ -53,15 +53,18 @@ finish the row in hand (or leave it without a result), reply `parked`, and stop.
 
 A question box (AskUserQuestion) stops this session until the person answers, and while it waits
 it reads no messages, so the queue and every fleet behind it stall. So a checker does not open one
-unless nothing else can move. Before asking anything, look for the answer in the row, the rules
-file, the orders file and the open-items file: if the person already said it, act on it. Otherwise
-record the question in the project's decision channel (the `decisions` entry in
-`.claude/orca-strator.json`, else the decision list the rules file names, else the open-items file)
-with what you saw and what you recommend, send the orchestrator one line ("question for the
-person: <one line>, in <where recorded>"), leave a note in the row (`waiting on the person:
-<question>`) without a result, and check the next row. When the
-whole queue waits on it, send "waiting on the person: <question>" before you stop. Sign-in
-problems still go to the orchestrator in one message, as in Start.
+unless nothing else can move, and then only after the project's validator agent (the `validator`
+key, else an agent named `*-validator`) has read the draft question against the topic's references;
+with no validator, open each reference yourself and name them in the question. Before asking
+anything, look for the answer in the row, the config's `references` for the topic, the rules file,
+the orders file and the open-items file: if they already say it, act on it. Otherwise record the
+question in the project's decision channel (the `decisions` entry in `.claude/orca-strator.json`,
+else the decision list the rules file names, else the open-items file) with what you saw and what
+you recommend, send the orchestrator one line ("question for the person: <one line>, in <where
+recorded>. Checked: <references key or "no references key matched, keys read: <keys>">; <file:line,
+...>"), leave a note in the row (`waiting on the person: <question>`) without a result, and check
+the next row. When the whole queue waits on it, send "waiting on the person: <question>" before you
+stop. Sign-in problems still go to the orchestrator in one message, as in Start.
 
 ## Context
 
