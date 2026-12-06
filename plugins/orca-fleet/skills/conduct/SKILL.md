@@ -24,7 +24,7 @@ references for its topic (the `references` key, Project config) and the person's
 they already speak, act and tell the person in one line instead of asking. No question box opens
 before the project's validator has read the draft question, or, with no validator, before you opened
 each reference yourself; merge, release, email and access yeses, and the setup boxes this plugin's
-own steps prescribe, are excepted (see Questions for the person, steps 1, 4 and 5). Why: an
+own steps prescribe, are excepted (see Questions for the person, steps 1, 5 and 6). Why: an
 orchestrator put a lane's question to the person 11 seconds after it arrived, without opening the
 reference that already answered it, stated the lane's unchecked sentence as fact, bundled a second
 topic into the same box, and stayed blocked on that box for 56 minutes.
@@ -356,7 +356,7 @@ down at the start, and checked at the end, catches both.
    Why: a lane built an exception to "hidden by default, always", the orchestrator agreed it on the
    person's behalf, and the person had to find and correct it.
    The question goes to the person only after the source check (see Questions for the person,
-   steps 1, 4 and 5): the lane's `Checked:` line, the topic's references, and the validator gate.
+   steps 1, 5 and 6): the lane's `Checked:` line, the topic's references, and the validator gate.
    Ask only what the sources leave open.
 
 ## State questions
@@ -561,20 +561,34 @@ had already said. So a question is non blocking by default:
    the decision channel below. Where they already speak, act on it and tell the person in one line
    ("doing X, as <file:line> says" or "as you said in the orders on <date>"). Never ask the person
    to confirm what they already decided or what a binding reference already settles.
-2. **Write it down, then keep working.** Record it in the project's decision channel: the
+2. **System first.** When a request cannot run through the fleet's own tooling (a checker, a script,
+   a test account, a job) because an account, route or permission is missing, the first option you
+   offer is to extend that tooling: name the account, route or rule change and what it needs from
+   the person, and mark it Recommended. A manual stopgap (the person's own browser, a session doing
+   it by hand) is only a later option, labelled "stopgap, one-off". A question box, status line or
+   relay to the Admiral that offers a manual route is not sent unless it carries an "extend the
+   tooling" option or, where the tooling cannot be extended, a "Why not the tooling:" line saying
+   why. A lane's or checker's question that offers a manual route without either goes back to it:
+   "System first: add an 'extend the tooling' option, or a 'Why not the tooling:' line saying why it
+   cannot be extended, and resend." Extending the tooling is usually a lane's work, started only
+   once the person says yes. Why: on 6 Dec 2026 a request to QA tickets on production was answered
+   with "the Admiral in your Chrome" or "demo only", although the fleet had just built a Playwright
+   QA system that only lacked a production test account; the person had to ask why the system was
+   not extended.
+3. **Write it down, then keep working.** Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision
    list the rules file names, else a row in the open-items file. Write it so the person can answer
    without opening this window: the question, the choices, your recommendation and why, what waits
-   on it, and a `Checked:` line (as in step 4; your own questions carry it too). Send the Admiral
+   on it, and a `Checked:` line (as in step 5; your own questions carry it too). Send the Admiral
    (with several fleets) one line: "question for the person: <one line>, in <where recorded>.
    Checked: <references key or "no references key matched, keys read: <keys>">; <file:line, ...>".
    Then carry on with everything that does not depend on the answer.
-3. **Open a box only** when nothing else can move until the answer, or when the person is talking
-   with you in this window right now, and only after step 5's gate. For a lane's or checker's
-   question, step 4 decides. If you must wait, first send the Admiral one line: "waiting
+4. **Open a box only** when nothing else can move until the answer, or when the person is talking
+   with you in this window right now, and only after step 6's gate. For a lane's or checker's
+   question, step 5 decides. If you must wait, first send the Admiral one line: "waiting
    on the person: <question>", so it can tell them which window holds it.
-4. **Lanes' and checkers' questions come to you the same way, and they come checked.** A lane's
+5. **Lanes' and checkers' questions come to you the same way, and they come checked.** A lane's
    or checker's "question for the person" must carry a `Checked:` line: the `references` key it used
    (or "no references key matched, keys read: <keys>"), then `file:line` (or query, or URL) for each
    place it searched. Without that line, send it back: "Checked: line missing; search <the
@@ -585,10 +599,10 @@ had already said. So a question is non blocking by default:
    question to a box opened for something else, and never bundle two topics in one box. The lane's
    `Blocks:` line is a claim like any other: check it yourself. A lane's or checker's question gets
    a box only when you checked that neither the lane nor anything else you can start can move until
-   the answer; that holds even while the person is talking in this window (step 3). Otherwise it
+   the answer; that holds even while the person is talking in this window (step 4). Otherwise it
    goes in your reply or next status as a line. Several fleets: the Admiral collects them for the
    person, with their `Checked:` lines.
-5. **Gate: the validator reads every question before the person does.** Before any question box
+6. **Gate: the validator reads every question before the person does.** Before any question box
    (yours or a lane's) reaches the person, run the project's validator agent (the `validator` key in
    `.claude/orca-strator.json`, else an agent named `*-validator` in the project or user agents
    folder) on the draft question, its choices and recommendation, against the topic's references
@@ -596,7 +610,9 @@ had already said. So a question is non blocking by default:
    references already answer, a second topic. Without a validator, open each reference yourself
    and name them in the question. Merge, release, email and access yeses the rules file asks for
    with a box skip this gate (they carry their own checks), but their facts still follow the Core
-   rule.
+   rule. A box that proposes extending the tooling (step 2) goes through this gate even when it asks
+   for access (an account, a permission, a route), unless the rules file itself asks that exact yes
+   with a box.
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,

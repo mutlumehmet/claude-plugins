@@ -51,8 +51,8 @@ finish the row in hand (or leave it without a result), reply `parked`, and stop.
 
 ## Questions for the person
 
-A question box (AskUserQuestion) stops this session until the person answers, and while it waits
-it reads no messages, so the queue and every fleet behind it stall. So a checker does not open one
+A question box (AskUserQuestion) stops this session until the person answers, and while it waits it
+reads no messages, so the queue and every fleet behind it stall. So a checker does not open one
 unless nothing else can move, and then only after the project's validator agent (the `validator`
 key, else an agent named `*-validator`) has read the draft question against the topic's references;
 with no validator, open each reference yourself and name them in the question. Before asking
@@ -62,9 +62,16 @@ question in the project's decision channel (the `decisions` entry in `.claude/or
 else the decision list the rules file names, else the open-items file) with what you saw and what
 you recommend, send the orchestrator one line ("question for the person: <one line>, in <where
 recorded>. Checked: <references key or "no references key matched, keys read: <keys>">; <file:line,
-...>"), leave a note in the row (`waiting on the person: <question>`) without a result, and check
-the next row. When the whole queue waits on it, send "waiting on the person: <question>" before you
-stop. Sign-in problems still go to the orchestrator in one message, as in Start.
+...>"). System first: when a check cannot run through the fleet's own tooling (a test account, a
+script, a job) because an account, route or permission is missing, the question's first choice is to
+extend that tooling (the account, route or rule change and what it needs from the person), marked
+Recommended; a manual stopgap (the person's own browser, a session checking by hand) is only a later
+choice, labelled "stopgap, one-off". A question that offers a manual route without an "extend the
+tooling" choice or, where the tooling cannot be extended, a "Why not the tooling:" line saying why,
+comes back to you. Then leave a note in the row (`waiting on the person: <question>`) without a
+result, and check the next row. When the whole queue waits on it, send "waiting on the person:
+<question>" before you stop. Sign-in problems still go to the orchestrator in one message, as in
+Start.
 
 ## Context
 

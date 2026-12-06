@@ -229,15 +229,22 @@ default:
    give its source or write "not checked" next to it.
 2. **Write it down, then keep working.** Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
-   keeps questions for the person, for example a database or an inbox file), else the decision
-   list the rules file names, else a row in the open-items file. Write it so the person can answer
+   keeps questions for the person, for example a database or an inbox file), else the decision list
+   the rules file names, else a row in the open-items file. Write it so the person can answer
    without opening this window: the question, the choices, your recommendation and why, what waits
-   on it, and a `Checked:` line: the `references` key you used (or "no references key matched,
-   keys read: <keys>"), then every place you searched as `file:line` (or query, or URL). Send your
+   on it, and a `Checked:` line: the `references` key you used (or "no references key matched, keys
+   read: <keys>"), then every place you searched as `file:line` (or query, or URL). Send your
    reporter: "question for the person: <one line>, in <where recorded>. Checked: <references key or
    "no references key matched, keys read: <keys>">; <file:line, ...>. Blocks: <what, or nothing
-   else>." One topic per question. A question without the `Checked:` line comes back to you. Then
-   carry on with everything that does not depend on the answer.
+   else>." System first: when the work cannot run through the fleet's own tooling (a checker, a
+   script, a test account, a job) because an account, route or permission is missing, your first
+   choice is to extend that tooling (the account, route or rule change and what it needs from the
+   person), marked Recommended; a manual stopgap (the person's own browser, a session doing it by
+   hand) is only a later choice, labelled "stopgap, one-off". A question that offers a manual route
+   without an "extend the tooling" choice or, where the tooling cannot be extended, a "Why not the
+   tooling:" line saying why, comes back to you. One topic per question. A question without the
+   `Checked:` line comes back to you. Then carry on with everything that does not depend on the
+   answer.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (on the `orchestrator` or `parent` line, only where the rules
    file lets lanes ask the person), and only after the project's validator agent (the `validator`
