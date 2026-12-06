@@ -406,12 +406,13 @@ both follows this and makes it work for the fleets:
    offer is to extend that tooling: name the account, route or rule change and what it needs from
    the person, and mark it Recommended. A manual stopgap (the person's own browser, a session doing
    it by hand) is only a later option, labelled "stopgap, one-off". A question box or relay that
-   offers a manual route without an "extend the tooling" option, or without a "Why not the tooling:"
-   line saying why it cannot be extended, is not sent; an orchestrator's relayed question that
-   breaks this goes back to it. Why: on 6 Dec 2026 a request to QA tickets on production was
-   answered with "the Admiral in your Chrome" or "demo only", although the fleet had just built a
-   Playwright QA system that only lacked a production test account; the person had to ask why the
-   system was not extended.
+   offers a manual route is not sent unless it carries an "extend the tooling" option or, where the
+   tooling cannot be extended, a "Why not the tooling:" line saying why. An orchestrator's relayed
+   question that offers a manual route without either goes back to it. Extending the tooling is
+   usually a lane's work, started only once the person says yes. Why: on 6 Dec 2026 a request to QA
+   tickets on production was answered with "the Admiral in your Chrome" or "demo only", although the
+   fleet had just built a Playwright QA system that only lacked a production test account; the
+   person had to ask why the system was not extended.
 3. **Write it down, then keep working.** The decision channel is the `decisions` entry in
    `.claude/orca-strator.json` when set (a description of where the project keeps questions for
    the person, for example a database or an inbox file), else the decision list the rules file

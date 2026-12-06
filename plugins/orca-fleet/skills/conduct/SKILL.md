@@ -566,13 +566,15 @@ had already said. So a question is non blocking by default:
    offer is to extend that tooling: name the account, route or rule change and what it needs from
    the person, and mark it Recommended. A manual stopgap (the person's own browser, a session doing
    it by hand) is only a later option, labelled "stopgap, one-off". A question box, status line or
-   relay to the Admiral that offers a manual route without an "extend the tooling" option, or
-   without a "Why not the tooling:" line saying why it cannot be extended, is not sent; a lane's or
-   checker's question that breaks this goes back to it. Extending the tooling is usually a lane's
-   work: start it once the person says yes. Why: on 6 Dec 2026 a request to QA tickets on production
-   was answered with "the Admiral in your Chrome" or "demo only", although the fleet had just built
-   a Playwright QA system that only lacked a production test account; the person had to ask why the
-   system was not extended.
+   relay to the Admiral that offers a manual route is not sent unless it carries an "extend the
+   tooling" option or, where the tooling cannot be extended, a "Why not the tooling:" line saying
+   why. A lane's or checker's question that offers a manual route without either goes back to it:
+   "System first: add an 'extend the tooling' option, or a 'Why not the tooling:' line saying why it
+   cannot be extended, and resend." Extending the tooling is usually a lane's work, started only
+   once the person says yes. Why: on 6 Dec 2026 a request to QA tickets on production was answered
+   with "the Admiral in your Chrome" or "demo only", although the fleet had just built a Playwright
+   QA system that only lacked a production test account; the person had to ask why the system was
+   not extended.
 3. **Write it down, then keep working.** Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision
@@ -608,7 +610,9 @@ had already said. So a question is non blocking by default:
    references already answer, a second topic. Without a validator, open each reference yourself
    and name them in the question. Merge, release, email and access yeses the rules file asks for
    with a box skip this gate (they carry their own checks), but their facts still follow the Core
-   rule.
+   rule. A box that proposes extending the tooling (step 2) goes through this gate even when it asks
+   for access (an account, a permission, a route), unless the rules file itself asks that exact yes
+   with a box.
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,
