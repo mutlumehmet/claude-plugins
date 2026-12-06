@@ -210,14 +210,14 @@ each row is a lane of yours, not a gone session, and its wake trigger is yours t
 Never close a session that is `waiting` on the person, or one mid-merge.
 
 **Never queue the person's ask behind a question box.** Before sending work to one of your own
-sessions, read its state in peers. If it shows `waiting`, it reads nothing until the person
-answers, and a send receipt that says the message is not yet read means the same. So do not send
-and wait: if the work needs no yes (a read, a compare, a check), start it by another route in the
-same turn (a new lane or a read-only subagent) and tell the person in one line which route runs it.
-Never word an order for read-only work as "after" a step that needs the person's yes. In every
-status round, for each order sent and not acknowledged: if the receiver still shows `waiting`, move
-the work to another route that round, and report "started by <route>" or "not started", never
-"waiting" alone.
+sessions, read its state in peers. If it shows `waiting`, it reads nothing until the person answers,
+and a send receipt that says the message is not yet read means it may sit there. So do not send and
+wait: if the work needs no yes (a read, a compare, a check), start it by another route in the same
+turn (a new lane or a read-only subagent) and tell the person in one line which route runs it. Never
+word an order for read-only work as "after" a step that needs the person's yes. In every status
+round, for each read-only order sent and not acknowledged: if the receiver still shows `waiting`,
+move the work to another route that round and tell the first session the order is withdrawn, and
+report "started by <route>" or "not started", never "waiting" alone.
 Why: a read-only compare the person asked for was sent to a lane that had a question box open and
 was worded "after" a write that needed their yes; the lane read it nearly three hours later, while
 three status rounds reported "waiting", and the person had to ask why nothing was checked.
