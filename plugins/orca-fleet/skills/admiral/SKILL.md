@@ -400,18 +400,29 @@ both follows this and makes it work for the fleets:
    this turn: each fact carries its `file:line` (or query, or URL), or the words "not checked"
    (see `conduct`, Core rule). A relayed question with no `Checked:` line goes back to its
    orchestrator, and every box follows `conduct`'s validator gate (Questions for the person,
-   step 5).
-2. **Write it down, then keep working.** The decision channel is the `decisions` entry in
+   step 6).
+2. **System first.** When a request cannot run through the fleet's own tooling (a checker, a script,
+   a test account, a job) because an account, route or permission is missing, the first option you
+   offer is to extend that tooling: name the account, route or rule change and what it needs from
+   the person, and mark it Recommended. A manual stopgap (the person's own browser, a session doing
+   it by hand) is only a later option, labelled "stopgap, one-off". A question box or relay that
+   offers a manual route without an "extend the tooling" option, or without a "Why not the tooling:"
+   line saying why it cannot be extended, is not sent; an orchestrator's relayed question that
+   breaks this goes back to it. Why: on 6 Dec 2026 a request to QA tickets on production was
+   answered with "the Admiral in your Chrome" or "demo only", although the fleet had just built a
+   Playwright QA system that only lacked a production test account; the person had to ask why the
+   system was not extended.
+3. **Write it down, then keep working.** The decision channel is the `decisions` entry in
    `.claude/orca-strator.json` when set (a description of where the project keeps questions for
    the person, for example a database or an inbox file), else the decision list the rules file
    names, else the open-items file. Record a question there so the person can answer without
    opening any window: the question, the choices, your recommendation and why, what waits on it.
    Then carry on with everything that does not depend on it, and raise it in the roll-up.
-3. **Open a box only** when nothing else can move until the answer, or when the person is talking
+4. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (the Admiral window is often where they are, so this is more
    common here than in a fleet). At a takeover, the Admiral's own unasked questions from the old
    note follow step 6 of Start or take over.
-4. **Alert the person to boxes elsewhere.** When a session says "waiting on the person", or peers
+5. **Alert the person to boxes elsewhere.** When a session says "waiting on the person", or peers
    shows one `waiting`, tell the person in one line which window holds it and what is stuck behind
    it, in the same turn when other fleets wait on it, else in the next roll-up.
 
