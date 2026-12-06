@@ -230,7 +230,18 @@ its work is done, or when the person asks:
 
 **Restart a parked lane** when its wake trigger happens: start it from its note with
 `successor.py` as above (`--prompt "/orca-fleet:join-lane <note>"`); the new lane unparks itself
-when it joins. Check `fleets.py parked --fleet <id>` in every `status` round and at a takeover:
+when it joins. Only the lane that restarts from its note unparks itself. Any other session
+dropping a parked lane (its work went elsewhere, or the person dropped it) runs
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" unpark --lane "<name>" [--fleet <id>] --retire "<item>=<merged PR#|lane now holding it|dropped by the person>"`,
+with one `--retire` for each item under the note's "Where the work is" headings (the item is a
+part of its text that names only that item, such as `PR #41` or `worktree`). The script reads the
+note and refuses while any heading item has no `--retire` entry, when a `--retire` matches no item
+or several, when the note lists nothing there and `--no-work-items` was not given, or when it
+cannot read the note (pass `--note <path>` to where it is now). Before dropping a lane, also read
+the note's other sections (In flight, Queue after this) and move what they hold to a lane or an
+open item; the script checks only "Where the work is".
+Why: a lane was unparked by its orchestrator without reading its note, and work the note still
+listed dropped out of sight. Check `fleets.py parked --fleet <id>` in every `status` round and at a takeover:
 each row is a lane of yours, not a gone session, and its wake trigger is yours to watch.
 
 Never close a session that is `waiting` on the person, or one mid-merge.
