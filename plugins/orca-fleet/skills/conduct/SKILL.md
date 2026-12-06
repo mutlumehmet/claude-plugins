@@ -22,10 +22,12 @@ peer's message, a handoff note's summary) is never a source: it tells you where 
 look before you pass it on. Before any question reaches the person, open the project's binding
 references for its topic (the `references` key, Project config) and the person's own words; where
 they already speak, act and tell the person in one line instead of asking. No question box opens
-before the project's validator has read the draft question (see Questions for the person, steps 1,
-4 and 5). Why: an orchestrator put a lane's question to the person 11 seconds after it arrived,
-without opening the reference that already answered it, stated the lane's unchecked sentence as
-fact, bundled a second topic into the same box, and stayed blocked on that box for 56 minutes.
+before the project's validator has read the draft question, or, with no validator, before you
+opened each reference yourself; merge, release, email and access yeses are excepted (see Questions
+for the person, steps 1, 4 and 5). Why: an orchestrator put a lane's question to the person 11
+seconds after it arrived, without opening the reference that already answered it, stated the lane's
+unchecked sentence as fact, bundled a second topic into the same box, and stayed blocked on that box
+for 56 minutes.
 
 ## Project config
 
@@ -305,7 +307,8 @@ what the work replaced, and a handover compressed a live request until it was lo
 down at the start, and checked at the end, catches both.
 
 1. **Write it from the primary source, not memory.** Open the topic's `references` (Project
-   config) and the source the rules file names for that topic (the specification, the export of the system being replaced, the person's own words in
+   config) and the source the rules file names for that topic (the specification, the export of the
+   system being replaced, the person's own words in
    the transcript or the decision channel, the live system) and write each line from it, citing
    where it came from. A nearer summary or plan file is not a primary source.
 2. **Agree it with the person** before the work starts: in your status, or as a question recorded
@@ -565,24 +568,26 @@ had already said. So a question is non blocking by default:
    without opening this window: the question, the choices, your recommendation and why, what waits
    on it, and a `Checked:` line (as in step 4; your own questions carry it too). Send the Admiral
    (with several fleets) one line: "question for the person: <one line>, in <where recorded>.
-   Checked: <file:line, ...>". Then carry on with everything that does not depend on the answer.
+   Checked: <references key or "no references key matched, keys read: <keys>">; <file:line, ...>".
+   Then carry on with everything that does not depend on the answer.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now, and only after step 5's gate. For a lane's question, step 4
    decides. If you must wait, first send the Admiral one line: "waiting
    on the person: <question>", so it can tell them which window holds it.
-4. **Lanes' questions come to you the same way, and they come checked.** A lane's "question for
-   the person" must carry a `Checked:` line: the `references` key it used (or "no references key
-   matched, keys read: <keys>"), then `file:line` (or query, or URL) for each place it searched.
-   Without that line, send it back: "Checked: line missing; search <the references for the topic>
-   and resend." With it, open the topic's references yourself before anything reaches the person,
-   at least the two likeliest places in them (the lane's search is a pointer, not proof, see Core
-   rule). If they answer it, tell the lane and the person in one line. Otherwise record it and put
-   it in your next status. One topic per question: never add a lane's question to a box opened for
-   something else, and never bundle two topics in one box. The lane's `Blocks:` line is a claim
-   like any other: check it yourself. A lane's question gets a box only when you checked that the
-   lane, and nothing else you can start, can move until the answer; that holds even while the
-   person is talking in this window (step 3). Otherwise it goes in your reply or next status as a
-   line. Several fleets: the Admiral collects them for the person, with their `Checked:` lines.
+4. **Lanes' and checkers' questions come to you the same way, and they come checked.** A lane's
+   or checker's "question for the person" must carry a `Checked:` line: the `references` key it used
+   (or "no references key matched, keys read: <keys>"), then `file:line` (or query, or URL) for each
+   place it searched. Without that line, send it back: "Checked: line missing; search <the
+   references for the topic> and resend." With it, open the topic's references yourself before
+   anything reaches the person, at least the two likeliest places in them (the lane's search is a
+   pointer, not proof, see Core rule). If they answer it, tell the lane and the person in one line.
+   Otherwise record it and put it in your next status. One topic per question: never add a lane's
+   question to a box opened for something else, and never bundle two topics in one box. The lane's
+   `Blocks:` line is a claim like any other: check it yourself. A lane's question gets a box only
+   when you checked that neither the lane nor anything else you can start can move until the answer;
+   that holds even while the person is talking in this window (step 3). Otherwise it goes in your
+   reply or next status as a line. Several fleets: the Admiral collects them for the person, with
+   their `Checked:` lines.
 5. **Gate: the validator reads every question before the person does.** Before any question box
    (yours or a lane's) reaches the person, run the project's validator agent (the `validator` key in
    `.claude/orca-strator.json`, else an agent named `*-validator` in the project or user agents
@@ -590,7 +595,8 @@ had already said. So a question is non blocking by default:
    and the person's own words. Fix or drop what it finds: a fact with no source, a question the
    references already answer, a second topic. Without a validator, open each reference yourself
    and name them in the question. Merge, release, email and access yeses the rules file asks for
-   with a box skip this gate (they carry their own checks), but their facts still follow the Core rule.
+   with a box skip this gate (they carry their own checks), but their facts still follow the Core
+   rule.
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,

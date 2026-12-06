@@ -233,16 +233,19 @@ default:
    list the rules file names, else a row in the open-items file. Write it so the person can answer
    without opening this window: the question, the choices, your recommendation and why, what waits
    on it, and a `Checked:` line: the `references` key you used (or "no references key matched,
-   keys read: <keys>"), then every place you searched as `file:line` (or query, or URL). Send your reporter: "question for the person: <one line>, in
-   <where recorded>. Checked: <file:line, ...>. Blocks: <what, or nothing else>." One topic per
-   question. A question without the `Checked:` line comes back to you. Then carry on with everything
-   that does not depend on the answer.
+   keys read: <keys>"), then every place you searched as `file:line` (or query, or URL). Send your
+   reporter: "question for the person: <one line>, in <where recorded>. Checked: <references key or
+   "no references key matched, keys read: <keys>">; <file:line, ...>. Blocks: <what, or nothing
+   else>." One topic per question. A question without the `Checked:` line comes back to you. Then
+   carry on with everything that does not depend on the answer.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (on the `orchestrator` or `parent` line, only where the rules
    file lets lanes ask the person), and only after the project's validator agent (the `validator`
    key, else an agent named `*-validator`) has read the draft question against the topic's
-   references and the person's own words; fix or drop what it finds. Merge, release, email and
-   access yeses the rules file asks for with a box skip this gate. If you must wait, first send your reporter one line: "waiting on
+   references and the person's own words; fix or drop what it finds. With no validator, open each
+   reference yourself and name them in the question. Merge, release, email and access yeses the
+   rules file asks for with a box skip this gate. If you must wait, first send your reporter one
+   line: "waiting on
    the person: <question>", so the orchestrator or Admiral can tell them which window holds it.
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says

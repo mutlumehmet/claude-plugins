@@ -195,9 +195,11 @@ Run `fleets.py list` and `peers --json`. Then:
   `waiting` with no such line: name it too. Read the decision channel itself every round, and the
   `## Waiting on the person` and `## Waiting on the person's yes in this window` sections of each
   orchestrator's newest handoff note; do not rely on lines sent to you. The roll-up carries the line
-  `decision channel read: N open` (also when N is 0). A question line arrives with its `Checked:`
-  line (see Questions for the person, step 1); one without it goes back to its sender. A roll-up
-  without the `decision channel read` line is not finished. Every open row is repeated in every roll-up and every takeover report until the person answers or drops
+  `decision channel read: N open` (also when N is 0). A "question for the person" line arrives with
+  its `Checked:` line (see Questions for the person, step 1); one without it goes back to its
+  sender. A "waiting on the person" line points to a question already sent and is never bounced. A
+  roll-up without the `decision channel read` line is not finished. Every open row is repeated in
+  every roll-up and every takeover report until the person answers or drops
   it, oldest first, with its age and what is held behind it (`asked 3 days ago, in <window>:
   <question>; held: <work>`). A row that holds work is also copied into the next Admiral handoff
   note's `## Waiting on the person's yes in this window`, whichever window asked it. Why: a question
