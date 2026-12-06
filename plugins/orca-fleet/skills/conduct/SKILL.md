@@ -141,8 +141,11 @@ stuck. There is no lane limit in the plugin; the person says when the machine sl
 the lanes" in a reply, an ask list or the state file's open asks. When a plan needs new lanes, start
 them in the same turn and report "started: <lane>, on <work>". If part of a lane's work waits on a
 real answer from the person (a design choice, a date), start the lane on the parts that do not wait,
-name the held part in its brief, and ask only that answer. A rule that gates a build (plan first,
-validator first) gates that build's brief, not the opening of a lane. Why: an orchestrator bundled
+name the held part in its brief, and ask only that answer (the Done when list still goes to the
+person as in Done when step 2). A rule that gates a build (plan first, validator first) goes into
+that build's brief as a rule the lane follows before it builds, and does not hold the opening of the
+lane. Two exceptions: a full seat (see Pick the seat first: stop and ask), and a rules file that says
+to ask before starting work. Why: an orchestrator bundled
 "a go to open the two new lanes" with two real questions and repeated it in seven replies, though
 its rules already said to start lanes and report after.
 
