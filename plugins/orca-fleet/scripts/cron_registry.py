@@ -15,7 +15,8 @@ result, "Scheduled recurring job <id>" or "Scheduled one-shot task <id>", or an 
 CronDelete removes the entry with that id. A file whose crons list becomes empty is deleted.
 Each update holds an exclusive lock (fcntl.flock on `<sessionId>.lock`) around read and write, so
 crons made in parallel tool calls are all kept. `maxAgeMs` is the expiry the tool reported (an
-`maxAgeMs` field, or "auto-expires after N days" in its text), else 30 days.
+`maxAgeMs` field, or "auto-expires after N days" in its text), else 30 days. `durable` is taken
+from the tool input or, as Claude Code reports it, the tool result.
 
 As a reader, `cron_registry.py --list [--json]` prints the crons of live sessions only. A file
 whose session is no longer live (no session record with that id and a running pid in any
@@ -212,14 +213,15 @@ def _handle(event, now=None):
         data.setdefault("sessionId", sid)
         save(sid, data)
         return "deleted" if len(data["crons"]) < len(crons) else "not found"
-    cid = cron_id(event.get("tool_response"))
+    resp = event.get("tool_response")
+    cid = cron_id(resp)
     if not cid:
         _log(f"CronCreate in {sid}: no id in tool response")
         return "no id"
     name, cfg = session_name(sid)
     crons = [c for c in crons if c.get("id") != cid]
     entry = {"id": cid, "cron": inp.get("cron"), "recurring": inp.get("recurring", True) is not False,
-             "durable": bool(inp.get("durable")), "prompt": str(inp.get("prompt") or "")[:PROMPT_CHARS],
+             "durable": bool(inp.get("durable") or (resp.get("durable") if isinstance(resp, dict) else False)), "prompt": str(inp.get("prompt") or "")[:PROMPT_CHARS],
              "createdAt": int(now or time.time())}
     age = max_age_ms(event.get("tool_response"))
     if age:
@@ -252,10 +254,35 @@ def fired(c, now=None):
     return run <= now
 
 
+def _prune_orphan_locks():
+    """Delete lock files with no registry file beside them that no hook run is holding."""
+    for lock in glob.glob(str(CRONS_DIR / "*.lock")):
+        if os.path.exists(lock[:-len(".lock")] + ".json"):
+            continue
+        try:
+            fd = os.open(lock, os.O_RDWR)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            continue  # held by a running hook
+        try:
+            os.unlink(lock)
+        except OSError:
+            pass
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+
 def read_all(live=None, now=None, prune=False):
     """Crons of live sessions: [{"sessionId", "name", "id", "cron", "recurring", "prompt", "createdAt"}]."""
     live = live_sessions() if live is None else live
     out = []
+    if prune:
+        _prune_orphan_locks()
     for f in sorted(glob.glob(str(CRONS_DIR / "*.json"))):
         try:
             d = json.loads(Path(f).read_text())

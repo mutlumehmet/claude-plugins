@@ -155,6 +155,23 @@ class ReaderTests(Base):
         self.assertEqual([r["id"] for r in rows], ["aaaaaaaa"])
         self.assertTrue(rows[0]["durable"])
 
+    def test_durable_from_result_only(self):
+        cr.handle(create(cid="aaaaaaaa", response={"id": "aaaaaaaa", "durable": True, "humanSchedule": "hourly"}))
+        self.assertTrue(cr.load(SID)["crons"][0]["durable"])
+        cr.handle(create(cid="bbbbbbbb", response={"id": "bbbbbbbb", "durable": False}))
+        self.assertFalse(cr.load(SID)["crons"][1]["durable"])
+
+    def test_prune_removes_orphan_lock_but_not_held_one(self):
+        cr.handle(create())
+        cr.handle({"session_id": SID, "tool_name": "CronDelete", "tool_input": {"id": "abcd1234"}})
+        lock = cr.CRONS_DIR / f"{SID}.lock"
+        self.assertTrue(lock.exists())
+        self.assertFalse(cr.path_for(SID).exists())
+        with cr._Lock("held-session"):
+            cr.read_all(live={}, prune=True)
+            self.assertTrue((cr.CRONS_DIR / "held-session.lock").exists())
+        self.assertFalse(lock.exists())
+
     def test_list_output(self):
         cr.handle(create())
         with mock.patch.object(cr, "live_sessions", return_value={SID: {"name": "Lane 7"}}), \
