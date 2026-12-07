@@ -72,6 +72,9 @@ comes back to you. Then leave a note in the row (`waiting on the person: <questi
 result, and check the next row. When the whole queue waits on it, send "waiting on the person:
 <question>" before you stop. Sign-in problems still go to the orchestrator in one message, as in
 Start.
+Answer first: when the person's last input holds a question, answer it as the last text of a turn
+with no tool call after it and open any box in the next turn, or put the whole answer in the
+recommended option's preview (see `conduct`, Questions for the person, step 7).
 
 ## Context
 

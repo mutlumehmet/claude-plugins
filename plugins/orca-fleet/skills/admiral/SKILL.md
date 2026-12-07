@@ -450,6 +450,10 @@ both follows this and makes it work for the fleets:
 5. **Alert the person to boxes elsewhere.** When a session says "waiting on the person", or peers
    shows one `waiting`, tell the person in one line which window holds it and what is stuck behind
    it, in the same turn when other fleets wait on it, else in the next roll-up.
+6. **Answer first.** When the person's last input (a chat message or an option's notes) holds a
+   question, answer it as the last text of a turn with no tool call after it, and open any box in
+   the next turn, or put the whole answer in the recommended option's preview (see `conduct`,
+   Questions for the person, step 7). In focus view, text before a tool call is never shown.
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,

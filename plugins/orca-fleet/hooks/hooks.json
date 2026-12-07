@@ -1,0 +1,17 @@
+{
+  "description": "orca-fleet hooks: answer-first refuses a question box that follows a long answer to the person's question in the same turn",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/answer_first_hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

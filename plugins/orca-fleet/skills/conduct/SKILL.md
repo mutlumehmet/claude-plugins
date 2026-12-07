@@ -24,7 +24,8 @@ references for its topic (the `references` key, Project config) and the person's
 they already speak, act and tell the person in one line instead of asking. No question box opens
 before the project's validator has read the draft question, or, with no validator, before you opened
 each reference yourself; merge, release, email and access yeses, and the setup boxes this plugin's
-own steps prescribe, are excepted (see Questions for the person, steps 1, 5 and 6). Why: an
+own steps prescribe, are excepted (see Questions for the person, steps 1, 5 and 6). Whatever
+the box, an answer the person asked for comes first, in its own turn (step 7). Why: an
 orchestrator put a lane's question to the person 11 seconds after it arrived, without opening the
 reference that already answered it, stated the lane's unchecked sentence as fact, bundled a second
 topic into the same box, and stayed blocked on that box for 56 minutes.
@@ -646,6 +647,16 @@ had already said. So a question is non blocking by default:
    The same gate rejects a state answer whose first line is not the `**Waiting on you**` line of
    `state_answer.py` (see State questions): `state_answer.py --check <draft>` exits 1 on it; rerun
    the script and send its output first.
+7. **The person's question gets a visible answer first.** When the person's last input (a chat
+   message or an option's notes) holds a question, answer it as the last text of a turn with no
+   tool call after it, and open any decision box in the next turn. In focus view (where Claude Code
+   shows the person only a turn's final text), text before a tool call is never shown. The only way
+   to answer and ask in one turn is to put the whole answer in the recommended option's preview.
+   This holds for every box, merge, release, email and access yeses included. The plugin's
+   `answer_first_hook.py` (a PreToolUse hook on AskUserQuestion) refuses a box that follows a long
+   answer to such a question in the same turn. Why: three times a session answered the person's
+   question in text and opened a box in the same turn; the person saw only the box, never the
+   answer.
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,

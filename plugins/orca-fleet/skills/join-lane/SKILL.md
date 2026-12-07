@@ -277,6 +277,9 @@ default:
    rules file asks for with a box skip this gate. If you must wait, first send your reporter one
    line: "waiting on
    the person: <question>", so the orchestrator or Admiral can tell them which window holds it.
+4. **Answer first.** When the person's last input holds a question, answer it as the last text of
+   a turn with no tool call after it and open any box in the next turn, or put the whole answer in
+   the recommended option's preview (see `conduct`, Questions for the person, step 7).
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,
