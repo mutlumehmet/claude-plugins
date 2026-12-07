@@ -17,6 +17,7 @@ HOOK = os.path.join(HERE, "answer_first_hook.py")
 
 LONG = "Here is the answer in full. " * 20  # well over 300 characters
 SHORT = "Yes, it is."
+TURN_END = {"type": "system", "subtype": "turn_duration"}
 
 
 def user(text, **extra):
@@ -84,6 +85,30 @@ class Hook(unittest.TestCase):
         code, _ = self.run_hook([user("Why?"), assistant(SHORT), user("Go ahead."), assistant(LONG)])
         self.assertEqual(code, 0)
 
+    def test_question_words_without_a_question_mark_block(self):
+        for text in ("overall what should be the rule for releases, when to freeze",
+                     "Is the release safe now.", "ok can you check it", "Fine. And does it work on demo",
+                     "so should we wait", "Who owns this", "have you merged it"):
+            code, _ = self.run_hook([user(text), assistant(LONG)])
+            self.assertEqual(code, 2, text)
+
+    def test_why_anywhere_in_a_short_input_blocks(self):
+        text = ("tested if you see cause I asked things in the prompt you shared before why we cut at 16:00 "
+                "and what is in it")
+        code, _ = self.run_hook([user(text), assistant(LONG)])
+        self.assertEqual(code, 2)
+
+    def test_why_inside_a_long_instruction_allows(self):
+        text = "Build the page as agreed. " + "Keep the layout. " * 25 + "That is why we wait for review."
+        self.assertGreater(len(text), 400)
+        code, _ = self.run_hook([user(text), assistant(LONG)])
+        self.assertEqual(code, 0)
+
+    def test_plain_instructions_allow(self):
+        for text in ("Build the page.", "merge it when green", "Island is fine, go ahead", "this is good"):
+            code, _ = self.run_hook([user(text), assistant(LONG)])
+            self.assertEqual(code, 0, text)
+
     def test_box_notes_with_question_block(self):
         code, _ = self.run_hook([user("Start."), box_answer("why not the other option?"), assistant(LONG)])
         self.assertEqual(code, 2)
@@ -98,12 +123,45 @@ class Hook(unittest.TestCase):
         code, _ = self.run_hook([user("Build it."), queued, assistant(LONG)])
         self.assertEqual(code, 2)
 
-    def test_notification_and_meta_lines_are_not_the_person(self):
-        code, _ = self.run_hook([user("Why is it red?"), assistant(LONG),
-                                 user("<task-notification>done?</task-notification>"),
-                                 user("Caveat?", isMeta=True),
-                                 user("Plugin says hi", origin={"kind": "plugin"})])
+    def test_turn_started_by_others_does_not_block(self):
+        for starter in (user("<task-notification>done</task-notification>", origin={"kind": "task-notification"}),
+                        user("Another session says hi", isMeta=True, origin={"kind": "peer"}),
+                        user("<command-message>status</command-message>"),
+                        user("Plugin says hi", origin={"kind": "plugin"})):
+            code, _ = self.run_hook([user("Why is it red?"), assistant(SHORT), TURN_END, starter, assistant(LONG)])
+            self.assertEqual(code, 0, starter)
+
+    def test_text_of_an_earlier_turn_is_not_counted(self):
+        code, _ = self.run_hook([user("Why is it red?"), assistant(LONG), TURN_END,
+                                 user("Note", isMeta=True, origin={"kind": "peer"}), assistant(SHORT)])
+        self.assertEqual(code, 0)
+
+    def test_turn_end_alone_stops_the_walk(self):
+        code, _ = self.run_hook([user("Why?"), assistant(LONG), TURN_END, assistant(LONG)])
+        self.assertEqual(code, 0)
+
+    def test_meta_lines_inside_the_turn_are_skipped(self):
+        code, _ = self.run_hook([user("Why is it red?"), user("Base directory for this skill", isMeta=True),
+                                 user("[Image: source]", isMeta=True), assistant(LONG)])
         self.assertEqual(code, 2)
+
+    def test_compact_summary_is_not_the_person(self):
+        code, _ = self.run_hook([user("Why is it red?"), user("This session is being continued", isCompactSummary=True),
+                                 assistant(LONG)])
+        self.assertEqual(code, 2)
+
+    def test_compact_boundary_ends_the_walk(self):
+        code, _ = self.run_hook([user("Why?"), {"type": "system", "subtype": "compact_boundary"}, assistant(LONG)])
+        self.assertEqual(code, 0)
+
+    def test_interrupt_does_not_hide_a_question(self):
+        code, _ = self.run_hook([user("Why did it stop?"), user("[Request interrupted by user]"), assistant(LONG)])
+        self.assertEqual(code, 2)
+
+    def test_interrupt_ends_counting_of_the_cut_off_turn(self):
+        code, _ = self.run_hook([user("Why did it stop?"), assistant(LONG), user("[Request interrupted by user]"),
+                                 assistant(SHORT)])
+        self.assertEqual(code, 0)
 
     def test_subagent_text_is_not_counted(self):
         side = assistant(LONG)
