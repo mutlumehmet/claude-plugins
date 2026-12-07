@@ -188,6 +188,14 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   person again, and red CI always stops. This is about when a yes already given still holds; the
   rules file still decides who may merge what.
 - **Merged and visible to people?** Add a ledger row (`files.ledger`) for the checkers.
+- **Told means every channel.** When `.claude/orca-strator.json` has `deliveries`, run
+  `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/deliveries.py" check --item <id>` before you move an
+  item to the told stage or past it, or write "told", "replied", "sent" or "closed" about it. Exit 1
+  blocks all of these: record each channel as `<channel>: Sent <time> <proof>`, `Not needed: <the
+  person's words>` or `Held <time> <the person's words>`, and report it per channel ("chat sent,
+  ticket thread HELD"). A hold covers only what the person pressed it on; widening it is a question
+  for the person (see Questions for the person). Why: items were called told after one channel went
+  while another never did.
 - **Job registry:** when `.claude/orca-strator.json` has `jobRegistry` (a description of where the
   project lists everything that runs on its own, for example a Notion data source), every cron,
   loop, timer, watcher or scheduled job you create, change, pause or stop gets its row added or
