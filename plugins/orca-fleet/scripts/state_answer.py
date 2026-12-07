@@ -65,6 +65,9 @@ STATUS_WORDS = ("done", "answered", "closed", "resolved", "dropped")
 OURS = {"me", "us", "ours", "this session", "self"}
 PERSON = {"the person", "person", "you"}
 NOT_RECORDED = "owner not recorded"
+TRUNC = " [...]"  # the end of a row shortened by fit()
+ROW_MAX = 300  # fit() shortens each Waiting on you row to this many characters
+ROW_KEY = 80  # a row matches by its first ROW_KEY characters (a shortened row by what is left)
 
 # section heading (lowercase prefix) -> kind; longer prefixes first
 SECTIONS = [
@@ -295,19 +298,73 @@ def answer(state_path, own_name=None, handoff=None, now=None, people=(), cap=CAP
     return "\n".join(out), 0
 
 
+def _row_key(row):
+    return (row[:-len(TRUNC)] if row.endswith(TRUNC) else row)[:ROW_KEY]
+
+
+def same_row(got, want):
+    """A reply line matches an answer row: the same text, or, for a row of 40 characters or more,
+    the same first ROW_KEY characters (a row shortened by fit() matches by what is left of it)."""
+    key = _row_key(want)
+    return got == want or (len(key) >= 40 and got.startswith(key))
+
+
 def check(reply, expected):
-    """None when the reply starts with the expected Waiting on you block, else the reason."""
+    """None when the reply starts with the expected Waiting on you block, else the reason.
+    The block is its first line and every row before the Source line. The reply's Waiting on you
+    rows are the `- ` lines right after its first line: each expected row must be among them, and
+    none may be added (another session's item listed as waiting on the person is the failure this
+    catches)."""
     got = [l.strip() for l in reply.splitlines() if l.strip()]
-    lines = expected.splitlines()
+    lines = [l for l in expected.splitlines() if l.strip()]
     want = lines[:next((i for i, l in enumerate(lines) if l.startswith("Source: ")), len(lines))]
     if not got:
         return f"the reply is empty, expected {want[0]!r} first"
     if got[0] != want[0]:
         return f"first line is {got[0][:80]!r}, expected {want[0]!r}"
-    missing = [l for l in want[1:] if l not in got]
+    rows = []
+    for l in got[1:]:
+        if not l.startswith("- "):
+            break
+        rows.append(l)
+    missing = [w for w in want[1:] if not any(same_row(g, w) for g in rows)]
     if missing:
         return f"{len(missing)} Waiting on you row(s) left out, first {missing[0][:80]!r}"
+    extra = [g for g in rows if not any(same_row(g, w) for w in want[1:])]
+    if extra:
+        return (f"{len(extra)} Waiting on you row(s) added that are not in this session's state answer, "
+                f"first {extra[0][:80]!r}")
     return None
+
+
+def fit(text, limit, session_id=None):
+    """The answer cut to at most `limit` characters for a hook's context: unchanged when it fits;
+    else the Waiting on you block and the Source line, then a line saying how to get the rest; when
+    that is still too long, each row shortened to ROW_MAX characters ending in TRUNC, and then only
+    as many rows as fit, with a last row counting the ones left out. check() accepts the result."""
+    if len(text) <= limit:
+        return text
+    lines = text.splitlines()
+    i = next((k for k, l in enumerate(lines) if l.startswith("Source: ")), len(lines))
+    head, rows = lines[0], lines[1:i]
+    source = lines[i] if i < len(lines) else ""
+    cmd = "state_answer.py" + (f" --session {session_id}" if session_id else "")
+    tail = [source, f"(In hand, Sent to other sessions and Handed on are left out here: run {cmd} for them.)"]
+
+    def joined(rs):
+        return "\n".join([head] + rs + tail)
+    if len(joined(rows)) <= limit:
+        return joined(rows)
+    rows = [r if len(r) <= ROW_MAX else r[:ROW_MAX - len(TRUNC)] + TRUNC for r in rows]
+    if len(joined(rows)) <= limit:
+        return joined(rows)
+    kept = []
+    for n, r in enumerate(rows):
+        more = f"- ({len(rows) - n} more Waiting on you row(s) not shown: run {cmd})"
+        if len(joined(kept + [r, more])) > limit:
+            return joined(kept + [more])
+        kept.append(r)
+    return joined(kept)
 
 
 def own_state(cwd, session_id=None):

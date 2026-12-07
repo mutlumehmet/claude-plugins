@@ -10,7 +10,11 @@ runs on every prompt. So:
    (`~/.config/orca-strator/records/<sessionId>.json`, see session_record.py) and the prompt is a
    state question, it runs state_answer.py for that session id and gives the output to the session
    as additional context, with the instruction to open the reply with it unchanged. It also writes
-   a marker (`MARKER_DIR/<sessionId>.json`) with the block. Any other prompt clears the marker.
+   a marker (`MARKER_DIR/<sessionId>.json`) with the block. Any other prompt clears the marker,
+   and a marker older than MARKER_TTL is ignored. Claude Code shows the model only a preview of
+   hook context over 10,000 characters, so an answer over CONTEXT_CAP is cut by state_answer.fit:
+   the Waiting on you block and Source line only (rows shortened if needed), with a line naming
+   the command for the rest.
 2. Stop: only when the marker is there, it checks the final reply with state_answer.check (the
    same test as `state_answer.py --check`). The reply passes when it opens with the Waiting on you
    block of the block given at the prompt, of a fresh answer, or of a fresh answer with the
@@ -18,8 +22,8 @@ runs on every prompt. So:
    stderr) at most MAX_BLOCKS times per prompt, so it can never loop. A pass, or the last allowed
    failure, clears the marker.
 
-A state question: the prompt starts with "Where are we?" (the answer-buttons Status button's
-prompt) or is the answer-buttons status command, or the whole prompt, ignoring case and a final
+A state question: the prompt starts with the answer-buttons Status prompt ("Where are we? Give me
+a status in plain English", from its button or its command) or is that command, or the whole prompt, ignoring case and a final
 "?", "." or "!", is one of STATUS_PHRASES.
 
 Never breaks a prompt or a stop: anything it cannot read lets the turn through (exit 0), and errors
@@ -42,15 +46,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I lea
 
 MARKER_DIR = Path("~/.config/orca-strator/state-prompt").expanduser()
 MAX_BLOCKS = 2
-MARKER_TTL = 6 * 3600  # a marker older than this is from a turn that never stopped cleanly
+MARKER_TTL = 30 * 60  # a marker older than this is from a turn that never stopped cleanly
+CONTEXT_CAP = 9000  # Claude Code shows the model only a preview of hook context over 10,000 characters
 TAIL_BYTES = 4 * 1024 * 1024
-BUTTON_PREFIX = "where are we?"
+BUTTON_PREFIX = "where are we? give me a status in plain english"  # answer-buttons Status prompt and command
 COMMANDS = ("/answer-buttons:status",)
 STATUS_PHRASES = {"what's the state", "whats the state", "what is the state", "what are we waiting on",
-                  "where are we", "status"}
+                  "where are we", "status", "what's the status", "whats the status", "what is the status",
+                  "where do we stand"}
 INSTRUCTION = (
     "orca-fleet state hook: this prompt is a state question. Open your reply with the block below, "
-    "verbatim: no heading or text above it, no row reworded, dropped or added. Then add In progress "
+    "verbatim: no heading or text above it, no row reworded, dropped or added (a row ending in ' [...]' "
+    "was shortened: copy it as given). Then add In progress "
     "and Next only from your own rows (your state file, your own lanes); never list another "
     "session's or fleet's items as waiting on the person. Any button or format the prompt asks for "
     "applies below the block. A Stop check compares the start of your reply with this block.")
@@ -109,7 +116,7 @@ def state_of(session_id, cwd):
 
 
 def build(session_id, cwd, with_handoff=False):
-    """The state answer text for this session, or None when it has no state file."""
+    """The state answer for this session, cut to fit the hook context cap, or None without a state file."""
     import state_answer as sa
     found = state_of(session_id, cwd)
     if not found:
@@ -119,7 +126,7 @@ def build(session_id, cwd, with_handoff=False):
     if with_handoff and not note:
         return None
     text, _ = sa.answer(path, name, note, people=sa.person_names(rcwd))
-    return text
+    return sa.fit(text, CONTEXT_CAP - len(INSTRUCTION) - 2, session_id)
 
 
 def on_prompt(data):
@@ -182,14 +189,15 @@ def last_reply(path):
 
 
 def on_stop(data):
-    """None to let the stop through, or the reason to block it."""
-    import state_answer as sa
+    """None to let the stop through, or the reason to block it. Most stops have no marker: they
+    read one missing file and return, before anything else is imported."""
     sid = data.get("session_id")
     if not sid:
         return None
     marker = read_marker(sid)
     if not marker:
         return None
+    import state_answer as sa
     if int(time.time()) - int(marker.get("at") or 0) > MARKER_TTL:
         clear_marker(sid)
         return None

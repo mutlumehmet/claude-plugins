@@ -13,7 +13,9 @@ short and without quotes, on the row or an indented line under it:
 - `to: <session>`: the question or work went to another session (an orchestrator, a lane, a
   checker), which answers it. Prints under "Sent to other sessions", never as waiting on you.
 - `owner: <who>`: the row belongs to another session, fleet, release or reviewer and prints under
-  "Handed on, not ours:", in any section (Waiting on their yes too), whatever the value's case. `owner: the person` (or a name in `stateFile.personNames`) with
+  "Handed on, not ours:", in any section (Waiting on their yes too), whatever the value's case
+  (`owner: release` and `owner: a reviewer` too). `owner: the person` (or a name in `stateFile.personNames`, also with a note in brackets
+  after it; set that config key, or a row keyed with the person's own name is handed on) with
   `resumes:` prints under Waiting on you: the person is never handed on. This session or its
   predecessor (an earlier `#n`) needs no owner key.
 The role skill's owner rules decide which key a row gets. Rows without keys still print: a row in

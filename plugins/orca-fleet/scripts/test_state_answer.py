@@ -359,12 +359,14 @@ class PromptHook(unittest.TestCase):
         return out
 
     def test_prompt_match(self):
-        for p in ("Where are we? Give me a status in plain English", "what's the state?", "What is the state",
-                  "what are we waiting on?", "where are we", "Status", "status.", "What\u2019s the state?",
-                  "/answer-buttons:status"):
+        for p in ("Where are we? Give me a status in plain English, in the same language as before",
+                  "what's the state?", "What is the state", "what are we waiting on?", "where are we", "Status",
+                  "status.", "What\u2019s the state?", "/answer-buttons:status", "what's the status?",
+                  "Where do we stand?"):
             self.assertTrue(sph.is_status_prompt(p), p)
         for p in ("status of PR 12?", "what's the state of the build?", "fix the status page", "",
-                  "we are where we were", None):
+                  "we are where we were", None, "Where are we? I think the deploy broke, check it",
+                  "where are we on the import?"):
             self.assertFalse(sph.is_status_prompt(p), p)
 
     def test_status_prompt_injects_block_and_marker(self):
@@ -439,6 +441,75 @@ class PromptHook(unittest.TestCase):
         given = self.expected()
         self.state.write_text(NEW_FORMAT + "\n## Waiting on their yes\n- \"Reply yes to ship it\" | resumes: item-90\n")
         self.assertIsNone(self.stop(given))  # the block given at the prompt still counts
+
+    def test_check_fails_on_added_waiting_rows(self):
+        self.prompt("where are we?")
+        exp = self.expected().splitlines()
+        i = next(k for k, l in enumerate(exp) if l.startswith("Source: "))
+        reply = "\n".join(exp[:i] + ["- Orchestrator data #2 merge of PR 9 (their fleet)"] + exp[i:])
+        r = self.stop(reply)
+        self.assertIn("added that are not in this session's state answer", r)
+        self.assertIn("added", sa.check(reply, self.expected()))
+        empty, _ = sa.answer(self._write(""), NAME, None)
+        self.assertIn("added", sa.check(sa.NOTHING + "\n- another fleet's ask", empty))
+
+    def _write(self, text):
+        p = self.dir / "other.md"
+        p.write_text(text)
+        return p
+
+    def test_marker_ttl(self):
+        self.prompt("where are we?")
+        m = sph.read_marker(SID)
+        m["at"] -= sph.MARKER_TTL + 5
+        sph.write_marker(SID, m)
+        self.assertIsNone(self.stop("wrong"))
+        self.assertFalse(sph.marker_path(SID).exists())
+        self.assertLessEqual(sph.MARKER_TTL, 30 * 60)
+
+    def test_stop_without_marker_imports_nothing(self):
+        with mock.patch.dict(sys.modules, {"state_answer": None}):  # an import would raise
+            self.assertIsNone(self.stop("anything"))
+
+    def big_state(self, n, width):
+        rows = "".join(f"- row {i:03d} " + "x" * width + f" | resumes: item-{i}\n" for i in range(n))
+        self.state.write_text("## Waiting on their yes\n" + rows + "## Work in flight\n"
+                              + "".join(f"- step {i} " + "y" * 800 + "\n" for i in range(60)))
+
+    def test_over_cap_keeps_waiting_block_only(self):
+        self.big_state(5, 100)
+        full = self.expected()
+        self.assertGreater(len(full), 10000)
+        ctx = self.prompt("where are we?")["hookSpecificOutput"]["additionalContext"]
+        self.assertLessEqual(len(ctx), sph.CONTEXT_CAP)
+        self.assertIn("- row 004", ctx)
+        self.assertNotIn("step 1", ctx)
+        self.assertIn(f"run state_answer.py --session {SID}", ctx)
+        injected = sph.read_marker(SID)["expected"]
+        self.assertIsNone(self.stop(injected + "\n**In progress**\n- x"))
+
+    def test_over_cap_shortens_long_rows(self):
+        self.big_state(20, 1000)
+        ctx = self.prompt("where are we?")["hookSpecificOutput"]["additionalContext"]
+        self.assertLessEqual(len(ctx), sph.CONTEXT_CAP)
+        injected = sph.read_marker(SID)["expected"]
+        rows = [l for l in injected.splitlines() if l.startswith("- row")]
+        self.assertEqual(len(rows), 20)
+        self.assertTrue(all(len(r) <= sa.ROW_MAX and r.endswith(sa.TRUNC) for r in rows))
+        self.assertIsNone(self.stop(injected))
+        self.prompt("where are we?")
+        full = self.expected()  # the full rows also pass: they start with the shortened ones
+        self.assertIsNone(self.stop(full))
+        self.prompt("where are we?")
+        self.assertIn("left out", self.stop("\n".join(injected.splitlines()[:5])))
+
+    def test_over_cap_drops_rows_that_do_not_fit(self):
+        self.big_state(60, 1000)
+        ctx = self.prompt("where are we?")["hookSpecificOutput"]["additionalContext"]
+        self.assertLessEqual(len(ctx), sph.CONTEXT_CAP)
+        injected = sph.read_marker(SID)["expected"]
+        self.assertRegex(injected, r"- \(\d+ more Waiting on you row\(s\) not shown: run state_answer.py --session ")
+        self.assertIsNone(self.stop(injected))
 
     def test_main_never_crashes(self):
         for stdin in ("", "not json", "[]", '{"hook_event_name": "Stop"}', '{"hook_event_name": "UserPromptSubmit"}'):

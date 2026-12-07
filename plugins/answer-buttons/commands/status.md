@@ -1,7 +1,7 @@
 ---
 description: Ask where things stand and where Claude left off
 ---
-Where are we? Give me a status in plain English, in the same language as before, built from this conversation and from this session's own notes or state files if it keeps any (not from guesses about other sessions):
+Where are we? Give me a status in plain English, in the same language as before, built from your own state rows (the hook block, if a hook gave you one) and this conversation, and from this session's own notes or state files if it keeps any (not from guesses about other sessions):
 
 1. **In short:** one or two sentences on what we are working on and where it stands.
 2. **Waiting on you:** one bullet per thing that needs my answer, decision or action: what it is, what is held until I act, and the exact word to reply or the click to make. If nothing, write "Nothing is waiting on you."
