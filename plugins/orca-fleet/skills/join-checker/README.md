@@ -4,7 +4,7 @@ Part of [`orca-fleet`](../../README.md), an Orca Strator plugin.
 
 ![orca-fleet: conduct runs the fleet and its crons, lanes and checkers report to it, and a session near full context hands over to a fresh one](../../../../docs/images/orca-fleet-flow.png)
 
-Makes this session a checker: it works through the preview ledger oldest first, checks each merged change once where the row says, as the project's test accounts, writes pass or fail with what it saw, and reports fails to the orchestrator at once.
+Makes this session a checker: it works through the preview ledger oldest first, checks each merged change once where the row says, as the project's test accounts, compares the live screen (and the step before and after it) with the row's Source (the design, the person's own words or the original report, never the PR text), writes pass or fail with the screenshot pair in Compared, runs `scripts/ledger_check.py check`, and reports fails to the orchestrator at once. On request it rehearses a whole session guide on the config's `fixtures` and records a `Rehearsal:` row.
 
 ## Use
 

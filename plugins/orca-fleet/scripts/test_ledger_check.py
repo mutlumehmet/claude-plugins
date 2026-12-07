@@ -54,20 +54,45 @@ class Check(unittest.TestCase):
         self.assertEqual(code, 1)
 
     def test_pr_body_source_fails(self):
-        for src in ("PR body", "the PR description", "#2051", "PR #2051", "pull request text"):
+        for src in ("PR body", "the PR description", "#2051", "PR #2051", "pull request text", "see PR",
+                    "see PR #12", "the pull request", "per the PR", "PR 12 description",
+                    "https://github.com/o/r/pull/12", "row text", "expected result in the row"):
             code, out = ledger_check.run_check(ledger(f"| #12 | 7 Dec | x | {src} | a vs b | C | pass |"))
             self.assertEqual(code, 1, src)
-            self.assertIn("pull request text", out["problems"][0]["problem"], src)
+            self.assertIn("pull request or the row", out["problems"][0]["problem"], src)
 
     def test_source_mentioning_a_pr_with_more_is_fine(self):
         code, out = ledger_check.run_check(
-            ledger("| #12 | 7 Dec | x | Ryan's words, chat 7 Dec 09:12 (also see PR #12) | a vs b | C | pass |"))
+            ledger("| #12 | 7 Dec | x | the person's words, chat 7 Dec 09:12 (also see PR #12) | a vs b | C | pass |"))
         self.assertEqual(code, 0, out)
 
     def test_blank_compared_fails(self):
         code, out = ledger_check.run_check(ledger("| #12 | 7 Dec | x | design.html | - | C | pass |"))
         self.assertEqual(code, 1)
         self.assertIn("Compared is blank", out["problems"][0]["problem"])
+
+    def test_weak_compared_fails(self):
+        for c in ("yes", "none taken", "OK"):
+            code, out = ledger_check.run_check(ledger(f"| #12 | 7 Dec | x | design.html | {c} | C | pass |"))
+            self.assertEqual(code, 1, c)
+
+    def test_pass_spellings_are_gated(self):
+        for r in ("**PASS**", "full PASS", "Passed on staging", "\u2705", "OK", "\u2705 pass"):
+            code, _ = ledger_check.run_check(ledger(f"| #12 | 7 Dec | x |  |  | C | {r} |"))
+            self.assertEqual(code, 1, r)
+
+    def test_partly_is_not_a_pass(self):
+        code, out = ledger_check.run_check(ledger("| #12 | 7 Dec | x |  |  | C | partly pass: 2 of 3 |"))
+        self.assertEqual(code, 0, out)
+
+    def test_unescaped_pipe_is_reported(self):
+        code, out = ledger_check.run_check(ledger("| #12 | 7 Dec | run `a | b` | design.html | a vs b | C | pass |"))
+        self.assertEqual(code, 1)
+        self.assertIn("more cells than the header", out["problems"][0]["problem"])
+
+    def test_escaped_pipe_is_fine(self):
+        code, out = ledger_check.run_check(ledger("| #12 | 7 Dec | run `a \\| b` | design.html | a vs b | C | pass |"))
+        self.assertEqual(code, 0, out)
 
     def test_fail_and_open_rows_are_not_gated(self):
         code, out = ledger_check.run_check(ledger("| #12 | 7 Dec | x |  |  | C | fail: header misaligned |",
@@ -90,22 +115,22 @@ class Check(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
-REH = "| Rehearsal: Ryan beta session 2026-12-07 10:00 | 7 Dec | session guide 1-24 on fixtures | session-guide.md + design | shots/reh/ (24 pairs) | Checker A | pass |"
+REH = "| Rehearsal: pilot session 2026-12-07 10:00 | 7 Dec | session guide 1-24 on fixtures | session-guide.md + design | shots/reh/ (24 pairs) | Checker A | pass |"
 NOW = ledger_check.parse_now("2026-12-07T18:00Z")
 
 
 class Rehearsal(unittest.TestCase):
     def test_fresh_rehearsal_ok(self):
-        code, out = ledger_check.run_rehearsal(ledger(GOOD, REH), "ryan beta session", 12, NOW)
+        code, out = ledger_check.run_rehearsal(ledger(GOOD, REH), "pilot session", 12, NOW)
         self.assertEqual(code, 0, out)
 
     def test_stale_rehearsal_refused(self):
-        code, out = ledger_check.run_rehearsal(ledger(REH), "Ryan beta session", 6, NOW)
+        code, out = ledger_check.run_rehearsal(ledger(REH), "pilot session", 6, NOW)
         self.assertEqual(code, 1)
-        self.assertIn("older than", out["candidates"][0]["reasons"][0])
+        self.assertIn("older than", " ".join(out["candidates"][0]["reasons"]))
 
     def test_missing_rehearsal_refused(self):
-        code, out = ledger_check.run_rehearsal(ledger(GOOD), "Ryan beta session", 12, NOW)
+        code, out = ledger_check.run_rehearsal(ledger(GOOD), "pilot session", 12, NOW)
         self.assertEqual(code, 1)
         self.assertEqual(out["problem"], "no Rehearsal row for this session")
 
@@ -115,13 +140,31 @@ class Rehearsal(unittest.TestCase):
 
     def test_failed_rehearsal_refused(self):
         code, out = ledger_check.run_rehearsal(ledger(REH.replace("| pass |", "| fail: step 7 |")),
-                                               "Ryan beta session", 12, NOW)
+                                               "pilot session", 12, NOW)
         self.assertEqual(code, 1)
         self.assertIn("result is not a pass", out["candidates"][0]["reasons"])
 
+    def test_newer_fail_cancels_older_pass(self):
+        later = REH.replace("10:00", "16:00").replace("| pass |", "| fail: step 7 |")
+        code, out = ledger_check.run_rehearsal(ledger(REH, later), "pilot session", 12, NOW)
+        self.assertEqual(code, 1)
+        self.assertIn("latest rehearsal", " ".join(c for x in out["candidates"] for c in x["reasons"]))
+
+    def test_session_name_must_match_whole(self):
+        for name in ("p", "pilot", "pilot session 2"):
+            code, _ = ledger_check.run_rehearsal(ledger(REH), name, 12, NOW)
+            self.assertEqual(code, 1, name)
+        code, _ = ledger_check.run_rehearsal(ledger(REH), "", 12, NOW)
+        self.assertEqual(code, 2)
+
+    def test_bad_date_is_a_reason_not_a_crash(self):
+        code, out = ledger_check.run_rehearsal(ledger(REH.replace("2026-12-07", "2026-13-40")), "pilot session", 12, NOW)
+        self.assertEqual(code, 1)
+        self.assertIn("not a real", out["candidates"][0]["reasons"][0])
+
     def test_rehearsal_without_compared_refused(self):
         row = REH.replace("shots/reh/ (24 pairs)", "")
-        code, _ = ledger_check.run_rehearsal(ledger(row), "Ryan beta session", 12, NOW)
+        code, _ = ledger_check.run_rehearsal(ledger(row), "pilot session", 12, NOW)
         self.assertEqual(code, 1)
 
 
@@ -137,11 +180,20 @@ class Cli(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.assertEqual(ledger_check.main(["check", "--project", d]), 0)
-                self.assertEqual(ledger_check.main(["rehearsal", "--project", d, "--session", "Ryan beta session",
+                self.assertEqual(ledger_check.main(["rehearsal", "--project", d, "--session", "pilot session",
                                                     "--now", "2026-12-07T12:00Z"]), 0)
-                self.assertEqual(ledger_check.main(["rehearsal", "--project", d, "--session", "Ryan beta session",
+                self.assertEqual(ledger_check.main(["rehearsal", "--project", d, "--session", "pilot session",
                                                     "--now", "2026-12-09T12:00Z"]), 1)
             self.assertIn("NOT READY", buf.getvalue())
+
+    def test_bad_now_is_exit_2(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "l.md")
+            with open(path, "w") as f:
+                f.write(ledger(REH))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ledger_check.main(["rehearsal", "--ledger", path, "--session", "pilot session",
+                                                    "--now", "yesterday"]), 2)
 
     def test_missing_config_is_exit_2(self):
         with tempfile.TemporaryDirectory() as d:

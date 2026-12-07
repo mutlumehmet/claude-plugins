@@ -73,7 +73,7 @@ before. Lanes read the entries for their topic when they start.
 
 **`designSources`** (optional) maps a piece of work (a label such as `checkout-v2`) to the
 artefacts its screens must match: design files, design links, sample spreadsheets or documents the
-person gave. They are the `Source` a checker compares against (Preview ledger), and the input to a
+person gave. They are the `Source` a checker compares against (the preview ledger's Source column), and the input to a
 brief's design coverage table (Starting and closing lanes). Example:
 `"designSources": {"checkout-v2": ["design/checkout-v2.html", "https://example.com/design/abc"]}`.
 

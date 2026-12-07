@@ -21,8 +21,12 @@ Usage:
     ledger_check.py rehearsal --session NAME [--project DIR] [--ledger PATH]
                     [--max-age-hours 12] [--now ISO] [--json]
 
+A result cell counts as a pass when it says pass (passed, PASS, **PASS**), OK or a tick mark, and
+does not also say fail, partly, partial, not passed, open, blocked or pending.
+
 `check`: every pass in a table that has Source and Compared columns must fill both, and Source must
-not be the pull request text ("PR body", "PR description", or only a PR number). The newest table
+not be only the pull request or the row's own text ("see PR #12", "PR description", a pull
+request link, "expected result in the row"). Compared must name evidence, not "yes" or "none". The newest table
 (the last one with a Result or Verdict column) must have both columns, because that is where new
 rows go; older tables without them are counted as legacy and not gated. Exit 0: clean. Exit 1: at
 least one problem, listed. Exit 2: no config or ledger, or no table with a result column.
@@ -34,7 +38,8 @@ it as one ledger row whose first non-empty cell reads
     Rehearsal: <session name> <YYYY-MM-DD HH:MM>     (UTC)
 
 with a pass result and Source and Compared filled. Exit 0 when such a row exists for the session
-and is no older than --max-age-hours (default 12). Exit 1 otherwise, with the reason. Exit 2 as
+(the session name matched whole, case and spacing ignored), is the latest rehearsal row for it, and
+is no older than --max-age-hours (default 12). A newer failed rehearsal cancels an older pass. Exit 1 otherwise, with the reason. Exit 2 as
 for check.
 """
 
@@ -49,11 +54,19 @@ sys.dont_write_bytecode = True
 
 RESULT_HEADERS = ("result", "verdict")
 BLANK = re.compile(r"^\s*(?:|-+|\u2014|\u2013|n/?a|none|tbd|todo|\?|<[^>]*>)\s*$", re.I)
-PR_TEXT = re.compile(
-    r"(?i)\bPR\s+(?:body|text|description|summary)\b|\bpull request\s+(?:body|text|description)\b"
-    r"|^\s*(?:the\s+)?(?:PR\s*)?#?\d+\s*$|^\s*(?:the\s+)?PR\s*$"
+# Mentions of the PR or of the ledger row itself. A Source made only of these (plus filler words)
+# is the author's own description, not a source.
+SELF_REF = re.compile(
+    r"(?i)https?://\S*/pull/\d+\S*|\bpull\s+requests?\b|\bPRs?\b\s*#?\d*|#\d+"
+    r"|\b(?:the\s+)?row(?:'s)?\s+(?:text|own text)\b|\bexpected\s+result(?:\s+in\s+the\s+row)?\b"
+    r"|\bthe\s+row\b"
 )
-PASS = re.compile(r"^\W*pass(?:ed)?\b", re.I)
+FILLER = re.compile(r"(?i)\b(?:see|per|as|in|on|of|the|a|its|it|from|body|text|description|summary|title|"
+                    r"and|also|said|says|written|above|below|here|this|that|according|to)\b")
+WEAK_EVIDENCE = re.compile(r"(?i)^\s*(?:yes|no|ok|okay|done|checked|looked|fine|same|matches|none(?:\s+taken)?|"
+                           r"not\s+taken|see\s+above|as\s+expected)\W*$")
+NOT_PASS = re.compile(r"(?i)\b(?:fail(?:ed|s)?|partly|partial(?:ly)?|not\s+pass(?:ed)?|open|blocked|pending)\b")
+PASS = re.compile(r"(?i)\bpass(?:ed|es)?\b|^\W*ok\b|\u2705|\u2714")
 REHEARSAL = re.compile(r"^\s*\**\s*Rehearsal\s*:\s*(.+?)\s+(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})\b", re.I)
 
 
@@ -139,11 +152,25 @@ def result_tables(text):
     return out
 
 
+def is_pass(value):
+    v = value.replace("*", "").replace("`", "")
+    return bool(PASS.search(v)) and not NOT_PASS.search(v)
+
+
 def source_problem(value):
     if BLANK.match(value):
         return "Source is blank"
-    if PR_TEXT.search(value):
-        return "Source is the pull request text, not the design, the person's words or the original report"
+    rest = FILLER.sub(" ", SELF_REF.sub(" ", value))
+    if not re.search(r"\w", rest):
+        return "Source is the pull request or the row's own text, not the design, the person's words or the original report"
+    return None
+
+
+def compared_problem(value):
+    if BLANK.match(value):
+        return "Compared is blank (no screenshot pair or measurement, source against live)"
+    if WEAK_EVIDENCE.match(value):
+        return "Compared names no evidence (give the screenshot pair or the measurement, source against live)"
     return None
 
 
@@ -166,7 +193,12 @@ def run_check(text):
     for t in tables:
         gated = t["source"] is not None and t["compared"] is not None
         for lineno, cells in t["rows"]:
-            if not PASS.match(cell(cells, t["result"])):
+            if len(cells) > len(t["header"]) and gated and any(is_pass(c) for c in cells):
+                problems.append({"line": lineno, "row": row_label(cells),
+                                 "problem": "row has more cells than the header (an unescaped | in a cell?); "
+                                            "escape it as \\| so the row can be read"})
+                continue
+            if not is_pass(cell(cells, t["result"])):
                 continue
             if not gated:
                 legacy += 1
@@ -175,10 +207,14 @@ def run_check(text):
             sp = source_problem(cell(cells, t["source"]))
             if sp:
                 problems.append({"line": lineno, "row": row_label(cells), "problem": sp})
-            if BLANK.match(cell(cells, t["compared"])):
-                problems.append({"line": lineno, "row": row_label(cells),
-                                 "problem": "Compared is blank (no screenshot pair or measurement, source against live)"})
+            cp = compared_problem(cell(cells, t["compared"]))
+            if cp:
+                problems.append({"line": lineno, "row": row_label(cells), "problem": cp})
     return (1 if problems else 0), {"passes_checked": passes, "legacy_passes": legacy, "problems": problems}
+
+
+def norm(s):
+    return re.sub(r"\s+", " ", s or "").strip().lower()
 
 
 def parse_now(s):
@@ -192,17 +228,24 @@ def run_rehearsal(text, session, max_age_hours, now):
     tables = result_tables(text)
     if not tables:
         return 2, {"error": "no table with a Result or Verdict column"}
-    want = session.strip().lower()
+    want = norm(session)
+    if not want:
+        return 2, {"error": "--session is empty"}
     seen = []
     for t in tables:
         for lineno, cells in t["rows"]:
             first = next((c for c in cells if c.strip()), "")
             m = REHEARSAL.match(first)
-            if not m or want not in m.group(1).strip().lower():
+            if not m or norm(m.group(1)) != want:
                 continue
-            when = datetime.strptime(m.group(2).replace("T", " "), "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+            try:
+                when = datetime.strptime(m.group(2).replace("T", " "), "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+            except ValueError:
+                seen.append({"line": lineno, "when": m.group(2), "ok": False, "at": None,
+                             "reasons": ["date is not a real YYYY-MM-DD HH:MM"]})
+                continue
             reasons = []
-            if not PASS.match(cell(cells, t["result"])):
+            if not is_pass(cell(cells, t["result"])):
                 reasons.append("result is not a pass")
             if t["source"] is None or t["compared"] is None:
                 reasons.append("row is in a table without Source and Compared columns")
@@ -210,17 +253,23 @@ def run_rehearsal(text, session, max_age_hours, now):
                 sp = source_problem(cell(cells, t["source"]))
                 if sp:
                     reasons.append(sp)
-                if BLANK.match(cell(cells, t["compared"])):
-                    reasons.append("Compared is blank")
+                cp = compared_problem(cell(cells, t["compared"]))
+                if cp:
+                    reasons.append(cp)
             age = now - when
             if age > timedelta(hours=max_age_hours):
                 reasons.append(f"older than {max_age_hours}h ({age.total_seconds() / 3600:.1f}h)")
             if age < timedelta(minutes=-5):
                 reasons.append("time is in the future")
-            seen.append({"line": lineno, "when": m.group(2), "ok": not reasons, "reasons": reasons})
-    good = [s for s in seen if s["ok"]]
-    if good:
-        return 0, {"session": session, "rehearsal": good[-1]}
+            seen.append({"line": lineno, "when": m.group(2), "ok": not reasons, "at": when, "reasons": reasons})
+    dated = [x for x in seen if x["at"] is not None and x["at"] <= now + timedelta(minutes=5)]
+    latest = max(dated, key=lambda x: (x["at"], x["line"])) if dated else None
+    for x in seen:
+        x.pop("at", None)
+    if latest and latest["ok"]:
+        return 0, {"session": session, "rehearsal": latest}
+    if latest:
+        latest["reasons"].insert(0, "this is the latest rehearsal and it does not pass")
     return 1, {"session": session, "rehearsal": None, "candidates": seen,
                "problem": "no fresh passing Rehearsal row for this session" if seen
                else "no Rehearsal row for this session"}
@@ -241,6 +290,11 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     loaded, err = load_ledger(args)
+    if not err and args.cmd == "rehearsal":
+        try:
+            now = parse_now(args.now)
+        except ValueError:
+            err = f"--now is not an ISO time: {args.now}"
     if err:
         code, out = 2, {"error": err}
     else:
@@ -248,7 +302,7 @@ def main(argv=None):
         if args.cmd == "check":
             code, out = run_check(text)
         else:
-            code, out = run_rehearsal(text, args.session, args.max_age_hours, parse_now(args.now))
+            code, out = run_rehearsal(text, args.session, args.max_age_hours, now)
         out["ledger"] = path
 
     if args.json:
