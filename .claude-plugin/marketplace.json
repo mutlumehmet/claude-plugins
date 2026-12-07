@@ -28,7 +28,7 @@
     {
       "name": "answer-buttons",
       "source": "./plugins/answer-buttons",
-      "description": "Five small buttons under Claude's last answer: Plain English, Shorter, Plain & short, Status, and Recommend"
+      "description": "Five small buttons under Claude's last answer: Plain English, Shorter, Plain & short, Status, and Prompt (turns the answer into a question box)"
     },
     {
       "name": "skill-stats",

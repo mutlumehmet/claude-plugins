@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 // @ts-ignore: the test kit loads .tsx paths; tsc wants allowImportingTsExtensions
-import { isLastBlock, PLAIN_ARGS, PLAIN_PROMPT, PLAIN_SHORT_ARGS, PLAIN_SHORT_PROMPT, SHORTER_PROMPT, STATUS_PROMPT, RECOMMEND_PROMPT } from '../hooks/register.tsx'
+import { isLastBlock, PLAIN_ARGS, PLAIN_PROMPT, PLAIN_SHORT_ARGS, PLAIN_SHORT_PROMPT, SHORTER_PROMPT, STATUS_PROMPT, PROMPT_PROMPT } from '../hooks/register.tsx'
 
 const ANSWER = 'First block.\n\nLast block of the answer.'
 
@@ -51,10 +51,15 @@ test('the last block gets all five buttons, and each sends its prompt when no sk
     await ui.press({ key: 'shorter' })
     await ui.press({ key: 'plain-short' })
     await ui.press({ key: 'status' })
-    await ui.press({ key: 'recommend' })
+    expect(await ui.find({ key: 'recommend' })).toBeUndefined()
+    await ui.press({ key: 'prompt' })
     await ui.unmount()
   }
-  expect(submitted).toEqual([PLAIN_PROMPT, SHORTER_PROMPT, PLAIN_SHORT_PROMPT, STATUS_PROMPT, RECOMMEND_PROMPT, PLAIN_PROMPT, SHORTER_PROMPT, PLAIN_SHORT_PROMPT, STATUS_PROMPT, RECOMMEND_PROMPT])
+  expect(PROMPT_PROMPT).toContain('AskUserQuestion')
+  expect(PROMPT_PROMPT).toContain('(Recommended)')
+  expect(PROMPT_PROMPT).toContain('Why recommended:')
+  expect(PROMPT_PROMPT).toContain('no decision')
+  expect(submitted).toEqual([PLAIN_PROMPT, SHORTER_PROMPT, PLAIN_SHORT_PROMPT, STATUS_PROMPT, PROMPT_PROMPT, PLAIN_PROMPT, SHORTER_PROMPT, PLAIN_SHORT_PROMPT, STATUS_PROMPT, PROMPT_PROMPT])
 })
 
 test('an earlier block gets no buttons', async ($, on) => {
