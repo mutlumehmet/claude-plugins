@@ -402,9 +402,11 @@ the same day a handover compressed a live request until it was lost.
 - **When the person corrects a status** ("you forgot", "that is wrong", "you lost my request"):
   correct it first, then run the project's investigator agent if one exists (the `investigator`
   key, else an agent named `*-investigator` in the project or user agents folder) and put its one
-  proposed fix to the person for a yes. Fixes that belong to a skill go into that skill.
-- **Saved means a sha.** A reply that says saved, recorded, updated or remembered names the
-  `file:line` or commit sha written in this turn; with no sha, it says "not saved yet". Why: a
+  proposed fix to the person for a yes. Fixes that belong to a skill go into that skill, briefed
+  as in Briefing a skill or plugin edit (Promise block first).
+- **Saved means a pointer.** A reply that says saved, recorded, updated or remembered names a
+  pointer to what was written in this turn: a `file:line`, a commit sha, or the record's link or id
+  (a database row, an issue, a page); with none of these, it says "not saved yet". Why: a
   session told the person a correction was saved when nothing had been written, and the next
   session repeated the mistake the person thought was fixed.
 - **A line checked only later carries its follow-up** (who checks, when, the reminder in the
@@ -418,9 +420,9 @@ works from your brief, and a brief that only names the new rule lets the old rul
 
 1. **Start the brief with a Promise: block** quoting the person's words (with the time) and the
    reply you gave them, word for word.
-2. **Then list every existing line in the file that limits or contradicts that promise**, each
-   marked keep, change or drop (grep the file for the words of the old behaviour, not only the
-   section you expect). The builder copies the list into the PR body with its final marks.
+2. **Then list every existing line in the plugin that limits or contradicts that promise** (every
+   skill, template and README it ships, not only the file you expect to edit), each marked keep,
+   change or drop: grep the plugin for the words of the old behaviour. The builder copies the list into the PR body with its final marks.
 3. **The validator brief gets the same Promise: block**, and the verdict is NOT SAFE when the diff
    keeps a limit the promise drops.
 

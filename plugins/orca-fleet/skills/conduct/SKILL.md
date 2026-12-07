@@ -30,8 +30,9 @@ orchestrator put a lane's question to the person 11 seconds after it arrived, wi
 reference that already answered it, stated the lane's unchecked sentence as fact, bundled a second
 topic into the same box, and stayed blocked on that box for 56 minutes.
 
-**Saved means a sha.** A reply that says saved, recorded, updated or remembered names the
-`file:line` or commit sha written in this turn; with no sha, it says "not saved yet". Why: a
+**Saved means a pointer.** A reply that says saved, recorded, updated or remembered names a
+pointer to what was written in this turn: a `file:line`, a commit sha, or the record's link or id
+(a database row, an issue, a page); with none of these, it says "not saved yet". Why: a
 session told the person a correction was saved when nothing had been written, and the next
 session repeated the mistake the person thought was fixed.
 
@@ -214,7 +215,12 @@ Pick `<N>` as the next number no live session and no orders entry uses, across e
 project (lane numbers stay unique project wide, so `Lane 38` is always one lane). With several
 fleets, claim it first: `fleets.py claim lane <N> --by "<your name>" --fleet <id>`. Write the brief
 first from `templates/brief.md` (what to build, its Done when list, the rules that bind it, where
-to report), then add an orders entry: "Lane <N>
+to report). When the lane's job is a skill or plugin edit, fill the brief's `## Promise` slot: the
+person's words (with the time) and the reply you gave them, then every existing line in that plugin
+(every skill, template and README it ships; grep the plugin) that limits or contradicts the
+promise, each marked keep, change or drop. The lane copies that list into its PR body, the
+validator brief carries the same block, and the verdict is NOT SAFE when the diff keeps a limit
+the promise drops. Then add an orders entry: "Lane <N>
 · <label> started: <job>".
 
 **Close** a lane of your own fleet when it has handed over (as soon as its successor reports in), when
@@ -341,7 +347,9 @@ down at the start, and checked at the end, catches both.
    status first, then run the project's investigator agent if one exists (the `investigator` key in
    `.claude/orca-strator.json`, else an agent named `*-investigator` in the project or user agents
    folder), and pass its proposed fix to the person for a yes. Without one, say in one line what was
-   missed and which source would have caught it.
+   missed and which source would have caught it. When the fix is a skill or plugin edit, its brief
+   starts with the Promise block (Starting and closing lanes: the person's words, your reply, and
+   every limiting line in the plugin marked keep, change or drop).
 7. **A line that can only be checked later carries its follow-up, in the same message as the proposal.** For a trial, a pilot, a 'revert if' or anything judged after a wait, the Done when list ends with one line: `Checked on <date> by <role>, reminder in <the person's calendar event + task>, figures from <script or query>, written in <open item id> and <the role's state file>`. Do not ask for a yes on a proposal whose list lacks this line. No session's memory or timer counts as the reminder: both die with the session.
    Why: a trial of compacting the Admiral instead of handing it over was proposed with six measures
    but no owner, no check date and no reminder, so nothing would have judged it once the proposing

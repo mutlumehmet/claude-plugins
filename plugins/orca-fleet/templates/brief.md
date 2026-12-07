@@ -8,6 +8,15 @@ Start with `/orca-fleet:join-lane <this file>` (or `/orca-fleet:conduct --fleet 
 ## Reports to
 <`orchestrator <name>`, `parent "<title>" uds:<address> session:<id>`, or `independent`>
 
+## Promise
+<Only when this brief is a skill or plugin edit; otherwise delete this section.>
+The person's words (<time>): "<quote>"
+The reply they were given (<time>): "<quote>"
+Lines in the plugin that limit or contradict it (every skill, template and README; grep the plugin):
+- <file:line> "<text>": keep | change | drop
+The PR body repeats this list with its final marks. The validator gets this block; NOT SAFE when
+the diff keeps a limit the promise drops.
+
 ## The job
 <what to build or run, in two or three lines, with its open-items id>
 
