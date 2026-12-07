@@ -31,7 +31,7 @@ class Find(unittest.TestCase):
         self.assertEqual(got[0]["key"][:3], ["restart", "worker", "check"])
 
     def test_reply_to_someone_is_not_an_offer(self):
-        self.assertEqual(offers.find_offers("I will reply to Louise and send the fix. Say that to Ryan and he will see. "
+        self.assertEqual(offers.find_offers("I will reply to the reviewer and send the fix. Say that to the owner and they will see. "
                                              "The reply has to name the file. Reply go back to Replied until fixed."), [])
 
     def test_skips_fences_quotes_and_quoted_text(self):
@@ -46,9 +46,28 @@ class Find(unittest.TestCase):
         self.assertEqual(len(miss), 1, "the draft row has no resumes:/to:/owner: key")
         self.assertEqual(len(offers.unrecorded("Reply yes to rename the column.", STATE)), 1)
 
-    def test_word_and_half_the_key_also_records(self):
-        st = "## Waiting on their yes\n- go: build the tag panel prototype | resumes: prototype\n"
+    def test_contractions_do_not_enter_the_key(self):
+        st = "## Waiting on their yes\n- go: build the tag panel now | resumes: prototype\n"
         self.assertEqual(offers.unrecorded("Reply go and I'll build the tag panel now.", st), [])
+
+    def test_wrong_row_does_not_record(self):
+        st = ("## Waiting on their yes\n- yes to merge PR #13 | resumes: merge 13\n"
+              "- keep the old banner | resumes: banner\n- yesterday: delete the imported test rows | owner: reviewer\n")
+        for reply in ("Reply yes to merge PR #12.", "Reply yes to keep it that way.",
+                      "Reply yes to delete the 40 imported deals."):
+            self.assertEqual(len(offers.unrecorded(reply, st)), 1, reply)
+
+    def test_quoted_word_or_tail_and_key_forms(self):
+        self.assertEqual(len(offers.find_offers('Reply "yes" to build the panel.')), 1)
+        self.assertEqual(len(offers.find_offers("Reply yes if you want it added to the guide.")), 1)
+        self.assertEqual(len(offers.find_offers("Reply yes for the lane to undo the rename.")), 1)
+        st = ("## Waiting on their yes\n* yes to all four recommendations (resumes: recs)\n"
+              "- build the tag panel now\n  **owner:** lane 3\n")
+        self.assertEqual(offers.unrecorded("Reply **yes to all four**, or say which to change.", st), [])
+        self.assertEqual(offers.unrecorded("Reply yes to build the tag panel now.", st), [])
+
+    def test_state_block_rows_are_not_offers(self):
+        self.assertEqual(offers.find_offers("- Reply yes to move rows to x (no resumes: key yet)"), [])
 
     def test_why_build(self):
         t = {"prompt": "why we need the tiers button?", "tools": ["Read", "Edit"], "commands": []}
@@ -88,8 +107,8 @@ class Turns(unittest.TestCase):
         miss, why = offers.audit_turns(ts, STATE)
         self.assertEqual(len(miss), 1)
         self.assertEqual(len(why), 1)
-        miss2, _ = offers.audit_turns(ts, STATE + "- Reply yes to ship the tag panel today | resumes: ship\n")
-        self.assertEqual(miss2, [], "a recorded offer in any section counts once answered")
+        miss2, _ = offers.audit_turns(ts, STATE + "- 7 Dec | yes: ship the tag panel today | answered\n")
+        self.assertEqual(miss2, [], "an answered offer moved to Decisions, with no key, counts")
 
 
 class Stop(unittest.TestCase):
@@ -120,6 +139,10 @@ class Stop(unittest.TestCase):
         self.assertIn("block 2 of 2", self.stop("Reply yes to rename the column now.", active=True))
         self.assertIsNone(self.stop("Reply yes to rename the column now.", active=True))
         self.assertIn("block 1 of 2", self.stop("Reply yes to rename the column now."), "a new stop resets")
+
+    def test_passing_stops_write_nothing(self):
+        self.assertIsNone(self.stop("Merged, nothing to ask."))
+        self.assertFalse(stop_checks._budget_path("abc").exists())
 
     def test_recorded_offer_and_no_offer_pass(self):
         self.assertIsNone(self.stop("Reply yes to merge #12 when CI is green."))

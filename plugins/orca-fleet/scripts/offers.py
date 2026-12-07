@@ -32,21 +32,29 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves the folder out
 
 OFFER = re.compile(
-    r"(?i)\b(?:reply|say|answer|type)\s+(?!(?:to|the|on|in|with|here|there|back|all|that|this|them|it|him|her|me|us|from|by|for|has|have|had|is|was|should|must|will|would|can|could|needs|goes|go\s+back)\b)[`'*]{0,2}(?P<word>[A-Za-z][\w']*(?:\s+[A-Za-z][\w']*)?)[`'*]{0,2}"
-    r"\s+(?:to|and(?:\s+I)?|if\s+you\s+want(?:\s+me)?\s+to)\s+(?P<action>[^.?!\n]{3,200})")
+    r"(?i)\b(?:reply|say|answer|type)\s+(?!(?:to|the|on|in|with|here|there|back|all|that|this|them|it|him|her|me|us|"
+    r"from|by|for|has|have|had|is|was|should|must|will|would|can|could|needs|goes|go\s+back|whether|figures)\b)"
+    r"[`'*\"\u201c]{0,2}(?P<word>[A-Za-z][\w']*(?:\s+[A-Za-z][\w']*)?)[`'*\"\u201d]{0,2}"
+    r"\s+(?:to|and(?:\s+I)?|for|if(?:\s+you\s+want(?:\s+me)?\s+to)?)\s+(?P<action>[^.?!\n]{3,200})")
+ACTION_END = re.compile(r"(?i),?\s+or\s+(?:say|tell|reply|no\b|let\s+me)|\s+\((?:no\s+resumes)")
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.S)
-QUOTED = re.compile(r"\"[^\"\n]{0,400}\"|“[^”\n]{0,400}”")
-KEY = re.compile(r"(?i)(?:^|\|)\s*(?:resumes|to|owner)\s*:")
+# Quoted text is someone else's words (a lane's offer, a draft); a short quote is a reply word ("yes").
+QUOTED = re.compile(r"\"[^\"\n]{13,400}\"|\u201c[^\u201d\n]{13,400}\u201d")
+STATE_BLOCK_ROW = re.compile(r"\(no resumes: key yet\)")  # a row of the state block, already in the file
+KEY = re.compile(r"(?i)(?:^|[|(\s*])\**(?:resumes|to|owner)\**\s*:")
+ROW_START = re.compile(r"^\s*[-*]\s")
 KEY_WORDS = 4
 FILLER = {"the", "a", "an", "to", "and", "i", "me", "my", "your", "you", "it", "this", "that", "these",
-          "those", "of", "for", "on", "in", "now", "then", "will", "please", "so", "both", "all", "with"}
-WORD = re.compile(r"[a-z0-9#]+")
+          "those", "of", "for", "on", "in", "now", "then", "will", "please", "so", "both", "with", "or", "ll", "d", "ve", "s", "re", "m"}
+WORD = re.compile(r"#?[a-z0-9]+")
+NUMBER = re.compile(r"\d")
 
 
 def visible_text(reply):
-    """The reply without fenced blocks, quote lines and double-quoted text."""
+    """The reply without fenced blocks, quote lines, state block rows and longer double-quoted text."""
     text = FENCE.sub(" ", reply or "")
-    text = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(">"))
+    text = "\n".join(l for l in text.splitlines()
+                     if not l.lstrip().startswith(">") and not STATE_BLOCK_ROW.search(l))
     return QUOTED.sub(" ", text)
 
 
@@ -55,64 +63,64 @@ def words(text):
 
 
 def find_offers(reply):
-    """[{word, action, key}] for every offer in the reply's own text."""
+    """[{word, action, key, numbers}] for every offer in the reply's own text."""
     out = []
     for m in OFFER.finditer(visible_text(reply)):
-        action = m.group("action").strip()
-        key = words(action)[:KEY_WORDS]
+        action = ACTION_END.split(m.group("action"))[0].strip()
+        ws = words(action)
+        key = ws[:KEY_WORDS]
         if key:
             out.append({"word": m.group("word").lower(), "action": action, "key": key,
-                        "text": m.group(0).strip()})
+                        "numbers": {w for w in ws if NUMBER.search(w)}, "text": m.group(0).strip()})
     return out
 
 
-def waiting_rows(state_text):
-    """Rows (with their continuation lines) under every heading that starts "Waiting on"."""
-    rows, inside = [], False
+def _rows(state_text, only_waiting):
+    rows, inside = [], not only_waiting
     for line in (state_text or "").splitlines():
         if line.startswith("## "):
-            inside = line[3:].strip().lower().startswith("waiting on")
+            inside = (not only_waiting) or line[3:].strip().lower().startswith("waiting on")
             continue
         if not inside:
             continue
-        if line.lstrip().startswith("- "):
-            rows.append(line)
-        elif rows and line[:1] in (" ", "\t"):
-            rows[-1] += "\n" + line
-    return rows
-
-
-def recorded(offer, rows):
-    for row in rows:
-        if not KEY.search(row):
-            continue
-        have = set(words(row))
-        if all(w in have for w in offer["key"]):
-            return True
-        if offer["word"] in row.lower() and sum(w in have for w in offer["key"]) * 2 >= len(offer["key"]):
-            return True
-    return False
-
-
-def all_rows(state_text):
-    """Every `- ` row of the state file, any section (an answered offer may have moved on)."""
-    rows = []
-    for line in (state_text or "").splitlines():
-        if line.lstrip().startswith("- "):
+        if ROW_START.match(line):
             rows.append(line)
         elif rows and line[:1] in (" ", "\t") and line.strip():
             rows[-1] += "\n" + line
     return rows
 
 
+def waiting_rows(state_text):
+    """Rows (with their continuation lines) under every heading that starts "Waiting on"."""
+    return _rows(state_text, True)
+
+
+def matches(offer, row):
+    """The row holds every key word of the offer as a whole word, and every number or #id in the
+    offer's action (so #12 never matches a row about #13)."""
+    have = set(words(row))
+    return all(w in have for w in offer["key"]) and offer["numbers"] <= have
+
+
+def recorded(offer, rows):
+    """Recorded for the Stop check: a keyed row that matches."""
+    return any(KEY.search(row) and matches(offer, row) for row in rows)
+
+
+def all_rows(state_text):
+    """Every row of the state file, any section (an answered offer may have moved on)."""
+    return _rows(state_text, False)
+
+
 def audit_turns(turns, state_text):
-    """For state_audit: offers in the turns' final replies that no keyed row of the file records,
-    and turns that built after a "why" question."""
+    """For state_audit: offers in the turns' final replies that no row of the file mentions (any
+    section, keyed or not: an answered offer may have moved to Decisions), and turns that built
+    after a "why" question. Both are listed for the session to fix; neither blocks --mark."""
     rows = all_rows(state_text)
     offers_missing, why_built = [], []
     for t in turns:
         for o in find_offers(t.get("final") or ""):
-            if not recorded(o, rows):
+            if not any(matches(o, r) for r in rows):
                 offers_missing.append({"at": t.get("final_at") or t.get("at"), "text": o["text"]})
         if built_after_why(t):
             why_built.append({"at": t.get("at"), "text": (t.get("prompt") or "")[:200]})

@@ -112,7 +112,7 @@ def one(a):
     since = transcript.parse_time(a.since).timestamp() if a.since else None
     res = audit(rec, text, since)
     errs = hook_errors(since or rec.get("lastAuditAt"))
-    bad = bool(res["missing"] or res["offers_unrecorded"])
+    bad = bool(res["missing"])  # offers and why-builds are listed for fixing, not counted as missing
     if a.mark and not bad:  # a miss stays listed until the file cites it
         sr.update(sid, lastAuditAt=int(time.time()))
     if a.json:
@@ -123,7 +123,7 @@ def one(a):
         for m in res["missing"]:
             print(f"  MISSING {m['id']} {m['at']} [{m['kind']}] {m['text'][:200]!r}")
         for o in res["offers_unrecorded"]:
-            print(f"  OFFER NOT RECORDED {o['at']} {o['text'][:200]!r}: add a keyed row under Waiting on their yes")
+            print(f"  OFFER NOT RECORDED {o['at']} {o['text'][:200]!r}: no row of the file mentions it: record it (Waiting if still open, Decisions if answered)")
         for w in res["built_after_why"]:
             print(f"  BUILT AFTER WHY {w['at']} {w['text'][:160]!r}: check the why was answered and the build asked for")
         if errs:

@@ -47,6 +47,12 @@ def blocks_used(sid, active):
 
 
 def set_blocks(sid, n):
+    if n == 0:  # nothing to remember: no file, so a session that never blocks never writes one
+        try:
+            _budget_path(sid).unlink()
+        except OSError:
+            pass
+        return
     try:
         BUDGET_DIR.mkdir(parents=True, exist_ok=True)
         _budget_path(sid).write_text(json.dumps({"blocks": n}))
