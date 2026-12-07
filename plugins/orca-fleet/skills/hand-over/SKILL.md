@@ -39,8 +39,8 @@ hands over only when the person asks, a seat move fails or the trial is stopped.
 - **Every row needs an open-items id.** Any row in that table, in `## Waiting on the person's yes in
   this window`, or in `## Sent to other sessions, not yet confirmed` without one: add it to the open-items file now. Do not start the successor
   while a row has none. When you copy rows forward from your own predecessor's note, check each
-  against the fleets' labels as in your role skill's State questions step 5 (only when the project
-  runs several fleets). A row stays in the note until it is taken: a row offered to another fleet
+  against the fleets' labels as in your role skill's State questions step 4 (only when the project
+  runs several fleets), and give each copied row its keys (`resumes:`, `to:`, `owner:`) as that step says. A row stays in the note until it is taken: a row offered to another fleet
   moves to `## Sent to other sessions, not yet confirmed`, with its open-items id, until that fleet
   replies that it took it, and a row in `## Waiting on the person's yes in this window` is carried
   until the person answers or the receiving fleet confirms it holds both the yes and the draft.

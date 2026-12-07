@@ -299,40 +299,62 @@ lets the Admiral close any session except itself, after "Close now" and `parked`
 
 ## State questions
 
-Asked for the state ("what's the state?", "what are we waiting on?"), answer only from your own
-files: your state file, your handoff note, the Admiral orders file, and the open-items rows owned by
-the Admiral or naming no fleet, and the decision channel. Each fleet's own state is its
-orchestrator's answer: give one line per fleet from your last roll-up, labelled with that
-orchestrator's name and the roll-up time, carrying that fleet's open questions for the person.
-Every open decision-channel row goes under **Waiting on you** (with the fleet it belongs to), as in
-the roll-up, so a question is never left out because another session resumes on it. This answer
-crosses fleets, so it goes through the validator as in Done when and checked answers.
+Asked for the state ("what's the state?", "what are we waiting on?"), run
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_answer.py"` and paste its output as the start of
+your reply. Add nothing above it. Never put a status read from orca-peers or another fleet's window
+above the script output. Then answer follow-ups. Add `--with-handoff` to include your own newest
+handoff note while its rows are not yet in your state file (right after a takeover). The script
+reads only your own state file (and that note): it prints **Waiting on you** first, then Source,
+then **In hand**, then "Sent to other sessions" (each "our work continues", or "our work stops at
+<item>"), then "Handed on, not ours:". Before sending, save the draft reply and run `python3 -I
+"${CLAUDE_PLUGIN_ROOT}/scripts/state_answer.py" --check <draft file>` (with the same
+`--with-handoff` if you used it): it exits 1 unless the reply opens with the script's Waiting on you
+block; fix and check again. Never answer from another session's or fleet's files unless the person
+asks for them, and then say whose they are.
 
-1. **Waiting on you**, in bold, first: only items where this session resumes work the moment the
-   person answers. A parked session says "Nothing is waiting on this session".
-2. **Source:** the files you read, by path, and the time you read them.
-3. **In hand:** what the Admiral is doing now (fleets starting or closing, clashes, shared claims).
-4. Before listing an open-items row, read its Owner cell. A row owned by anyone else (an
-   orchestrator, a lane, another person, a release, a reviewer) goes on a last line "Handed on, not
-   ours:" with its owner. A row owned by your own predecessor (the same name with an earlier `#n`)
-   is yours. A row owned by the person is yours only when this session resumes the moment they
-   answer. A row with no Owner cell, or one whose cells are shifted so the owner cannot be read,
-   goes under **Waiting on you** if this session resumes the moment they answer, else under
-   "Handed on, not ours:", marked "owner not recorded".
-5. Rows carried from a handoff note or sitting in your state file get the same check, one by one.
-   Open the note and name every row: never answer "N older questions carried over". When the
-   project runs several fleets (a `fleets` map in `.claude/orca-strator.json`), also test each row
-   against the fleets' labels (`fleets.<id>.label`); with one fleet, skip this label test. A
-   decision-channel row, or a row of `## Waiting on the person's yes in this window`, stays under
-   **Waiting on you** with the fleet it belongs to named, because the person still owes that answer.
-   Any other carried row whose topic falls under a fleet's label, or that a fleet built or will act
-   on, is not yours even when its Owner cell names the Admiral: it goes on the "Handed on, not
-   ours:" line with the fleet whose label covers it, and you offer once to move it there ("Reply yes
-   to move these N rows to <fleet>"); move it only on the person's yes. A row with no open-items id
-   is listed as "owner not recorded".
+Every open decision-channel row the person owes goes in your state file's Waiting on their yes, with
+the fleet it belongs to named (keyed `resumes:` when the Admiral's own work stops on it), so the
+script prints it under **Waiting on you** and "Nothing is waiting" never sits above an open ask.
+Below the script output, give one line per fleet from your last roll-up, labelled with that
+orchestrator's name and the roll-up time, carrying that fleet's open questions for the person (each
+fleet's own state is its orchestrator's answer). These lines go below the script output, never above
+it. This answer crosses fleets, so it goes through the validator as in Done when and checked
+answers.
+
+The script decides by the keys on each row (syntax in `templates/state.md`), so the rules below
+are how a row gets its keys, written the same turn the row is:
+
+1. `resumes: <item>` when the Admiral's own work item stops until the person answers. A keyless row
+   the person still owes (in Waiting on their yes, or starting "Reply yes to") also prints under
+   **Waiting on you**, marked "(no resumes: key yet)"; any other keyless row never does. On loading
+   this version, key your existing Waiting rows at your next state answer: `resumes:` when your work
+   stops on the answer, `to: <session>` when another session answers it.
+2. `to: <session>` on every question or piece of work sent to another session (another fleet's
+   orchestrator, a lane, a checker). It prints as sent, never as waiting on you; add `resumes:` only
+   when your own item stops until that session answers.
+3. `owner: <who>` before copying an open-items row into your state file: read its Owner cell. A row
+   owned by anyone else (an orchestrator, a lane, another person, a release, a reviewer) is not
+   yours even when it names the Admiral; it gets `owner: <that owner>` and prints under "Handed on,
+   not ours:". A row owned by your own predecessor (the same name with an earlier `#n`) is yours and
+   needs no owner key. A row owned by the person is yours, with `resumes:`, only when this session
+   resumes the moment they answer. A row with no Owner cell, or one whose cells are shifted so the
+   owner cannot be read, gets `resumes:` if this session resumes the moment they answer, else
+   `owner: owner not recorded`.
+4. Rows carried from a handoff note get the same check, one by one, when you copy them into your
+   state file: never carry "N older questions" as one line. When the project runs several fleets (a
+   `fleets` map in `.claude/orca-strator.json`), also test each row against the fleets' labels
+   (`fleets.<id>.label`); with one fleet, skip this label test. A decision-channel row, or a row of
+   `## Waiting on the person's yes in this window`, is a question the person still owes: it goes in
+   Waiting on their yes with the fleet it belongs to named, keyed `resumes:` when this session stops
+   on it, so it prints under **Waiting on you** either way. Any other carried row whose topic falls
+   under a fleet's label, or that a fleet built or will act on, is not yours even when its Owner
+   cell names the Admiral: it gets `owner: <the fleet whose label covers it>`, and you offer once to
+   move it there ("Reply yes to move these N rows to <fleet>"); move it only on the person's yes. A
+   row with no open-items id gets `owner: owner not recorded`.
    Why: on 6 Dec 2026 a sync orchestrator answered "what is the state?" with "11 older questions
-   carried over from the last handover", 9 of them other fleets' topics, because the owner check
-   covered only open-items rows and the carried table rode every handover unchecked.
+   carried over from the last handover", 9 of them other fleets' topics, and three times
+   orchestrators put other fleets' items first as "blocking", read live from peers or from memory;
+   the prose steps did not stop it, so the answer is now printed by a script from keyed rows.
 
 ## The person's yes
 
@@ -375,6 +397,8 @@ the same day a handover compressed a live request until it was lost.
   then send. Without a validator, check each line against the live source yourself and say what
   you checked. Simple single-source replies ("merged #N", "the default branch is green", "X
   confirmed by Y") skip the check.
+  A state answer whose first line is not the `**Waiting on you**` line of `state_answer.py` (see
+  State questions) is rejected: `state_answer.py --check <draft>` exits 1 on it; rerun and resend.
 - **When the person corrects a status** ("you forgot", "that is wrong", "you lost my request"):
   correct it first, then run the project's investigator agent if one exists (the `investigator`
   key, else an agent named `*-investigator` in the project or user agents folder) and put its one
