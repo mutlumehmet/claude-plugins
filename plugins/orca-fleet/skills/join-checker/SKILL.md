@@ -59,8 +59,11 @@ list` gives its address). If the Admiral started you for one fleet only, its lau
 ## Session rehearsal
 
 When the orchestrator asks for a rehearsal of a session (a demo, a first look, a test session), run
-the whole session guide in order, every step, on the records in `fixtures.<session>` of the config,
-after checking they hold the data the guide needs and are backed up. Take no one-way action on them
+the whole session guide in order, every step, on the records in `fixtures.<session>` of the config.
+First check each record against the entry's `ready` lines and against the guide: every screen the
+guide opens must show real content (no empty slot, placeholder picture, missing video or file). Send
+the orchestrator every gap per record before the run, and run only once they are filled or the
+orchestrator says go. Back the records up before the run. Take no one-way action on them
 (no real email, no delete, nothing that cannot be put back); rehearse such a step up to the last
 click and note it. Compare each step with its Source as in Each row, step 2. Record one ledger row:
 first cell `Rehearsal: <session> <YYYY-MM-DD HH:MM>` (UTC), Source, Compared (the screenshot pairs)

@@ -28,10 +28,17 @@
     ]
   },
   "fixtures": {
-    "pilot-session": [
-      "a1b2c3 (case A)",
-      "d4e5f6 (case B, frozen: numbers only)"
-    ]
+    "pilot-session": {
+      "records": [
+        "a1b2c3 (case A)",
+        "d4e5f6 (case B, frozen: numbers only)"
+      ],
+      "ready": [
+        "every input field the guide touches is filled",
+        "at least 8 photos",
+        "status before sign-off"
+      ]
+    }
   },
   "files": {
     "orders": "notes/orders.md",

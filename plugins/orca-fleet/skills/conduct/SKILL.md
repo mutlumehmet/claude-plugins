@@ -78,9 +78,13 @@ brief's design coverage table (Starting and closing lanes). Example:
 `"designSources": {"checkout-v2": ["design/checkout-v2.html", "https://example.com/design/abc"]}`.
 
 **`fixtures`** (optional) maps a session the person or a stakeholder will run (a demo, a test
-session, a hand-over) to the records it uses, by id, each with a short note:
-`"fixtures": {"pilot-session": ["a1b2c3 (case A)", "d4e5f6 (case B, frozen: numbers only)"]}`.
-The session rehearsal (below) runs on exactly these records.
+session, a hand-over) to the records it uses, by id, each with a short note, and optionally the
+**ready** lines each record must meet before the session (each fixture has every input the session
+touches: files, pictures, videos, filled fields, the right status):
+`"fixtures": {"pilot-session": {"records": ["a1b2c3 (case A)", "d4e5f6 (case B, frozen: numbers only)"],
+"ready": ["every input field filled", "at least 8 photos", "status before sign-off"]}}`. A plain list
+of records is the same with no ready lines. The session rehearsal (below) runs on exactly these
+records.
 
 ## One fleet or several
 
@@ -311,8 +315,11 @@ two days because each edited the same guide, and every merge meant a re-merge an
 
 Before any session where the person or a stakeholder uses the work (a demo, a first look, a test
 session, a hand-over), a checker runs the **whole session guide in order**, every step, on the
-session's fixtures (`fixtures.<session>` in the config). Prepare the fixtures first: the data the
-guide needs is in them, and they are backed up (a copy or an export) before the run. The rehearsal
+session's fixtures (`fixtures.<session>` in the config). It starts with a **readiness check**: each
+fixture against its `ready` lines and against the guide, where every screen the guide opens must
+show real content (no empty slot, no placeholder picture, no missing video or file). It reports
+every gap per fixture before the run, and the gaps are filled (or the person told) first. Then the
+fixtures are backed up (a copy or an export) and the guide runs. The rehearsal
 takes no one-way action on them (no real email, no delete, no state that cannot be put back); a
 step that needs one is rehearsed up to the last click and noted. The checker records it as one
 ledger row, `Rehearsal: <session> <YYYY-MM-DD HH:MM>` (UTC), with Source (the guide and the design
@@ -323,7 +330,9 @@ Never tell anyone the work is "ready for the session" until
 `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" rehearsal --session "<session>"` exits
 0: a passing rehearsal row no older than 12 hours. After any merge that changes what the guide
 touches, the rehearsal is run again. Why: a session guide of two dozen steps was never run end to
-end before the person's session, its fixtures had no owner, and the gaps were found live.
+end before the person's session, its fixtures had no owner, and the gaps were found live; later
+the test records turned out to have no pictures or videos, which only a readiness check against
+the guide would have caught.
 
 ## Merging with other fleets on the same branch
 
