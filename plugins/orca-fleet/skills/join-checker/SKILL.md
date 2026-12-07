@@ -1,6 +1,6 @@
 ---
 name: join-checker
-description: Starts this session as a checker in an orchestrated fleet of Claude Code sessions: it works through the preview ledger, checking each merged change once on staging with the project's test accounts, records pass or fail with what it saw, and reports to the orchestrator. Use when the user or an orchestrator says "you are Checker A", "join as a checker", "check the ledger", "take over Checker B", or a handoff note says to start with /orca-fleet:join-checker.
+description: Starts this session as a checker in an orchestrated fleet of Claude Code sessions: it works through the preview ledger, checking each merged change once on staging with the project's test accounts against the row's Source (the design, the person's words or the original report, never the PR text), records pass or fail with a screenshot pair, rehearses session guides on request, and reports to the orchestrator. Use when the user or an orchestrator says "you are Checker A", "join as a checker", "check the ledger", "take over Checker B", or a handoff note says to start with /orca-fleet:join-checker.
 argument-hint: "[handoff note] [checker name]"
 ---
 
@@ -41,10 +41,35 @@ list` gives its address). If the Admiral started you for one fleet only, its lau
 
 1. Open what the row says to check, where it says (staging unless the row says otherwise), as the
    test account it needs.
-2. Do the steps; compare with the expected result in the row.
-3. Write the result in the row: `pass`, or `fail: <what was seen>` with a screenshot path if one
-   was taken. Fill "Checked by" with your name.
+2. **Open the row's Source first, then the live screen.** The Source is the design, the person's
+   own words, or the ticket's original report and screenshot; the row's own text and the pull
+   request only tell you where to look. Check the live screen, and the step just before and just
+   after it in the person's flow, against the Source, not against the row text. Any difference is a
+   fail unless the row cites a decision id that allows it, and a row whose expected result
+   contradicts an approved decision is a fail too (say which decision). A row with no Source, or
+   with the PR as its Source, goes back to the orchestrator: "#<N> has no Source; cannot check". Why:
+   checks that compared a change with its own PR text passed hundreds of rows while the screens
+   drifted from the design and from what people asked for.
+3. Write the result in the row: `pass`, or `fail: <what was seen>`. Fill **Compared** with the
+   screenshot pair (source and live, paths or links) or the measurement, and "Checked by" with your
+   name. Then run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" check`: exit 1 means a
+   pass is missing its Source or Compared; fix the row before you report it.
 4. A fail goes to the orchestrator at once: "#<N> fails on staging: <what was seen>".
+
+## Session rehearsal
+
+When the orchestrator asks for a rehearsal of a session (a demo, a first look, a test session), run
+the whole session guide in order, every step, on the records in `fixtures.<session>` of the config.
+First check each record against the entry's `ready` lines and against the guide: every screen the
+guide opens must show real content (no empty slot, placeholder picture, missing video or file). Send
+the orchestrator every gap per record before the run, and run only once they are filled or the
+orchestrator says go. Back the records up before the run. Take no one-way action on them
+(no real email, no delete, nothing that cannot be put back); rehearse such a step up to the last
+click and note it. Compare each step with its Source as in Each row, step 2. Record one ledger row:
+first cell `Rehearsal: <session> <YYYY-MM-DD HH:MM>` (UTC), Source, Compared (the screenshot pairs)
+and the result; a fail lists every step that broke. Then run
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" rehearsal --session "<session>"` and send
+its output line to the orchestrator.
 
 When the queue is empty, tell the orchestrator and wait; do not invent checks. On "Close now",
 finish the row in hand (or leave it without a result), reply `parked`, and stop.

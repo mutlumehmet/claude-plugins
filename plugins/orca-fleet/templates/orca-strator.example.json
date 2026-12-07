@@ -21,6 +21,25 @@
       "docs/import-manuals/ (never a file marked SUPERSEDED)"
     ]
   },
+  "designSources": {
+    "checkout-v2": [
+      "design/checkout-v2.html",
+      "https://example.com/design/abc"
+    ]
+  },
+  "fixtures": {
+    "pilot-session": {
+      "records": [
+        "a1b2c3 (case A)",
+        "d4e5f6 (case B, frozen: numbers only)"
+      ],
+      "ready": [
+        "every input field the guide touches is filled",
+        "at least 8 photos",
+        "status before sign-off"
+      ]
+    }
+  },
   "files": {
     "orders": "notes/orders.md",
     "ledger": "notes/preview-ledger.md",

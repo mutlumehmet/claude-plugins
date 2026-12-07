@@ -187,7 +187,11 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   add none of the kinds the rules file says to ask about first. Anything else stops and asks the
   person again, and red CI always stops. This is about when a yes already given still holds; the
   rules file still decides who may merge what.
-- **Merged and visible to people?** Add a ledger row (`files.ledger`) for the checkers.
+- **Merged and visible to people?** Add a ledger row (`files.ledger`) for the checkers. Fill its
+  Source from where the work came from: the design (`designSources` in the config, or the file or
+  link in your brief), the person's own words with where they said them, or the ticket's original
+  report and screenshot. Never the PR text: the checker compares the live screen with the Source,
+  and a PR only describes what you built. Leave Compared for the checker.
 - **Told means every channel.** When `.claude/orca-strator.json` has `deliveries`, run
   `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/deliveries.py" check --item <id>` before you move an
   item to the told stage or past it, or write "told", "replied", "sent" or "closed" about it. Exit 1

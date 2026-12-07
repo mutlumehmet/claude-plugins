@@ -28,6 +28,13 @@ source, not memory. Nothing is reported done until every line holds, measured no
 3. <...>
 <3 to 8 lines>
 
+## Design coverage
+<Only when this work is built from a design; otherwise delete this section. Every visible element of
+the design, one row each. "Behaviour reference only" is not allowed: an unmarked element is not built.>
+| Element (design file, where) | Done when n / held: why, id / dropped: decision id / already matches: where seen |
+|---|---|
+| <element> | <mark> |
+
 ## Primary sources
 <the files, exports, systems or transcripts each line came from; read these, not a summary of them>
 
