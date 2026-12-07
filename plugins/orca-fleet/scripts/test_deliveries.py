@@ -132,6 +132,35 @@ class Check(unittest.TestCase):
         self.assertEqual(r["stage"], 7)
         self.assertEqual(states(r)["email"], "missing")
 
+    def test_pipe_inside_last_column_is_joined(self):
+        text = """## Issues
+
+| # | Problem | State |
+|---|---|---|
+| T1 | x | Stage 1 New. said "a | b" 7 Dec: Stage 7 Replied; chat: Sent 2026-12-07 10:00 m |
+"""
+        r = deliveries.check(text, cfg(column="State"))
+        self.assertEqual([(i["id"], i["stage"]) for i in r], [("T1", 7)])
+        self.assertFalse(r[0]["delivered"])
+
+    def test_pipe_inside_middle_column_flags_the_row(self):
+        text = """## Issues
+
+| # | State | Who |
+|---|---|---|
+| T1 | Stage 1 New. "a | b" Stage 7 Replied | Sam |
+"""
+        r = deliveries.check(text, cfg(column="State"))
+        self.assertIn("cells where the header has 3", r[0]["error"])
+        self.assertFalse(r[0]["delivered"])
+
+    def test_channels_prefix_and_parenthesis(self):
+        row = "Stage 7 Replied. Channels: ticket thread: Sent 2026-12-07 11:50 UTC msg 9f; chat: x"
+        self.assertEqual(deliveries.channel_state(row, "ticket thread")[0], "sent")
+        self.assertEqual(deliveries.channel_state("; chat: Sent 2026-12-07 11:40 UTC (failed, bridge down)", "chat")[0], "missing")
+        self.assertEqual(deliveries.channel_state("; email: Sent 2026-12-07 11:40 UTC was not delivered", "email")[0], "missing")
+        self.assertEqual(deliveries.channel_state("reporter said (email: Sent 2026-12-01 09:00 UTC phone)", "email")[0], "missing")
+
     def test_unreadable_stage_is_reported(self):
         text = TRACKER.replace("Stage 3 Building", "stage 3 building")
         r = by_id(deliveries.check(text, cfg()))

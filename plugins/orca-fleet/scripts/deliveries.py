@@ -25,15 +25,16 @@ stage mention in the row (rows are appended to over time). With a numbered toldS
 mentions it.
 
 Each channel is marked in the row (or in `column` when set), the latest marker for a channel wins.
-A marker starts the cell or follows `;`, `.`, `,` or `(`, so "follow-up email: Sent" is not an
-email marker:
+A marker starts the cell or follows `;`, `.`, `,`, `:` or `)`, so "follow-up email: Sent" is
+not an email marker. With `column`, a row with more cells than the header (a `|` inside a cell) has
+its extra cells joined when the column is the last one, and is listed as "check the row" otherwise:
 
     <channel>: Sent <YYYY-MM-DD HH:MM> <proof>       proof = message id, link or reply id
     <channel>: Not needed: <the person's words>
     <channel>: Held <YYYY-MM-DD HH:MM> <the person's words, when, what it was pressed on>
 
 Anything else (no marker, a Sent without a time or proof, a proof that opens with a word such as
-"failed", "not", "draft" or "pending", a Not needed without a colon and words) counts as missing.
+"failed", "not", "draft" or "pending", or says "failed", "bounced" or "not delivered", a Not needed without a colon and words) counts as missing.
 Held counts as not delivered. The "Held sends" line counts holds on every item in the tracker,
 whatever its stage, because a held item is exactly the one kept below the told stage.
 
@@ -56,6 +57,8 @@ from datetime import datetime, timezone
 sys.dont_write_bytecode = True
 
 RESERVED = {"tracker", "section", "toldStage", "idPattern", "stagePattern", "column"}
+NOT_SENT = re.compile(r"(?i)\b(failed|bounced|undelivered|not (?:yet )?(?:sent|delivered|received)"
+                      r"|draft only|still a draft)\b")
 NOT_PROOF = {"failed", "fail", "not", "no", "none", "draft", "pending", "queued", "tbd", "todo",
              "unsent", "error", "bounced"}
 DEFAULT_ID = r"^[A-Za-z]{1,4}-?\d+[a-z]?$"
@@ -139,7 +142,7 @@ def section_lines(text, section):
 
 def rows(lines, column=None):
     """Yield (first cell, text to read) per table row; text is the named column when set."""
-    idx = None
+    idx = ncols = None
     for line in lines:
         s = line.strip()
         if not s.startswith("|"):
@@ -150,14 +153,20 @@ def rows(lines, column=None):
         if column and idx is None:
             names = [c.lower() for c in cells]
             if column.lower() in names:
-                idx = names.index(column.lower())
+                idx, ncols = names.index(column.lower()), len(cells)
             continue
         if column:
-            if idx is None or idx >= len(cells):
+            if idx is None:
                 continue
-            yield cells[0], cells[idx]
+            if len(cells) == ncols:
+                yield cells[0], cells[idx], None
+            elif len(cells) > ncols and idx == ncols - 1:
+                yield cells[0], " | ".join(cells[idx:]), None
+            else:
+                yield cells[0], s, (f"{len(cells)} cells where the header has {ncols} "
+                                    "(a '|' inside a cell?)")
         elif cells:
-            yield cells[0], s
+            yield cells[0], s, None
 
 
 def stage_of(row, cfg):
@@ -190,7 +199,7 @@ def parse_time(s):
 def channel_state(row, channel):
     """Return (state, detail, time) for the latest marker of this channel in the row."""
     pat = re.compile(
-        r"(?i)(?:^|[;.,(]\s*)" + re.escape(channel)
+        r"(?i)(?:^|[;.,:)]\s*)" + re.escape(channel)
         + r"\s*:\s*(sent\b|not needed\s*:|held\b)\s*([^;|]*)"
     )
     found = list(pat.finditer(row))
@@ -209,8 +218,8 @@ def channel_state(row, channel):
     if not tail:
         what = "proof" if word == "sent" else "the person's words"
         return "missing", f"{word.capitalize()} without {what}", None
-    first = re.split(r"[\s,:]+", tail.lower().strip("\"'*`"), maxsplit=1)[0]
-    if word == "sent" and first in NOT_PROOF:
+    first = re.split(r"[\s,:]+", tail.lower().lstrip("\"'*`([ ").strip(), maxsplit=1)[0]
+    if word == "sent" and (first in NOT_PROOF or NOT_SENT.search(tail)):
         return "missing", f"Sent, but the proof says '{tail}'", None
     return ("sent" if word == "sent" else "held"), f"{when} {tail}", parse_time(when)
 
@@ -225,7 +234,7 @@ def kind_of(item_id, cfg):
 def scan(text, cfg):
     """Every item in the tracker (section), whatever its stage, with its channel states."""
     seen, out = set(), []
-    for first, row in rows(section_lines(text, cfg["section"]), cfg["column"]):
+    for first, row, problem in rows(section_lines(text, cfg["section"]), cfg["column"]):
         kind = kind_of(first, cfg)
         if not kind or first.lower() in seen:
             continue
@@ -236,9 +245,12 @@ def scan(text, cfg):
             chans.append({"channel": c, "state": state, "detail": detail,
                           "time": when.isoformat() if when else None})
         stage = stage_of(row, cfg)
-        out.append({"id": first, "kind": kind, "stage": stage, "channels": chans,
-                    "told": at_or_past(row, stage, cfg),
-                    "delivered": all(c["state"] in ("sent", "not needed") for c in chans)})
+        item = {"id": first, "kind": kind, "stage": stage, "channels": chans,
+                "told": at_or_past(row, stage, cfg),
+                "delivered": all(c["state"] in ("sent", "not needed") for c in chans)}
+        if problem:
+            item.update(delivered=False, error=problem)
+        out.append(item)
     return out
 
 
@@ -252,6 +264,8 @@ def check(text, cfg, items=None, everything=None):
         if wanted is not None:
             if r["id"].lower() not in wanted:
                 continue
+        elif r.get("error"):
+            pass
         elif r["stage"] is None and cfg["toldNumber"] is not None:
             r = dict(r, delivered=False, error="no readable stage")
         elif not r["told"]:
