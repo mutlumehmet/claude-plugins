@@ -3,11 +3,12 @@
 //   ✂ Shorter          asks for the same answer, cut down
 //   ✎✂ Plain & short   plain words, held to 2 or 3 sentences
 //   ◷ Status           asks where things stand and where Claude left off
-//   ★ Recommend        asks for one recommendation and why
+//   ? Prompt           turns the last answer into a question box: options
+//                      explained, the recommended one first, with why
 // The two Plain buttons send a built in prompt, or run the skill the plain_skill
 // setting names. From the keyboard: /answer-buttons:shorter and
 // /answer-buttons:plain-short, /answer-buttons:status and
-// /answer-buttons:recommend (commands/), and that
+// /answer-buttons:prompt (commands/), and that
 // skill's own command. Every prompt is English, whatever language the chat is in.
 
 import type { Register } from 'claude-code'
@@ -42,9 +43,18 @@ export const STATUS_PROMPT =
   'Bold the section names. Each bullet one line of at most about 25 words, plain words with any technical ' +
   'term explained in brackets the first time. No tables, file paths, hashes or ids unless I need one to act. ' +
   'Leave out an empty section, except Waiting on you.'
-export const RECOMMEND_PROMPT =
-  'What is your recommendation? Pick one option and say why in 2 or 3 sentences, ' +
-  'then name the one thing that would change your mind.'
+export const PROMPT_PROMPT =
+  'Turn your last answer into a question for me, asked with the AskUserQuestion tool (a question box), not as plain text. ' +
+  '1. The question: one clear question about the decision in your last answer, written so it reads on its own without ' +
+  'the chat above: name the thing being decided and what waits on the answer. ' +
+  '2. Options: 2 to 4. Put your recommended option first and end its label with "(Recommended)". Each option\'s ' +
+  'description says in one or two short sentences what choosing it means and its trade-off (what it costs, risks or rules out). ' +
+  '3. Preview: give the recommended option a preview that starts with "Why recommended:" and the reason in 2 or 3 ' +
+  'sentences, then "Suggestions:" with what to check or do alongside it, one per line. ' +
+  '4. If the last answer holds no decision, ask what I want to do next instead, with 2 to 4 suggested next steps as ' +
+  'options, the most useful one first and marked "(Recommended)", each explained as above. ' +
+  'Write the question and options in the same language as before. Keep any copyable draft exactly as it was by quoting ' +
+  'it in the preview. Do not take any action before I answer.'
 
 // The final text of the last main conversation answer, and whether a turn is
 // running. Module variables: a hot reload clears them, which only hides the
@@ -103,8 +113,8 @@ export const register: Register = (on, options) => {
           <Button key="status" plain dimColor onPress={() => $.prompt.submit({ text: STATUS_PROMPT, asUser: true })}>
             ◷ Status
           </Button>
-          <Button key="recommend" plain dimColor onPress={() => $.prompt.submit({ text: RECOMMEND_PROMPT, asUser: true })}>
-            ★ Recommend
+          <Button key="prompt" plain dimColor onPress={() => $.prompt.submit({ text: PROMPT_PROMPT, asUser: true })}>
+            ? Prompt
           </Button>
         </Box>
       </Box>
