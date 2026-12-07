@@ -46,6 +46,14 @@ read that file now and follow it. The plugin never decides merge rights.
 If an orders, ledger or open-items path in the config does not exist, create it from the template
 of the same name.
 
+**`deliveries`** (optional) names the channels each kind of item must be answered on before it
+counts as told, and where that is recorded:
+`"deliveries": {"tracker": "notes/issues.md", "section": "Issues", "toldStage": "7 Replied",
+"ticket": ["ticket thread", "chat", "email"]}`. Each channel is marked in the item's tracker row as
+`<channel>: Sent <YYYY-MM-DD HH:MM> <proof>`, `<channel>: Not needed: <the person's words>` or
+`<channel>: Held <YYYY-MM-DD HH:MM> <the person's words, what it was pressed on>`. The full format,
+optional keys (`idPattern`, `stagePattern`) and exit codes are in `scripts/deliveries.py`.
+
 **`references`** (optional) maps a topic to the sources that bind it: the specification, the
 manuals, the export of the system being replaced, the file where the person's decisions on it are
 recorded. Each value is a list of paths (files or folders, relative to the project) or short
@@ -465,6 +473,23 @@ grep, said "none are new", and the person approved writes on it; a live re-compa
 price change the list had missed, and the person said they would have taken the answer as a full
 check.
 
+**Told means every channel, and a hold covers only what it was pressed on.** When
+`.claude/orca-strator.json` has `deliveries` (see Project config), run
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/deliveries.py" check` every `status` round, and run it with
+`--item <id>` before you move an item to the told stage or past it, before you ask the person to
+close it, and before you write "told", "replied", "sent" or "closed" about it. Exit 1 blocks all
+four for the items it lists: write it per channel instead ("WhatsApp sent, ticket thread HELD,
+email missing") and get the missing ones sent or marked `Not needed: <the person's words>`. Exit 2
+(no or broken config) is said once in the status, never read as all clear. Every status opens with
+the script's first line, `Held sends: <n> per channel, oldest <age>`, followed for each hold by the
+person's exact words, when they said them and what they pressed it on. A hold covers only the sends
+the person pressed it on: a "Don't send" on three emails is not a hold on every send, and widening
+it to more items or channels is a question to the person (see Questions for the person), never a
+default.
+Why: tickets were marked replied and then closed after one channel had gone, while the in-app
+reply was never sent, and a "Don't send" pressed on three emails was silently applied to every send
+for days; the person believed the staff had been answered and asked why nobody reminded them.
+
 A link or build handed to the person to test is such an answer. Before you send it, or relay a
 lane's 'they can test now', hold the lane's evidence for every screen you name: a screenshot or
 measurement taken on this build, per Done when line. A Done when line that says 'same on A, B and C'
@@ -494,6 +519,9 @@ every commit after the yes only adds or fixes tests or resolves a merge conflict
 run on the new head says SAFE, and the new commits add none of the kinds the rules file says to ask
 about first. Anything else stops and asks the person again, and red CI always stops. This is about
 when a yes already given still holds; the rules file still decides who may merge what.
+
+Run the delivery check (see Status answers the person may act on) when the config has
+`deliveries`, and put its `Held sends:` line first in the status you give.
 
 Then check the merge queue (messages "ready to merge #N, head <sha>, SAFE") and CI on the default
 branch with `watch-ci` if it is installed. Merge only as the rules file allows, and with several
