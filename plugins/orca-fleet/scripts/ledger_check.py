@@ -44,7 +44,7 @@ with a pass result and Source and Compared filled. Exit 0 when such a row exists
 (the session name matched whole, case and spacing ignored), is the latest rehearsal row for it, and
 is no older than --max-age-hours (default 12). A newer failed rehearsal cancels an older pass, and a Rehearsal row for the session that
 cannot be placed in time (no time, a bad date, a future time) blocks until it is fixed. A rehearsal
-that ran only part of the guide is a fail, not a pass. Exit 1 otherwise, with the reason. Exit 2 as
+that ran only part of the guide is written as a fail by the checker (a rule the script cannot see). Exit 1 otherwise, with the reason. Exit 2 as
 for check.
 """
 
@@ -62,7 +62,7 @@ BLANK = re.compile(r"^\s*(?:|-+|\u2014|\u2013|n/?a|none|tbd|todo|\?|<[^>]*>)\s*$
 # The PR or the ledger row itself. A Source that mentions either is refused outright: the PR has
 # its own column, and a Source that leans on it is the author's own description.
 SELF_REF = re.compile(
-    r"(?i)/pull/\d+|\bpull[\s-]+requests?\b|\bPRs?\b|(?<![\w/])#\d+\b"
+    r"(?i)/pull/\d+|\bpull[\s-]+requests?\b|\bPRs?\b|(?<![\w/])(?<!ticket\s)(?<!issue\s)(?<!item\s)(?<!Ticket\s)(?<!Issue\s)(?<!Item\s)#\d+\b"
     r"|\brow(?:'s)?\s+(?:own\s+)?text\b|\bexpected\s+result\b|\bthe\s+row\b"
 )
 # Compared must point at evidence: a file or folder, a link, an "A vs B" pair, or a measured number.

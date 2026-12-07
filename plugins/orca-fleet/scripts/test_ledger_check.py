@@ -69,7 +69,8 @@ class Check(unittest.TestCase):
 
     def test_real_sources_are_fine(self):
         for src in ("the person's words, chat 7 Dec 09:12", "design/sheet-v1.html", "ticket T-29 report + screenshot",
-                    "https://example.com/design/abc", "sample workbook, tab Costs"):
+                    "https://example.com/design/abc", "sample workbook, tab Costs",
+                    "ticket #482 original report + screenshot", "issue #7 as reported"):
             code, out = ledger_check.run_check(ledger(f"| #12 | 7 Dec | x | {src} | a vs b | C | pass |"))
             self.assertEqual(code, 0, (src, out))
 
