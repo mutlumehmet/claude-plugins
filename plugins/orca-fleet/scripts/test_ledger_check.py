@@ -126,6 +126,11 @@ class Check(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertEqual(out["passes_checked"], 2)
 
+    def test_short_row_is_reported(self):
+        code, out = ledger_check.run_check(ledger("| #16 | 7 Dec | squeezed row | pass |"))
+        self.assertEqual(code, 1)
+        self.assertIn("cells, the header has", out["problems"][0]["problem"])
+
     def test_no_result_table_is_exit_2(self):
         code, _ = ledger_check.run_check("# Ledger\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
         self.assertEqual(code, 2)

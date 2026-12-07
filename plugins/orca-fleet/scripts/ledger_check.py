@@ -213,6 +213,11 @@ def run_check(text):
     for t in tables:
         gated = t["source"] is not None and t["compared"] is not None
         for lineno, cells in t["rows"]:
+            if gated and len(cells) < len(t["header"]) and any(c.strip() for c in cells):
+                problems.append({"line": lineno, "row": row_label(cells),
+                                 "problem": f"row has {len(cells)} cells, the header has {len(t['header'])}: "
+                                            "rewrite it in this table's shape so it can be read"})
+                continue
             if len(cells) > len(t["header"]) and gated and any(is_pass(c) for c in cells):
                 problems.append({"line": lineno, "row": row_label(cells),
                                  "problem": "row has more cells than the header (an unescaped | in a cell?); "

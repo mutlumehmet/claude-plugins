@@ -16,8 +16,11 @@ As the hook, on every startup, resume, clear and compact it:
    resumes the same session id), else a lookup by the session's name, else none (a solo session).
    The variables are ignored in a non-interactive session (`claude -p`), which inherits them from
    its parent but is not that session.
-2. with a state file, prints its path and only its open sections as additional context, capped
-   at CAP characters. A standing yes prints as live only on a compact, in the same session id, when
+2. with a state file, prints its path and its open rows as additional context, in priority order
+   (Sources, Waiting on their yes, Work in flight, Drafts not sent, Questions to others, Standing
+   yeses, Decisions, Rules learned, then Open asks newest first, then the rest), capped at CAP
+   characters except Waiting rows, which are never cut; what is cut is named per section. After a
+   compaction or resume it tells the session to read the whole file before acting. A standing yes prints as live only on a compact, in the same session id, when
    given after the record's last fresh start; every other one prints as expired.
 3. stays silent for a solo session. It never fails a session: errors go to
    `~/.config/orca-strator/logs/state-hook.log` and the exit code is 0.
@@ -44,7 +47,7 @@ import names  # noqa: E402
 import reporting  # noqa: E402
 import session_record as sr  # noqa: E402
 
-CAP = 4000
+CAP = 12000
 LOG = Path("~/.config/orca-strator/logs/state-hook.log").expanduser()
 LAUNCHER = Path("~/.config/orca-strator/bin/orca-state-hook.py").expanduser()
 TEMPLATE = Path(HERE).parent / "templates" / "state.md"
@@ -212,34 +215,107 @@ def yes_is_live(line, sid, source, fresh_start, kinds=()):
     return given.timestamp() > float(fresh_start or 0)
 
 
+# Sections in the order the hook prints them: what the session must act on first. A long state file
+# used to print its oldest Open asks rows and cut everything after them, hiding the Waiting and
+# Work in flight rows a session needs most right after a compaction.
+PRIORITY = ("sources", "waiting on", "work in flight", "drafts not sent", "questions to others",
+            "standing yes", "decisions", "rules learned", "open asks", "handed on")
+# Rows are appended, so the newest are at the bottom: every section but Waiting prints newest first.
+OLDEST_FIRST = ("waiting on", "sources")
+MIN_ROWS = 3  # every section shows at least its newest rows before any section gets more
+ROW_MAX = 600  # a single row longer than this is shortened in the first pass
+NEVER_CUT = ("waiting on",)
+CLOSED = re.compile(r"^-\s*(DONE|ANSWERED|CLOSED|RESOLVED|DROPPED)\b", re.I)
+
+
+def _rank(head):
+    h = head.lower()
+    return next((i for i, p in enumerate(PRIORITY) if h.startswith(p)), len(PRIORITY))
+
+
+def _entries(body):
+    """Rows of a section: a `- ` line plus its indented continuation lines; other text kept as is."""
+    rows = []
+    for line in body.splitlines():
+        if rows and line[:1] in (" ", "\t") and not line.lstrip().startswith("- "):
+            rows[-1] += "\n" + line
+        elif line.strip():
+            rows.append(line)
+    return rows
+
+
 def render(state_path, sid, source, fresh_start, cap=CAP, kinds=()):
-    """The text the hook prints: path, then each open section; standing yeses split live/expired."""
+    """The text the hook prints: path, then each open section in priority order, standing yeses
+    split live/expired. Waiting rows are never cut; whatever is cut is named per section."""
     try:
         text = Path(state_path).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         return f"State file: {state_path} (could not read: {e.strerror}). Create it or fix the path."
-    parts = [f"State file: {state_path} (session {sid[:8]}, {source}). Only open sections are shown; "
-             f"read the file for the rest. Keep it current in the same turn."]
+    intro = (f"State file: {state_path} (session {sid[:8]}, {source}). Open rows in priority order; "
+             f"closed rows are left out. Keep it current in the same turn.")
+    if source in ("compact", "resume"):
+        intro += (f" After a {'compaction' if source == 'compact' else 'resume'} this is a summary: read the "
+                  f"whole file ({state_path}) before you act on anything, then carry on.")
+    blocks = []  # (rank, heading, rows)
     for head, body in sections(text):
         if not body:
             continue
-        if head.lower().startswith("standing yes"):
-            live, expired = [], []
-            for line in body.splitlines():
-                if line.lstrip().startswith("-"):
-                    (live if yes_is_live(line, sid, source, fresh_start, kinds) else expired).append(line)
-            if live:
-                parts.append("## Standing yeses (LIVE, carried through this compaction)\n" + "\n".join(live))
-            if expired:
-                parts.append("## Expired standing yeses (ask again before acting)\n" + "\n".join(expired))
+        rows = [r for r in _entries(body) if not CLOSED.match(r.lstrip())]
+        if not rows:
             continue
-        parts.append(f"## {head}\n{body}")
-    out = "\n\n".join(parts)
-    if len(out) > cap:
-        cut = out[:cap].rsplit("\n", 1)[0]
-        more = out[len(cut):].count("\n")
-        out = f"{cut}\n... {more} more line(s): read {state_path}"
-    return out
+        if head.lower().startswith("standing yes"):
+            live = [r for r in rows if r.lstrip().startswith("-") and yes_is_live(r, sid, source, fresh_start, kinds)]
+            expired = [r for r in rows if r.lstrip().startswith("-") and r not in live]
+            if live:
+                blocks.append((_rank(head), "Standing yeses (LIVE, carried through this compaction)", live))
+            if expired:
+                blocks.append((_rank(head), "Expired standing yeses (ask again before acting)", expired))
+            continue
+        if not head.lower().startswith(OLDEST_FIRST) and len(rows) > 1:
+            rows = rows[::-1]
+            head = f"{head} (newest first)"
+        blocks.append((_rank(head), head, rows))
+    blocks.sort(key=lambda b: b[0])
+
+    # Two passes inside the cap: first Waiting in full and the newest MIN_ROWS rows of every other
+    # section (long rows shortened), then the rest of each section in priority order.
+    used = len(intro)
+    shown = []  # per block: list of rows shown
+    for _, head, rows in blocks:
+        if head.lower().startswith(NEVER_CUT):
+            shown.append(list(rows))
+            used += len(head) + 5 + sum(len(r) + 1 for r in rows)
+        else:
+            shown.append([])
+    for i, (_, head, rows) in enumerate(blocks):
+        if head.lower().startswith(NEVER_CUT):
+            continue
+        for r in rows[:MIN_ROWS]:
+            short = r if len(r) <= ROW_MAX else r[:ROW_MAX].rsplit(" ", 1)[0] + " ... (row shortened)"
+            add = len(short) + 1 + (len(head) + 5 if not shown[i] else 0)
+            if used + add > cap:
+                break
+            shown[i].append(short)
+            used += add
+    for i, (_, head, rows) in enumerate(blocks):
+        if head.lower().startswith(NEVER_CUT):
+            continue
+        for r in rows[len(shown[i]):]:
+            add = len(r) + 1 + (len(head) + 5 if not shown[i] else 0)
+            if used + add > cap:
+                break
+            shown[i].append(r)
+            used += add
+    out, cut = [intro], []
+    for (_, head, rows), kept in zip(blocks, shown):
+        if kept:
+            out.append(f"## {head}\n" + "\n".join(kept))
+        if len(kept) < len(rows):
+            cut.append((head, len(rows) - len(kept)))
+    if cut:
+        named = "; ".join(f"{h}: {n} row(s)" for h, n in cut)
+        out.append(f"... Cut for space ({named}). Read {state_path} for the rest.")
+    return "\n\n".join(out)
 
 
 def run_hook(stdin_text, env=None):
