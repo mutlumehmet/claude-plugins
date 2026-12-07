@@ -11,7 +11,8 @@ Config, in `.claude/orca-strator.json`:
     "deliveries": {
       "tracker": "notes/issues.md",          # markdown file with one table row per item
       "section": "Issues",                   # optional: only read the table under this heading
-      "toldStage": "7 Replied",              # stage from which the person counts the item as told
+      "toldStage": "4 Answered",             # stage from which the person counts the item as told
+      "column": "State",                     # optional: read stage and markers from this column only
       "ticket": ["ticket thread", "chat", "email"],   # <kind>: the channels each item needs
       "idPattern": {"ticket": "^T\\\\d+$"},  # optional; needed only when there are several kinds
       "stagePattern": "\\\\bStage (\\\\d+) [A-Z]"   # optional; group 1 is the stage number
@@ -23,21 +24,26 @@ stage mention in the row (rows are appended to over time). With a numbered toldS
 "at or past" it when that number is the same or higher; with a word-only toldStage, when the row
 mentions it.
 
-Each channel is marked in the row, the latest marker for a channel wins:
+Each channel is marked in the row (or in `column` when set), the latest marker for a channel wins.
+A marker starts the cell or follows `;`, `.`, `,` or `(`, so "follow-up email: Sent" is not an
+email marker:
 
     <channel>: Sent <YYYY-MM-DD HH:MM> <proof>       proof = message id, link or reply id
     <channel>: Not needed: <the person's words>
     <channel>: Held <YYYY-MM-DD HH:MM> <the person's words, when, what it was pressed on>
 
-Anything else (no marker, a Sent without a time or proof) counts as missing. Held counts as not
-delivered and is also counted in the "Held sends" line.
+Anything else (no marker, a Sent without a time or proof, a proof that opens with a word such as
+"failed", "not", "draft" or "pending", a Not needed without a colon and words) counts as missing.
+Held counts as not delivered. The "Held sends" line counts holds on every item in the tracker,
+whatever its stage, because a held item is exactly the one kept below the told stage.
 
 Usage:
     deliveries.py check [--project DIR] [--item ID ...] [--json] [--now ISO]
 
 `--item` checks just those items whatever their stage: run it before moving an item to the told
 stage or closing it. Exit 0: everything at or past the told stage is delivered. Exit 1: at least one
-channel is missing or held. Exit 2: no or broken config, or tracker missing.
+channel is missing or held, or an item has no readable stage. Exit 2: no or broken config, tracker
+or section missing, or no item in it has a readable stage (a check that read nothing).
 """
 
 import argparse
@@ -49,7 +55,9 @@ from datetime import datetime, timezone
 
 sys.dont_write_bytecode = True
 
-RESERVED = {"tracker", "section", "toldStage", "idPattern", "stagePattern"}
+RESERVED = {"tracker", "section", "toldStage", "idPattern", "stagePattern", "column"}
+NOT_PROOF = {"failed", "fail", "not", "no", "none", "draft", "pending", "queued", "tbd", "todo",
+             "unsent", "error", "bounced"}
 DEFAULT_ID = r"^[A-Za-z]{1,4}-?\d+[a-z]?$"
 DEFAULT_STAGE = r"\bStage (\d+) [A-Z]"
 TIME = r"(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?(?:Z|\s?UTC)?)"
@@ -104,6 +112,7 @@ def parse_config(d):
         "kinds": kinds,
         "idRes": id_res,
         "stageRe": stage_re,
+        "column": d.get("column"),
     }
 
 
@@ -128,13 +137,26 @@ def section_lines(text, section):
     return out
 
 
-def rows(lines):
+def rows(lines, column=None):
+    """Yield (first cell, text to read) per table row; text is the named column when set."""
+    idx = None
     for line in lines:
         s = line.strip()
-        if not s.startswith("|") or re.match(r"^\|[\s:|-]+\|?$", s):
+        if not s.startswith("|"):
             continue
         cells = [c.strip() for c in s.strip("|").split("|")]
-        if cells:
+        if re.match(r"^\|[\s:|-]+\|?$", s):
+            continue
+        if column and idx is None:
+            names = [c.lower() for c in cells]
+            if column.lower() in names:
+                idx = names.index(column.lower())
+            continue
+        if column:
+            if idx is None or idx >= len(cells):
+                continue
+            yield cells[0], cells[idx]
+        elif cells:
             yield cells[0], s
 
 
@@ -168,13 +190,14 @@ def parse_time(s):
 def channel_state(row, channel):
     """Return (state, detail, time) for the latest marker of this channel in the row."""
     pat = re.compile(
-        r"(?i)(?<![\w-])" + re.escape(channel) + r"\s*:\s*(sent|not needed|held)\b\s*:?\s*([^;|]*)"
+        r"(?i)(?:^|[;.,(]\s*)" + re.escape(channel)
+        + r"\s*:\s*(sent\b|not needed\s*:|held\b)\s*([^;|]*)"
     )
     found = list(pat.finditer(row))
     if not found:
         return "missing", "no marker", None
     m = found[-1]
-    word, rest = m.group(1).lower(), m.group(2).strip()
+    word, rest = m.group(1).lower().rstrip(": "), m.group(2).strip()
     if word == "not needed":
         if not rest:
             return "missing", "Not needed without the person's words", None
@@ -186,6 +209,9 @@ def channel_state(row, channel):
     if not tail:
         what = "proof" if word == "sent" else "the person's words"
         return "missing", f"{word.capitalize()} without {what}", None
+    first = re.split(r"[\s,:]+", tail.lower().strip("\"'*`"), maxsplit=1)[0]
+    if word == "sent" and first in NOT_PROOF:
+        return "missing", f"Sent, but the proof says '{tail}'", None
     return ("sent" if word == "sent" else "held"), f"{when} {tail}", parse_time(when)
 
 
@@ -196,17 +222,12 @@ def kind_of(item_id, cfg):
     return None
 
 
-def check(text, cfg, items=None):
-    wanted = {i.lower() for i in items} if items else None
-    seen, results = set(), []
-    for first, row in rows(section_lines(text, cfg["section"])):
+def scan(text, cfg):
+    """Every item in the tracker (section), whatever its stage, with its channel states."""
+    seen, out = set(), []
+    for first, row in rows(section_lines(text, cfg["section"]), cfg["column"]):
         kind = kind_of(first, cfg)
         if not kind or first.lower() in seen:
-            continue
-        if wanted is not None and first.lower() not in wanted:
-            continue
-        stage = stage_of(row, cfg)
-        if wanted is None and not at_or_past(row, stage, cfg):
             continue
         seen.add(first.lower())
         chans = []
@@ -214,8 +235,29 @@ def check(text, cfg, items=None):
             state, detail, when = channel_state(row, c)
             chans.append({"channel": c, "state": state, "detail": detail,
                           "time": when.isoformat() if when else None})
-        results.append({"id": first, "kind": kind, "stage": stage, "channels": chans,
-                        "delivered": all(c["state"] in ("sent", "not needed") for c in chans)})
+        stage = stage_of(row, cfg)
+        out.append({"id": first, "kind": kind, "stage": stage, "channels": chans,
+                    "told": at_or_past(row, stage, cfg),
+                    "delivered": all(c["state"] in ("sent", "not needed") for c in chans)})
+    return out
+
+
+def check(text, cfg, items=None, everything=None):
+    """Items to report: the given ones, else every item at or past the told stage, plus every
+    item whose stage cannot be read (reported, never silently skipped)."""
+    everything = scan(text, cfg) if everything is None else everything
+    wanted = {i.lower() for i in items} if items else None
+    results, seen = [], set()
+    for r in everything:
+        if wanted is not None:
+            if r["id"].lower() not in wanted:
+                continue
+        elif r["stage"] is None and cfg["toldNumber"] is not None:
+            r = dict(r, delivered=False, error="no readable stage")
+        elif not r["told"]:
+            continue
+        seen.add(r["id"].lower())
+        results.append(r)
     if wanted is not None:
         for i in items:
             if i.lower() not in seen:
@@ -260,15 +302,21 @@ def label(c):
     return {"sent": "sent", "not needed": "not needed", "held": "HELD", "missing": "MISSING"}[c["state"]]
 
 
-def report(results, cfg, now, items=None):
-    held_line, _ = held_summary(results, cfg, now)
+def report(results, cfg, now, items=None, everything=None):
+    held_line, _ = held_summary(everything if everything is not None else results, cfg, now)
     bad = [r for r in results if not r["delivered"]]
     scope = f"items {', '.join(items)}" if items else f"items at or past '{cfg['told']}'"
-    out = [held_line, f"Delivery check: {cfg['tracker']}, {scope}: {len(results)} checked, "
+    holds = [f"  held: {r['id']} {c['channel']}: {c['detail']}"
+             for r in (everything if everything is not None else results)
+             for c in r["channels"] if c["state"] == "held"]
+    out = [held_line] + holds + [f"Delivery check: {cfg['tracker']}, {scope}: {len(results)} checked, "
            f"{len(bad)} not delivered."]
     for r in bad:
-        if r.get("error"):
+        if r.get("error") and not r["channels"]:
             out.append(f"  {r['id']}: {r['error']}")
+            continue
+        if r.get("error"):
+            out.append(f"  {r['id']}: {r['error']}, check the row")
             continue
         chans = "; ".join(
             f"{c['channel']} {label(c)}" + (f" ({c['detail']})" if c["state"] != "sent" else "")
@@ -302,15 +350,20 @@ def main(argv=None):
                 text = f.read()
         except FileNotFoundError:
             raise ConfigError(f"tracker {path} not found")
-        results = check(text, cfg, a.item)
+        everything = scan(text, cfg)
+        if not everything:
+            raise ConfigError("no items found in the tracker (check section, column and idPattern)")
+        if cfg["toldNumber"] is not None and all(r["stage"] is None for r in everything):
+            raise ConfigError("no item has a readable stage (check stagePattern): nothing was checked")
+        results = check(text, cfg, a.item, everything)
     except ConfigError as e:
         print(f"deliveries: {e}", file=sys.stderr)
         return 2
     if a.json:
-        held_line, counts = held_summary(results, cfg, now)
+        held_line, counts = held_summary(everything, cfg, now)
         print(json.dumps({"held": counts, "heldLine": held_line, "items": results}, indent=1))
     else:
-        print(report(results, cfg, now, a.item))
+        print(report(results, cfg, now, a.item, everything))
     return 0 if all(r["delivered"] for r in results) else 1
 
 

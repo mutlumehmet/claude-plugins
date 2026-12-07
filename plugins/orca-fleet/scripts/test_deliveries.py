@@ -96,6 +96,48 @@ class Check(unittest.TestCase):
         self.assertFalse(r["T4"]["delivered"])
         self.assertEqual(r["T99"]["error"], "not found in tracker")
 
+    def test_holds_below_told_stage_still_counted(self):
+        text = TRACKER.replace("| T4 | 3 Dec | still building | Stage 3 Building. nothing sent |",
+                               "| T4 | 3 Dec | still building | Stage 3 Building. email: Held 2026-11-30 09:00 \"Don't send\" (person, 3 emails) |")
+        c = cfg()
+        everything = deliveries.scan(text, c)
+        line, counts = deliveries.held_summary(everything, c, NOW)
+        self.assertEqual(counts["email"], 2)
+        self.assertIn("oldest 7d (T4 email)", line)
+        self.assertIn("held: T4 email", deliveries.report(deliveries.check(text, c), c, NOW, None, everything))
+
+    def test_markers_need_a_separator_before_the_channel(self):
+        c = cfg()
+        for row in ["follow-up email: Sent 2026-12-07 11:40 UTC id1",
+                    "note to them about CI email: Sent 2026-12-07 11:40 UTC id1"]:
+            self.assertEqual(deliveries.channel_state("x " + row, "email")[0], "missing", row)
+        self.assertEqual(deliveries.channel_state("Stage 7 Replied; email: Sent 2026-12-07 11:40 UTC id1", "email")[0], "sent")
+        self.assertEqual(deliveries.channel_state("email: Sent 2026-12-07 11:40 UTC id1", "email")[0], "sent")
+
+    def test_failed_proof_and_loose_not_needed_are_missing(self):
+        self.assertEqual(deliveries.channel_state("; chat: Sent 2026-12-07 11:40 UTC FAILED bridge down", "chat")[0], "missing")
+        self.assertEqual(deliveries.channel_state("; email: Sent 2026-12-07 11:40 not yet, draft only", "email")[0], "missing")
+        self.assertEqual(deliveries.channel_state("; email: Not needed yet, will ask", "email")[0], "missing")
+        self.assertEqual(deliveries.channel_state('; email: Not needed: "skip it" (person)', "email")[0], "not needed")
+
+    def test_column_limits_where_markers_are_read(self):
+        text = """## Issues
+
+| # | Problem | State |
+|---|---|---|
+| T1 | reporter wrote "email: Sent 2026-12-01 09:00 UTC from my phone"; see Stage 8 Closed | Stage 7 Replied. chat: Sent 2026-12-01 10:05 m; ticket thread: Sent 2026-12-01 10:06 r |
+"""
+        c = cfg(column="State")
+        r = deliveries.check(text, c)[0]
+        self.assertEqual(r["stage"], 7)
+        self.assertEqual(states(r)["email"], "missing")
+
+    def test_unreadable_stage_is_reported(self):
+        text = TRACKER.replace("Stage 3 Building", "stage 3 building")
+        r = by_id(deliveries.check(text, cfg()))
+        self.assertEqual(r["T4"]["error"], "no readable stage")
+        self.assertFalse(r["T4"]["delivered"])
+
     def test_held_summary(self):
         line, counts = deliveries.held_summary(deliveries.check(TRACKER, cfg()), cfg(), NOW)
         self.assertEqual(counts, {"ticket thread": 1, "chat": 0, "email": 1})
@@ -171,6 +213,13 @@ class Cli(unittest.TestCase):
         code, _, err = self.run_cli(None, [])
         self.assertEqual(code, 2)
         self.assertIn("no `deliveries` key", err)
+
+    def test_exit_2_when_nothing_was_read(self):
+        code, _, err = self.run_cli(dict(CFG, stagePattern=r"\bPhase (\d+)"), [])
+        self.assertEqual(code, 2)
+        self.assertIn("no item has a readable stage", err)
+        code, _, err = self.run_cli(dict(CFG, idPattern="^ZZ"), [])
+        self.assertEqual(code, 2)
 
     def test_json(self):
         code, out, _ = self.run_cli(CFG, ["--json", "--item", "T3"])
