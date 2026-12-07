@@ -226,7 +226,9 @@ ROW_MAX = 600  # a row longer than this is shortened in the first pass
 NEVER_CUT = ("waiting on",)
 CUT_LINE_RESERVE = 600  # room kept for the closing "cut for space" line
 CLOSED_WORDS = r"(?:DONE|ANSWERED|CLOSED|RESOLVED|DROPPED)"
-CLOSED = re.compile(rf"^-\s*\**{CLOSED_WORDS}\b|\[{CLOSED_WORDS}\b", re.I)
+# Closed: the status word leads the row, or a bracketed one follows an optional "(...)" note at the
+# start, e.g. "- (moved from Waiting 7 Dec) [ANSWERED 7 Dec] ...". A bracket later in the row is text.
+CLOSED = re.compile(rf"^-\s*(?:\([^)]*\)\s*)?(?:\**{CLOSED_WORDS}\b|\[{CLOSED_WORDS}\b)", re.I)
 _MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
                                        "nov", "dec"), 1)}
 _ISO = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
@@ -250,25 +252,34 @@ def _entries(body):
 
 
 def _row_date(row):
-    """A sortable (month, day) or (year, month, day) from the first date in a row, or None."""
+    """(year or None, month, day) from the first date in a row, or None."""
     m = _ISO.search(row)
     if m:
-        return (int(m.group(2)), int(m.group(3)))
+        return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
     m = _DAY_MON.search(row)
     if m:
-        return (_MONTHS[m.group(2).lower()[:3]], int(m.group(1)))
+        return (None, _MONTHS[m.group(2).lower()[:3]], int(m.group(1)))
     return None
+
+
+def _is_newer(a, b):
+    """True when date a is later than date b. Without both years, a gap of more than six months is
+    read as a year turn (2 Jan after 28 Dec)."""
+    if a[0] and b[0]:
+        return a > b
+    ma, mb = a[1] * 31 + a[2], b[1] * 31 + b[2]
+    if abs(ma - mb) > 6 * 31:
+        return ma < mb
+    return ma > mb
 
 
 def _newest_first(rows):
     """Rows newest first. Files differ (some sessions append, some prepend), so the order is read
     from the dates in the rows: newest on top already when the first dated row is the newer one."""
     dated = [d for d in (_row_date(r) for r in rows) if d]
-    if len(dated) >= 2 and dated[0] > dated[-1]:
+    if len(dated) >= 2 and dated[0][1:] != dated[-1][1:] and _is_newer(dated[0], dated[-1]):
         return rows
-    if len(dated) >= 2 and dated[0] < dated[-1]:
-        return rows[::-1]
-    return rows[::-1]  # no dates to go by: rows are usually appended
+    return rows[::-1]  # older on top, or no dates to go by: rows are usually appended
 
 
 def _shorten(row, limit):
@@ -294,7 +305,8 @@ def render(state_path, sid, source, fresh_start, cap=CAP, kinds=()):
         if not body:
             continue
         all_rows = _entries(body)
-        rows = [r for r in all_rows if not CLOSED.search(r.lstrip())]
+        never_cut = head.lower().startswith(NEVER_CUT)
+        rows = all_rows if never_cut else [r for r in all_rows if not CLOSED.match(r.lstrip())]
         closed += len(all_rows) - len(rows)
         if not rows:
             continue

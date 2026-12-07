@@ -268,6 +268,30 @@ class Render(unittest.TestCase):
         self.assertNotIn("[DONE 4 Dec]", out)
         self.assertIn("1 closed row(s) left out", out)
 
+    def render_text(self, text):
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write(text)
+        try:
+            return state_hook.render(f.name, SID, "startup", 0)
+        finally:
+            os.unlink(f.name)
+
+    def test_waiting_row_with_a_bracket_is_never_dropped(self):
+        out = self.render_text("## Waiting on their yes\n- Reply yes to ship part 2 (part 1 [DONE 3 Dec]) | resumes: ship\n"
+                               "\n## Decisions\n- 7 Dec | see [DONE later] in text | kept\n- (moved 7 Dec) [ANSWERED 7 Dec] old | gone\n")
+        self.assertIn("Reply yes to ship part 2", out)
+        self.assertIn("see [DONE later] in text", out)
+        self.assertNotIn("[ANSWERED 7 Dec] old", out)
+
+    def test_newest_first_across_the_year_turn(self):
+        for rows in (("2 Jan", "28 Dec", "30 Nov"), ("2027-01-02", "2026-12-28", "2026-11-30")):
+            text = "## Open asks\n" + "".join(f"- {d} | ask {d} | open\n" for d in rows)
+            out = self.render_text(text)
+            self.assertLess(out.index(f"ask {rows[0]}"), out.index(f"ask {rows[2]}"), rows)
+            text = "## Open asks\n" + "".join(f"- {d} | ask {d} | open\n" for d in rows[::-1])
+            out = self.render_text(text)
+            self.assertLess(out.index(f"ask {rows[0]}"), out.index(f"ask {rows[2]}"), rows)
+
     def test_default_cap_keeps_every_section_header(self):
         out, _ = self.render_long()
         for h in ("Waiting on their yes", "Work in flight", "Decisions", "Rules learned", "Open asks"):
