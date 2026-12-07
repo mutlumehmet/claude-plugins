@@ -256,7 +256,7 @@ class Render(unittest.TestCase):
 
     def test_newest_first_reads_dates_for_prepended_files(self):
         pre = ("## Open asks\n- new | 7 Dec newest ask | open\n- new | 6 Dec middle | open\n- new | 29 Nov oldest | open\n"
-               "\n## Decisions\n- 30 Nov | old | x\n- 7 Dec | new | y\n- 3 Dec | x | [DONE 4 Dec] moved\n")
+               "\n## Decisions\n- 30 Nov | old | x\n- 7 Dec | new | y\n- [DONE 4 Dec] 3 Dec | x | moved\n")
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
             f.write(pre)
         try:
