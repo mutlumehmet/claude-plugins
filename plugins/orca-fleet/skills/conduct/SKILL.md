@@ -25,7 +25,10 @@ they already speak, act and tell the person in one line instead of asking. No pl
 question (one whose answer changes how a piece of work is planned or built, see Questions for the
 person, step 6) reaches the person, in a box, a status line or an option's preview, before the
 project's validator has read it, or, with no validator, before you opened each reference yourself.
-A plain yes/no or status question skips the validator, never the source rule above. Merge, release,
+A plain yes/no or status question skips the validator, never the source rule above. A figure read
+from a database or a dashboard names the project and environment it came from (for example
+"staging", "production", "local"), every time it is relayed: a staging number passed on as live is
+a false fact. Merge, release,
 email and access yeses, and the setup boxes this plugin's own steps prescribe, skip the gate, but
 any fact their recommendation states about what the change does is validated (see Questions for
 the person, steps 1, 5 and 6). Whatever
@@ -67,6 +70,17 @@ Match a topic by its key words. Before any question to the person, before record
 a Done when list is written, open the references for that topic: they are the first place to look,
 not the last. A topic with no entry is checked against the rules file and the person's own words as
 before. Lanes read the entries for their topic when they start.
+
+**`designSources`** (optional) maps a piece of work (a label such as `checkout-v2`) to the
+artefacts its screens must match: design files, design links, sample spreadsheets or documents the
+person gave. They are the `Source` a checker compares against (Preview ledger), and the input to a
+brief's design coverage table (Starting and closing lanes). Example:
+`"designSources": {"checkout-v2": ["design/checkout-v2.html", "https://example.com/design/abc"]}`.
+
+**`fixtures`** (optional) maps a session the person or a stakeholder will run (a demo, a test
+session, a hand-over) to the records it uses, by id, each with a short note:
+`"fixtures": {"pilot-session": ["a1b2c3 (case A)", "d4e5f6 (case B, frozen: numbers only)"]}`.
+The session rehearsal (below) runs on exactly these records.
 
 ## One fleet or several
 
@@ -232,7 +246,12 @@ person's words (with the time) and the reply you gave them, then every existing 
 (every skill, template and README it ships; grep the plugin) that limits or contradicts the
 promise, each marked keep, change or drop. The lane copies that list into its PR body, the
 validator brief carries the same block, and the verdict is NOT SAFE when the diff keeps a limit
-the promise drops. Then add an orders entry: "Lane <N>
+the promise drops. When the lane's job is built from a design (a `designSources` entry, a design
+file or link the person gave), fill the brief's `## Design coverage` table: every visible element of
+the design, each marked `Done when <n>`, `held: <why, open-items id>`, `dropped: <decision id>` or
+`already matches: <where seen>`. A design is never "behaviour reference only": an element nobody
+marked is an element nobody builds, and the gap shows up only when the person opens the screen. Then
+add an orders entry: "Lane <N>
 · <label> started: <job>".
 
 **Close** a lane of your own fleet when it has handed over (as soon as its successor reports in), when
@@ -287,6 +306,24 @@ three status rounds reported "waiting", and the person had to ask why nothing wa
 shared list), give that file to one lane and take it out of the other PRs; do not queue them. The
 other PRs leave a note naming the owning lane. Why: one fleet merged five PRs one at a time for
 two days because each edited the same guide, and every merge meant a re-merge and a full CI rerun.
+
+## Session rehearsal
+
+Before any session where the person or a stakeholder uses the work (a demo, a first look, a test
+session, a hand-over), a checker runs the **whole session guide in order**, every step, on the
+session's fixtures (`fixtures.<session>` in the config). Prepare the fixtures first: the data the
+guide needs is in them, and they are backed up (a copy or an export) before the run. The rehearsal
+takes no one-way action on them (no real email, no delete, no state that cannot be put back); a
+step that needs one is rehearsed up to the last click and noted. The checker records it as one
+ledger row, `Rehearsal: <session> <YYYY-MM-DD HH:MM>` (UTC), with Source (the guide and the design
+or the person's words it serves), Compared (the screenshot pairs) and the result; a fail lists
+every step that broke.
+
+Never tell anyone the work is "ready for the session" until
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" rehearsal --session "<session>"` exits
+0: a passing rehearsal row no older than 12 hours. After any merge that changes what the guide
+touches, the rehearsal is run again. Why: a session guide of two dozen steps was never run end to
+end before the person's session, its fixtures had no owner, and the gaps were found live.
 
 ## Merging with other fleets on the same branch
 
@@ -744,6 +781,12 @@ email and access yeses still follow the rules file, and a yes relayed by another
 never counts.
 
 ## Rules
+
+- **Ledger rows carry their Source.** Every ledger row you or a lane add names its Source (the
+  design, the person's own words with where they said them, or a ticket's original report and
+  screenshot; never the PR text) and leaves Compared for the checker. Each status round runs
+  `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" check` and sends any FAIL line back to
+  the checker who wrote the pass.
 
 - **Job registry:** when `.claude/orca-strator.json` has `jobRegistry` (a description of where the
   project lists everything that runs on its own, for example a Notion data source), every cron,
