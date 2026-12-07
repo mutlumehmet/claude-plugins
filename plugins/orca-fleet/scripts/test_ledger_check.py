@@ -120,6 +120,12 @@ class Check(unittest.TestCase):
         code, out = ledger_check.run_check(LEGACY)
         self.assertEqual(code, 1)
 
+    def test_rows_after_blank_lines_are_still_gated(self):
+        text = ledger(GOOD) + "\n\n| #15 | 7 Dec | x |  |  | C | pass |\n"
+        code, out = ledger_check.run_check(text)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out["passes_checked"], 2)
+
     def test_no_result_table_is_exit_2(self):
         code, _ = ledger_check.run_check("# Ledger\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
         self.assertEqual(code, 2)
