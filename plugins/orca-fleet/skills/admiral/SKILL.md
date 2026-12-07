@@ -446,8 +446,10 @@ both follows this and makes it work for the fleets:
    `references` for the topic too, and pass nothing up as fact that you did not open yourself in
    this turn: each fact carries its `file:line` (or query, or URL), or the words "not checked"
    (see `conduct`, Core rule). A relayed question with no `Checked:` line goes back to its
-   orchestrator, and every box follows `conduct`'s validator gate (Questions for the person,
-   step 6).
+   orchestrator, and every plan-shaping question (a box, a relayed line or an option's preview)
+   follows `conduct`'s validator gate (Questions for the person, step 6), including the facts a
+   merge, release, email or access recommendation states about what the change does; a plain
+   yes/no or status question skips the validator, not the source rule.
 2. **System first.** When a request cannot run through the fleet's own tooling (a checker, a script,
    a test account, a job) because an account, route or permission is missing, the first option you
    offer is to extend that tooling: name the account, route or rule change and what it needs from

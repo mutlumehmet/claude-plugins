@@ -21,10 +21,14 @@ open one, the fact carries the words "not checked". Another session's sentence (
 peer's message, a handoff note's summary) is never a source: it tells you where to look, and you
 look before you pass it on. Before any question reaches the person, open the project's binding
 references for its topic (the `references` key, Project config) and the person's own words; where
-they already speak, act and tell the person in one line instead of asking. No question box opens
-before the project's validator has read the draft question, or, with no validator, before you opened
-each reference yourself; merge, release, email and access yeses, and the setup boxes this plugin's
-own steps prescribe, are excepted (see Questions for the person, steps 1, 5 and 6). Whatever
+they already speak, act and tell the person in one line instead of asking. No plan-shaping
+question (one whose answer changes how a piece of work is planned or built, see Questions for the
+person, step 6) reaches the person, in a box, a status line or an option's preview, before the
+project's validator has read it, or, with no validator, before you opened each reference yourself.
+A plain yes/no or status question skips the validator, never the source rule above. Merge, release,
+email and access yeses, and the setup boxes this plugin's own steps prescribe, skip the gate, but
+any fact their recommendation states about what the change does is validated (see Questions for
+the person, steps 1, 5 and 6). Whatever
 the box, an answer the person asked for comes first, in its own turn (step 7). Why: an
 orchestrator put a lane's question to the person 11 seconds after it arrived, without opening the
 reference that already answered it, stated the lane's unchecked sentence as fact, bundled a second
@@ -389,7 +393,8 @@ down at the start, and checked at the end, catches both.
    Why: a lane built an exception to "hidden by default, always", the orchestrator agreed it on the
    person's behalf, and the person had to find and correct it.
    The question goes to the person only after the source check (see Questions for the person,
-   steps 1, 5 and 6): the lane's `Checked:` line, the topic's references, and the validator gate.
+   steps 1, 5 and 6): the lane's `Checked:` line, the topic's references, and the validator gate
+   (a Done when question changes what gets built, so it is always plan-shaping).
    Ask only what the sources leave open.
 
 ## State questions
@@ -650,7 +655,8 @@ had already said. So a question is non blocking by default:
    with "the Admiral in your Chrome" or "demo only", although the fleet had just built a Playwright
    QA system that only lacked a production test account; the person had to ask why the system was
    not extended.
-3. **Write it down, then keep working.** Record it in the project's decision channel: the
+3. **Write it down, then keep working.** A plan-shaping question passes step 6's gate before it
+   is written or sent anywhere. Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision
    list the rules file names, else a row in the open-items file. Write it so the person can answer
@@ -677,17 +683,35 @@ had already said. So a question is non blocking by default:
    the answer; that holds even while the person is talking in this window (step 4). Otherwise it
    goes in your reply or next status as a line. Several fleets: the Admiral collects them for the
    person, with their `Checked:` lines.
-6. **Gate: the validator reads every question before the person does.** Before any question box
-   (yours or a lane's) reaches the person, run the project's validator agent (the `validator` key in
-   `.claude/orca-strator.json`, else an agent named `*-validator` in the project or user agents
-   folder) on the draft question, its choices and recommendation, against the topic's references
-   and the person's own words. Fix or drop what it finds: a fact with no source, a question the
+6. **Gate: the validator reads every plan-shaping question before the person does.** A question
+   is plan-shaping when its answer changes how a piece of work (a ticket, a work item) is planned or
+   built: which option gets built, data that moves, changes or goes, a production step, an email or
+   other outside message, a merge with side effects beyond the change itself. Before such a
+   question (yours or a lane's) reaches the person, in any form (a question box, a question asked
+   as a line in a reply or status, an option's preview), run the project's validator agent (the
+   `validator` key in `.claude/orca-strator.json`, else an agent named `*-validator` in the project
+   or user agents folder) on the draft question, its choices and recommendation, against the topic's
+   references and the person's own words. A recommendation in a preview is a claim like any other
+   and is validated with the rest. A lane's own validator run is not proof (Core rule): run the
+   gate again on what you send the person. Fix or drop what it finds: a fact with no source, a question the
    references already answer, a second topic. Without a validator, open each reference yourself
-   and name them in the question. Merge, release, email and access yeses the rules file asks for
-   with a box skip this gate (they carry their own checks), but their facts still follow the Core
-   rule. A box that proposes extending the tooling (step 2) goes through this gate even when it asks
-   for access (an account, a permission, a route), unless the rules file itself asks that exact yes
-   with a box.
+   and name them in the question.
+   A plain yes/no or status question skips the validator: a "Reply yes to <action already
+   agreed>", a "carry on or stop?", a state answer, a pointer to where something is. It still
+   follows the Core rule (every fact carries a source or "not checked"). When unsure which kind a
+   question is, treat it as plan-shaping.
+   Merge, release, email and access yeses the rules file asks for with a box skip the gate for the
+   yes itself (they carry their own checks), but every fact their recommendation or preview states
+   about what the change does (what it removes, who receives it, what is already live, what it
+   leaves behind) goes through the validator before the box opens. A box that proposes extending
+   the tooling (step 2) goes through this gate even when it asks for access (an account, a
+   permission, a route), unless the rules file itself asks that exact yes with a box.
+   Why: on 7 Dec 2026 an orchestrator put two question boxes to the person without the validator;
+   the recommendations held wrong facts (the option called "as built" was the other one, a merge
+   said to "only remove tags" also made saved templates print a dash, a fix called released was
+   not, "named staff" was one fixed mailbox), and the person answered on those facts. Their words
+   on the scope: "not every question but questions will effect how we plan and execute the
+   ticket".
    The same gate rejects a state answer whose first line is not the `**Waiting on you**` line of
    `state_answer.py` (see State questions): `state_answer.py --check <draft>` exits 1 on it; rerun
    the script and send its output first.

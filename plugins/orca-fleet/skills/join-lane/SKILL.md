@@ -258,7 +258,8 @@ default:
    person to confirm what they already decided or what a binding reference already settles. A
    sentence of your own that the question rests on ("we cannot do X without asking") is a claim:
    give its source or write "not checked" next to it.
-2. **Write it down, then keep working.** Record it in the project's decision channel: the
+2. **Write it down, then keep working.** A plan-shaping question passes step 3's validator gate
+   before it is written or sent anywhere. Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision list
    the rules file names, else a row in the open-items file. Write it so the person can answer
@@ -278,13 +279,19 @@ default:
    answer.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (on the `orchestrator` or `parent` line, only where the rules
-   file lets lanes ask the person), and only after the project's validator agent (the `validator`
-   key, else an agent named `*-validator`) has read the draft question against the topic's
-   references and the person's own words; fix or drop what it finds. With no validator, open each
-   reference yourself and name them in the question. Merge, release, email and access yeses the
-   rules file asks for with a box skip this gate. If you must wait, first send your reporter one
-   line: "waiting on
-   the person: <question>", so the orchestrator or Admiral can tell them which window holds it.
+   file lets lanes ask the person). If you must wait, first send your reporter one line: "waiting
+   on the person: <question>", so the orchestrator or Admiral can tell them which window holds it.
+   **Validator gate for plan-shaping questions** (`conduct`, Questions for the person, step 6):
+   a question whose answer changes how your work is planned or built (which option gets built,
+   data that moves, changes or goes, a production step, an email, a merge with side effects) is
+   read by the project's validator agent (the `validator` key, else an agent named `*-validator`)
+   against the topic's references and the person's own words before it reaches the person or your
+   reporter, in whatever form: a box, a "question for the person" line, an option's preview (a
+   recommendation there is a claim). Fix or drop what it finds. With no validator, open each
+   reference yourself and name them in the question. A plain yes/no or status question skips the
+   validator but still carries a source for every fact; when unsure, treat it as plan-shaping.
+   Merge, release, email and access yeses the rules file asks for skip the gate for the yes itself,
+   but the facts their recommendation states about what the change does are validated first.
 4. **Answer first.** When the person's last input holds a question, answer it as the last text of
    a turn with no tool call after it and open any box in the next turn, or put the whole answer in
    the recommended option's preview (see `conduct`, Questions for the person, step 7).
