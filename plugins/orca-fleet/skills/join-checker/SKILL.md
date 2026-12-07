@@ -53,9 +53,12 @@ finish the row in hand (or leave it without a result), reply `parked`, and stop.
 
 A question box (AskUserQuestion) stops this session until the person answers, and while it waits it
 reads no messages, so the queue and every fleet behind it stall. So a checker does not open one
-unless nothing else can move, and then only after the project's validator agent (the `validator`
-key, else an agent named `*-validator`) has read the draft question against the topic's references;
-with no validator, open each reference yourself and name them in the question. Before asking
+unless nothing else can move. A plan-shaping question (its answer changes how the work is planned
+or built, see `conduct`, Questions for the person, step 6), in a box, a "question for the person"
+line or an option's preview, is read first by the project's validator agent (the `validator` key,
+else an agent named `*-validator`) against the topic's references; with no validator, open each
+reference yourself and name them in the question. A plain yes/no or status question skips the
+validator but every fact in it still carries a source. Before asking
 anything, look for the answer in the row, the config's `references` for the topic, the rules file,
 the orders file and the open-items file: if they already say it, act on it. Otherwise record the
 question in the project's decision channel (the `decisions` entry in `.claude/orca-strator.json`,
