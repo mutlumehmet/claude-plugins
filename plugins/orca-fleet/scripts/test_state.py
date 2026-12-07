@@ -218,15 +218,15 @@ class Render(unittest.TestCase):
         self.assertNotIn("DONE old step", out)
 
     def test_cut_is_named_and_waiting_never_cut(self):
-        out, path = self.render_long(cap=600)
+        out, path = self.render_long(cap=1600)
         self.assertIn("Reply yes to merge #9", out)
         self.assertIn("Reply yes to send the draft", out)
-        self.assertIn("Cut for space (", out)
+        self.assertIn("Cut for space: ", out)
         self.assertRegex(out, r"Open asks \(newest first\): \d+ row\(s\)")
         self.assertIn(f"Read {path} for the rest", out)
-        tiny, _ = self.render_long(cap=10)
-        self.assertIn("Reply yes to merge #9", tiny)
-        self.assertIn("Reply yes to send the draft", tiny)
+        tiny, _ = self.render_long(cap=700)
+        self.assertIn("Reply yes to merge", tiny)
+        self.assertIn("Reply yes to send", tiny)
 
     def test_compaction_tells_session_to_read_whole_file(self):
         out, path = self.render_long("compact")
@@ -235,11 +235,38 @@ class Render(unittest.TestCase):
         self.assertNotIn("read the whole file", start)
 
     def test_every_section_shows_its_newest_rows_before_old_asks(self):
-        out, _ = self.render_long(cap=1200)
+        out, _ = self.render_long(cap=2400)
         for h in ("Waiting on their yes", "Work in flight", "Decisions", "Rules learned", "Open asks"):
             self.assertIn(f"## {h}", out)
         self.assertIn("ask number 199", out)
         self.assertNotIn("ask number 0 ", out)
+
+    def test_output_stays_under_hook_limit(self):
+        big = self.LONG.replace("## Waiting on their yes\n", "## Waiting on their yes\n" + "".join(
+            f"- Reply yes to item {i} | {'detail ' * 60} | resumes: x\n" for i in range(40)))
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write(big)
+        try:
+            out = state_hook.render(f.name, SID, "compact", 0)
+        finally:
+            os.unlink(f.name)
+        self.assertLess(len(out), 10000)
+        for i in range(40):
+            self.assertIn(f"Reply yes to item {i} ", out)
+
+    def test_newest_first_reads_dates_for_prepended_files(self):
+        pre = ("## Open asks\n- new | 7 Dec newest ask | open\n- new | 6 Dec middle | open\n- new | 29 Nov oldest | open\n"
+               "\n## Decisions\n- 30 Nov | old | x\n- 7 Dec | new | y\n- 3 Dec | x | [DONE 4 Dec] moved\n")
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write(pre)
+        try:
+            out = state_hook.render(f.name, SID, "startup", 0)
+        finally:
+            os.unlink(f.name)
+        self.assertLess(out.index("7 Dec newest"), out.index("29 Nov oldest"))
+        self.assertLess(out.index("7 Dec | new"), out.index("30 Nov | old"))
+        self.assertNotIn("[DONE 4 Dec]", out)
+        self.assertIn("1 closed row(s) left out", out)
 
     def test_default_cap_keeps_every_section_header(self):
         out, _ = self.render_long()

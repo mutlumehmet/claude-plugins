@@ -47,7 +47,7 @@ import names  # noqa: E402
 import reporting  # noqa: E402
 import session_record as sr  # noqa: E402
 
-CAP = 12000
+CAP = 9000  # Claude Code caps hook additionalContext at 10,000 characters
 LOG = Path("~/.config/orca-strator/logs/state-hook.log").expanduser()
 LAUNCHER = Path("~/.config/orca-strator/bin/orca-state-hook.py").expanduser()
 TEMPLATE = Path(HERE).parent / "templates" / "state.md"
@@ -220,12 +220,17 @@ def yes_is_live(line, sid, source, fresh_start, kinds=()):
 # Work in flight rows a session needs most right after a compaction.
 PRIORITY = ("sources", "waiting on", "work in flight", "drafts not sent", "questions to others",
             "standing yes", "decisions", "rules learned", "open asks", "handed on")
-# Rows are appended, so the newest are at the bottom: every section but Waiting prints newest first.
-OLDEST_FIRST = ("waiting on", "sources")
-MIN_ROWS = 3  # every section shows at least its newest rows before any section gets more
-ROW_MAX = 600  # a single row longer than this is shortened in the first pass
+OLDEST_FIRST = ("waiting on", "sources")  # printed in file order; every other section newest first
+MIN_ROWS = 3  # every section shows its newest rows before any section gets more
+ROW_MAX = 600  # a row longer than this is shortened in the first pass
 NEVER_CUT = ("waiting on",)
-CLOSED = re.compile(r"^-\s*(DONE|ANSWERED|CLOSED|RESOLVED|DROPPED)\b", re.I)
+CUT_LINE_RESERVE = 600  # room kept for the closing "cut for space" line
+CLOSED_WORDS = r"(?:DONE|ANSWERED|CLOSED|RESOLVED|DROPPED)"
+CLOSED = re.compile(rf"^-\s*\**{CLOSED_WORDS}\b|\[{CLOSED_WORDS}\b", re.I)
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
+                                       "nov", "dec"), 1)}
+_ISO = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
+_DAY_MON = re.compile(r"\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.I)
 
 
 def _rank(head):
@@ -244,9 +249,37 @@ def _entries(body):
     return rows
 
 
+def _row_date(row):
+    """A sortable (month, day) or (year, month, day) from the first date in a row, or None."""
+    m = _ISO.search(row)
+    if m:
+        return (int(m.group(2)), int(m.group(3)))
+    m = _DAY_MON.search(row)
+    if m:
+        return (_MONTHS[m.group(2).lower()[:3]], int(m.group(1)))
+    return None
+
+
+def _newest_first(rows):
+    """Rows newest first. Files differ (some sessions append, some prepend), so the order is read
+    from the dates in the rows: newest on top already when the first dated row is the newer one."""
+    dated = [d for d in (_row_date(r) for r in rows) if d]
+    if len(dated) >= 2 and dated[0] > dated[-1]:
+        return rows
+    if len(dated) >= 2 and dated[0] < dated[-1]:
+        return rows[::-1]
+    return rows[::-1]  # no dates to go by: rows are usually appended
+
+
+def _shorten(row, limit):
+    return row if len(row) <= limit else row[:limit].rsplit(" ", 1)[0] + " ... (row shortened)"
+
+
 def render(state_path, sid, source, fresh_start, cap=CAP, kinds=()):
     """The text the hook prints: path, then each open section in priority order, standing yeses
-    split live/expired. Waiting rows are never cut; whatever is cut is named per section."""
+    split live/expired. The whole text stays within cap (under Claude Code's 10,000-character limit
+    for hook context). Waiting rows are never dropped, only shortened when they alone would not fit;
+    whatever is cut is named per section."""
     try:
         text = Path(state_path).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
@@ -256,11 +289,13 @@ def render(state_path, sid, source, fresh_start, cap=CAP, kinds=()):
     if source in ("compact", "resume"):
         intro += (f" After a {'compaction' if source == 'compact' else 'resume'} this is a summary: read the "
                   f"whole file ({state_path}) before you act on anything, then carry on.")
-    blocks = []  # (rank, heading, rows)
+    blocks, closed = [], 0  # blocks: (rank, heading, rows)
     for head, body in sections(text):
         if not body:
             continue
-        rows = [r for r in _entries(body) if not CLOSED.match(r.lstrip())]
+        all_rows = _entries(body)
+        rows = [r for r in all_rows if not CLOSED.search(r.lstrip())]
+        closed += len(all_rows) - len(rows)
         if not rows:
             continue
         if head.lower().startswith("standing yes"):
@@ -272,49 +307,52 @@ def render(state_path, sid, source, fresh_start, cap=CAP, kinds=()):
                 blocks.append((_rank(head), "Expired standing yeses (ask again before acting)", expired))
             continue
         if not head.lower().startswith(OLDEST_FIRST) and len(rows) > 1:
-            rows = rows[::-1]
+            rows = _newest_first(rows)
             head = f"{head} (newest first)"
         blocks.append((_rank(head), head, rows))
     blocks.sort(key=lambda b: b[0])
 
-    # Two passes inside the cap: first Waiting in full and the newest MIN_ROWS rows of every other
-    # section (long rows shortened), then the rest of each section in priority order.
-    used = len(intro)
-    shown = []  # per block: list of rows shown
-    for _, head, rows in blocks:
-        if head.lower().startswith(NEVER_CUT):
-            shown.append(list(rows))
-            used += len(head) + 5 + sum(len(r) + 1 for r in rows)
-        else:
-            shown.append([])
+    budget = cap - CUT_LINE_RESERVE
+    used = len(intro) + 2
+    shown = [[] for _ in blocks]
+    # Pass 0: Waiting rows, all of them. When they alone do not fit, every one is shortened evenly.
     for i, (_, head, rows) in enumerate(blocks):
-        if head.lower().startswith(NEVER_CUT):
+        if not head.lower().startswith(NEVER_CUT):
             continue
-        for r in rows[:MIN_ROWS]:
-            short = r if len(r) <= ROW_MAX else r[:ROW_MAX].rsplit(" ", 1)[0] + " ... (row shortened)"
-            add = len(short) + 1 + (len(head) + 5 if not shown[i] else 0)
-            if used + add > cap:
-                break
-            shown[i].append(short)
-            used += add
-    for i, (_, head, rows) in enumerate(blocks):
-        if head.lower().startswith(NEVER_CUT):
-            continue
-        for r in rows[len(shown[i]):]:
-            add = len(r) + 1 + (len(head) + 5 if not shown[i] else 0)
-            if used + add > cap:
-                break
-            shown[i].append(r)
-            used += add
+        room = budget - used - len(head) - 5
+        full = sum(len(r) + 1 for r in rows)
+        if full > room:
+            per = max(80, room // max(1, len(rows)) - 1)
+            rows = [_shorten(r, per) for r in rows]
+        shown[i] = list(rows)
+        used += len(head) + 5 + sum(len(r) + 1 for r in rows)
+    # Pass 1: the newest MIN_ROWS rows of every other section (long rows shortened); pass 2: the rest.
+    for pass_rows in ("first", "rest"):
+        for i, (_, head, rows) in enumerate(blocks):
+            if head.lower().startswith(NEVER_CUT):
+                continue
+            pool = rows[:MIN_ROWS] if pass_rows == "first" else rows[len(shown[i]):]
+            for r in pool:
+                r = _shorten(r, ROW_MAX) if pass_rows == "first" else r
+                add = len(r) + 1 + (len(head) + 5 if not shown[i] else 0)
+                if used + add > budget:
+                    break
+                shown[i].append(r)
+                used += add
     out, cut = [intro], []
     for (_, head, rows), kept in zip(blocks, shown):
         if kept:
             out.append(f"## {head}\n" + "\n".join(kept))
         if len(kept) < len(rows):
             cut.append((head, len(rows) - len(kept)))
+    tail = []
     if cut:
-        named = "; ".join(f"{h}: {n} row(s)" for h, n in cut)
-        out.append(f"... Cut for space ({named}). Read {state_path} for the rest.")
+        tail.append("Cut for space: " + "; ".join(f"{h}: {n} row(s)" for h, n in cut))
+    if closed:
+        tail.append(f"{closed} closed row(s) left out")
+    if tail:
+        line = f"... {'. '.join(tail)}. Read {state_path} for the rest."
+        out.append(_shorten(line, CUT_LINE_RESERVE - 10))
     return "\n\n".join(out)
 
 
