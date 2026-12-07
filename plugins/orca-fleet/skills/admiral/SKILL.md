@@ -299,6 +299,18 @@ lets the Admiral close any session except itself, after "Close now" and `parked`
 
 ## State questions
 
+A hook now does the first step for you: `scripts/state_prompt_hook.py` (UserPromptSubmit) sees a
+state question (the answer-buttons Status prompt, or the whole prompt "what's the state", "what's
+the status", "what are we waiting on", "where are we", "where do we stand" or "status") and gives you
+this script's output for your session as context. Open the reply with that block unchanged, then
+add In progress and Next only from your own rows. A long answer arrives as the Waiting on you block
+only (rows ending " [...]" were shortened: copy them as given); run the command it names for the
+rest. A Stop check then compares the start of your reply with the block, also failing a Waiting on
+you row you added, and sends the reply back (at most twice) when it does not match. Why: on 7 Dec 2026 a status button's prompt asked for a summary built from the
+conversation, and an orchestrator answered from memory with no tool call, never ran the script, and
+listed other sessions' items under Waiting on you. For a state question the hook did not catch
+(other wording), run the script yourself as below.
+
 Asked for the state ("what's the state?", "what are we waiting on?"), run
 `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_answer.py"` and paste its output as the start of
 your reply. Add nothing above it. Never put a status read from orca-peers or another fleet's window

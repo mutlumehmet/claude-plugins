@@ -14,7 +14,7 @@ The film is drawn by the mod's own code from a scripted session; the window is a
 | `✎ Plain English` | Asks for the answer again in plain words: what the thing is, one labelled analogy and where it stops being true, where it is, and what breaks if it is wrong |
 | `✂ Shorter` | Asks for the same answer cut to its point in 2 or 3 sentences, keeping any yes/no question and any copyable draft word for word |
 | `✎✂ Plain & short` | Plain words, held to 2 or 3 sentences |
-| `◷ Status` | Asks where things stand: a short plain English summary, then bullets for Waiting on you (with the exact reply), In progress, Done since we last talked and Next |
+| `◷ Status` | Asks where things stand: a short plain English summary, then bullets for Waiting on you (with the exact reply), In progress, Done since we last talked and Next. A session that got a state block from a hook (for example orca-fleet's state prompt hook) opens with that block unchanged |
 | `? Prompt` | Asks Claude to turn its last answer into a question box: one clear question that reads on its own, 2 to 4 options each with what it means and its trade-off, the recommended one first and marked (Recommended), and a preview for it giving "Why recommended" first, then suggestions. When the answer holds no decision, the box asks what to do next, with suggested next steps as options |
 
 Every button sends an English prompt, whatever language the conversation is in.

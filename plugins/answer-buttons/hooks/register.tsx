@@ -32,8 +32,9 @@ export const SHORTER_PROMPT =
   'keep any yes/no question and any copyable draft exactly as they were, drop the rest. ' +
   'Reply in the same language as before.'
 export const STATUS_PROMPT =
-  'Where are we? Give me a status in plain English, in the same language as before, built from this ' +
-  'conversation and this session\'s own notes or state files if it keeps any. ' +
+  'Where are we? Give me a status in plain English, in the same language as before, built from your own ' +
+  'state rows (the hook block, if a hook gave you one) and this conversation, and this session\'s own notes ' +
+  'or state files if it keeps any. ' +
   '1. In short: one or two sentences on what we are working on and where it stands. ' +
   '2. Waiting on you: one bullet per thing that needs my answer, decision or action: what it is, what is ' +
   'held until I act, and the exact word to reply or click to make; if nothing, say "Nothing is waiting on you." ' +
@@ -42,7 +43,8 @@ export const STATUS_PROMPT =
   '5. Next: one line. ' +
   'Bold the section names. Each bullet one line of at most about 25 words, plain words with any technical ' +
   'term explained in brackets the first time. No tables, file paths, hashes or ids unless I need one to act. ' +
-  'Leave out an empty section, except Waiting on you.'
+  'Leave out an empty section, except Waiting on you. ' +
+  'If a hook gave you a state block for this session, start with it unchanged and add only what it leaves out.'
 export const PROMPT_PROMPT =
   'Turn your last answer into a question for me, asked with the AskUserQuestion tool (a question box), not as plain text. ' +
   '1. The question: one clear question about the decision in your last answer, written so it reads on its own without ' +

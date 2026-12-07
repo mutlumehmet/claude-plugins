@@ -18,6 +18,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import state_answer as sa  # noqa: E402
+import state_prompt_hook as sph  # noqa: E402
 
 TEMPLATE = Path(os.path.dirname(os.path.abspath(__file__))).parent / "templates" / "state.md"
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
@@ -300,6 +301,233 @@ class Answer(unittest.TestCase):
             os.utime(notes / n, (1000 + i, 1000 + i))
         got = sa.newest_handoff(None, "Lane v1 3 #4 · page access", str(root))
         self.assertEqual(got.name, "handoff-lane-v1-3-3.md")
+
+    def test_owner_in_waiting_on_their_yes_is_handed_on(self):
+        text = ("## Waiting on their yes\n"
+                "- 'yes, copy them' (rules into the lane skill) | offered 1 Dec | owner: a plugin PR (Admiral) | item-70\n"
+                "- run the hand test | sent 1 Dec | owner: Orchestrator data #2 | item-71\n"
+                "- hand test on production | owner: Alex (own test) | item-72\n"
+                "- \"Reply yes to send it\" | item-73\n")
+        p = self.dir / "s.md"
+        p.write_text(text)
+        out, _ = sa.answer(p, NAME, None, now=NOW, people={"alex"})
+        waiting = self.block(out, sa.WAITING, "Source:")
+        self.assertNotIn("copy them", waiting)
+        self.assertNotIn("run the hand test", waiting)
+        self.assertIn("hand test on production", waiting)  # the person is never handed on
+        self.assertIn("Reply yes to send it", waiting)
+        handed = self.block(out, "Handed on, not ours:", "(")
+        self.assertIn("- a plugin PR (Admiral): 'yes, copy them'", handed)
+        self.assertIn("- Orchestrator data #2: run the hand test", handed)
+        self.assertEqual(sa.key_of(" owner: a plugin PR (Admiral) "), ("owner", "a plugin PR (Admiral)"))
+        self.assertIsNone(sa.key_of("to: do after lunch"))
+
+
+SID = "11111111-2222-3333-4444-555555555555"
+
+
+class PromptHook(unittest.TestCase):
+    """state_prompt_hook.py: the state block at the prompt, the Stop check, the loop cap."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.state = self.dir / "state.md"
+        self.state.write_text(NEW_FORMAT)
+        self.rec = {"sessionId": SID, "name": NAME, "stateFile": str(self.state), "cwd": str(self.dir)}
+        self.patches = [mock.patch.object(sph, "MARKER_DIR", self.dir / "markers"),
+                        mock.patch.object(sa.sr, "load", side_effect=lambda sid: self.rec if sid == SID else {}),
+                        mock.patch.object(sa.reporting, "this_session", side_effect=AssertionError("no ps walk"))]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def prompt(self, text, sid=SID):
+        return sph.on_prompt({"hook_event_name": "UserPromptSubmit", "session_id": sid, "prompt": text,
+                              "cwd": str(self.dir)})
+
+    def stop(self, reply, sid=SID):
+        return sph.on_stop({"hook_event_name": "Stop", "session_id": sid, "cwd": str(self.dir),
+                            "last_assistant_message": reply})
+
+    def expected(self):
+        out, _ = sa.answer(self.state, NAME, None)
+        return out
+
+    def test_prompt_match(self):
+        for p in ("Where are we? Give me a status in plain English, in the same language as before",
+                  "what's the state?", "What is the state", "what are we waiting on?", "where are we", "Status",
+                  "status.", "What\u2019s the state?", "/answer-buttons:status", "what's the status?",
+                  "Where do we stand?"):
+            self.assertTrue(sph.is_status_prompt(p), p)
+        for p in ("status of PR 12?", "what's the state of the build?", "fix the status page", "",
+                  "we are where we were", None, "Where are we? I think the deploy broke, check it",
+                  "where are we on the import?"):
+            self.assertFalse(sph.is_status_prompt(p), p)
+
+    def test_status_prompt_injects_block_and_marker(self):
+        out = self.prompt("what's the state?")
+        ctx = out["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+        self.assertIn("verbatim", ctx)
+        self.assertIn("\n\n" + sa.WAITING + "\n- ", ctx)
+        self.assertIn("- \"Reply yes to send the reply", ctx)
+        self.assertTrue(sph.marker_path(SID).is_file())
+
+    def test_no_record_or_other_prompt_is_a_no_op(self):
+        self.assertIsNone(self.prompt("where are we?", sid="no-such-session"))
+        self.assertFalse(sph.marker_path("no-such-session").exists())
+        self.rec = {"sessionId": SID, "name": "some solo session"}
+        self.assertIsNone(self.prompt("where are we?"))
+        self.assertFalse(sph.marker_path(SID).exists())
+        self.rec = {"sessionId": SID, "name": NAME, "stateFile": str(self.state)}
+        self.assertIsNone(self.prompt("build the next page"))
+        self.assertIsNone(self.stop("Done."))  # no marker: never blocks
+
+    def test_other_prompt_clears_marker(self):
+        self.prompt("where are we?")
+        self.assertTrue(sph.marker_path(SID).exists())
+        self.prompt("thanks, carry on")
+        self.assertFalse(sph.marker_path(SID).exists())
+
+    def test_check_pass(self):
+        self.prompt("where are we?")
+        self.assertIsNone(self.stop(self.expected() + "\n\n**In progress**\n- x"))
+        self.assertFalse(sph.marker_path(SID).exists())
+
+    def test_check_fail_blocks_then_caps(self):
+        self.prompt("where are we?")
+        bad = "**In short:** all fine.\n**Waiting on you**\n- another fleet's merge"
+        r1 = self.stop(bad)
+        self.assertIn("State answer check failed", r1)
+        self.assertIn("Block 1 of 2", r1)
+        r2 = self.stop(bad)
+        self.assertIn("Block 2 of 2", r2)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertIsNone(self.stop(bad))  # never more than MAX_BLOCKS per prompt
+        self.assertFalse(sph.marker_path(SID).exists())
+        self.assertIsNone(self.stop(bad))
+
+    def test_new_prompt_resets_the_cap(self):
+        self.prompt("where are we?")
+        self.stop("wrong")
+        self.stop("wrong")
+        self.prompt("where are we?")
+        self.assertIn("Block 1 of 2", self.stop("wrong"))
+
+    def test_unreadable_reply_passes(self):
+        self.prompt("where are we?")
+        self.assertIsNone(sph.on_stop({"session_id": SID, "transcript_path": str(self.dir / "missing.jsonl")}))
+        self.assertFalse(sph.marker_path(SID).exists())
+
+    def test_reply_from_transcript(self):
+        self.prompt("where are we?")
+        t = self.dir / "t.jsonl"
+        lines = [{"type": "user", "message": {"content": "where are we?"}},
+                 {"type": "assistant", "message": {"content": [{"type": "text", "text": "Let me look."},
+                                                               {"type": "tool_use", "name": "Bash"}]}},
+                 {"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}},
+                 {"type": "assistant", "message": {"content": [{"type": "text", "text": self.expected()}]}}]
+        t.write_text("\n".join(__import__("json").dumps(l) for l in lines))
+        self.assertEqual(sph.last_reply(str(t)), self.expected())
+        self.assertIsNone(sph.on_stop({"session_id": SID, "transcript_path": str(t)}))
+
+    def test_state_file_changed_during_turn(self):
+        self.prompt("where are we?")
+        given = self.expected()
+        self.state.write_text(NEW_FORMAT + "\n## Waiting on their yes\n- \"Reply yes to ship it\" | resumes: item-90\n")
+        self.assertIsNone(self.stop(given))  # the block given at the prompt still counts
+
+    def test_check_fails_on_added_waiting_rows(self):
+        self.prompt("where are we?")
+        exp = self.expected().splitlines()
+        i = next(k for k, l in enumerate(exp) if l.startswith("Source: "))
+        reply = "\n".join(exp[:i] + ["- Orchestrator data #2 merge of PR 9 (their fleet)"] + exp[i:])
+        r = self.stop(reply)
+        self.assertIn("added that are not in this session's state answer", r)
+        self.assertIn("added", sa.check(reply, self.expected()))
+        empty, _ = sa.answer(self._write(""), NAME, None)
+        self.assertIn("added", sa.check(sa.NOTHING + "\n- another fleet's ask", empty))
+
+    def _write(self, text):
+        p = self.dir / "other.md"
+        p.write_text(text)
+        return p
+
+    def test_marker_ttl(self):
+        self.prompt("where are we?")
+        m = sph.read_marker(SID)
+        m["at"] -= sph.MARKER_TTL + 5
+        sph.write_marker(SID, m)
+        self.assertIsNone(self.stop("wrong"))
+        self.assertFalse(sph.marker_path(SID).exists())
+        self.assertLessEqual(sph.MARKER_TTL, 30 * 60)
+
+    def test_stop_without_marker_imports_nothing(self):
+        with mock.patch.dict(sys.modules, {"state_answer": None}):  # an import would raise
+            self.assertIsNone(self.stop("anything"))
+
+    def big_state(self, n, width):
+        rows = "".join(f"- row {i:03d} " + "x" * width + f" | resumes: item-{i}\n" for i in range(n))
+        self.state.write_text("## Waiting on their yes\n" + rows + "## Work in flight\n"
+                              + "".join(f"- step {i} " + "y" * 800 + "\n" for i in range(60)))
+
+    def test_over_cap_keeps_waiting_block_only(self):
+        self.big_state(5, 100)
+        full = self.expected()
+        self.assertGreater(len(full), 10000)
+        ctx = self.prompt("where are we?")["hookSpecificOutput"]["additionalContext"]
+        self.assertLessEqual(len(ctx), sph.CONTEXT_CAP)
+        self.assertIn("- row 004", ctx)
+        self.assertNotIn("step 1", ctx)
+        self.assertIn(f"run state_answer.py --session {SID}", ctx)
+        injected = sph.read_marker(SID)["expected"]
+        self.assertIsNone(self.stop(injected + "\n**In progress**\n- x"))
+
+    def test_over_cap_shortens_long_rows(self):
+        self.big_state(20, 1000)
+        ctx = self.prompt("where are we?")["hookSpecificOutput"]["additionalContext"]
+        self.assertLessEqual(len(ctx), sph.CONTEXT_CAP)
+        injected = sph.read_marker(SID)["expected"]
+        rows = [l for l in injected.splitlines() if l.startswith("- row")]
+        self.assertEqual(len(rows), 20)
+        self.assertTrue(all(len(r) <= sa.ROW_MAX and r.endswith(sa.TRUNC) for r in rows))
+        self.assertIsNone(self.stop(injected))
+        self.prompt("where are we?")
+        full = self.expected()  # the full rows also pass: they start with the shortened ones
+        self.assertIsNone(self.stop(full))
+        self.prompt("where are we?")
+        self.assertIn("left out", self.stop("\n".join(injected.splitlines()[:5])))
+
+    def test_over_cap_drops_rows_that_do_not_fit(self):
+        self.big_state(60, 1000)
+        ctx = self.prompt("where are we?")["hookSpecificOutput"]["additionalContext"]
+        self.assertLessEqual(len(ctx), sph.CONTEXT_CAP)
+        injected = sph.read_marker(SID)["expected"]
+        self.assertRegex(injected, r"- \(\d+ more Waiting on you row\(s\) not shown: run state_answer.py --session ")
+        self.assertIsNone(self.stop(injected))
+
+    def test_main_never_crashes(self):
+        for stdin in ("", "not json", "[]", '{"hook_event_name": "Stop"}', '{"hook_event_name": "UserPromptSubmit"}'):
+            with mock.patch.object(sys, "stdin", io.StringIO(stdin)), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(sph.main(), 0)
+        with mock.patch.object(sph, "on_prompt", side_effect=RuntimeError("boom")), \
+                mock.patch.object(sys, "stdin", io.StringIO('{"session_id": "x", "prompt": "status"}')), \
+                contextlib.redirect_stderr(io.StringIO()) as e:
+            self.assertEqual(sph.main(), 0)
+        self.assertIn("boom", e.getvalue())
+
+    def test_main_blocks_with_exit_2(self):
+        self.prompt("where are we?")
+        stdin = '{"hook_event_name": "Stop", "session_id": "%s", "last_assistant_message": "nope"}' % SID
+        with mock.patch.object(sys, "stdin", io.StringIO(stdin)), contextlib.redirect_stderr(io.StringIO()) as e:
+            self.assertEqual(sph.main(), 2)
+        self.assertIn("State answer check failed", e.getvalue())
 
 
 if __name__ == "__main__":
