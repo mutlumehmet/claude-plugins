@@ -30,6 +30,11 @@ orchestrator put a lane's question to the person 11 seconds after it arrived, wi
 reference that already answered it, stated the lane's unchecked sentence as fact, bundled a second
 topic into the same box, and stayed blocked on that box for 56 minutes.
 
+**Saved means a sha.** A reply that says saved, recorded, updated or remembered names the
+`file:line` or commit sha written in this turn; with no sha, it says "not saved yet". Why: a
+session told the person a correction was saved when nothing had been written, and the next
+session repeated the mistake the person thought was fixed.
+
 ## Project config
 
 Read `.claude/orca-strator.json` in the project. If it is missing, ask the person once for the

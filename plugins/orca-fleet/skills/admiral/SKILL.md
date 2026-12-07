@@ -403,9 +403,30 @@ the same day a handover compressed a live request until it was lost.
   correct it first, then run the project's investigator agent if one exists (the `investigator`
   key, else an agent named `*-investigator` in the project or user agents folder) and put its one
   proposed fix to the person for a yes. Fixes that belong to a skill go into that skill.
+- **Saved means a sha.** A reply that says saved, recorded, updated or remembered names the
+  `file:line` or commit sha written in this turn; with no sha, it says "not saved yet". Why: a
+  session told the person a correction was saved when nothing had been written, and the next
+  session repeated the mistake the person thought was fixed.
 - **A line checked only later carries its follow-up** (who checks, when, the reminder in the
   person's calendar and tasks, the figures' source, where it is written), in the same message as
   the proposal: see `conduct`, Done when, step 7. No yes is asked without it.
+
+## Briefing a skill or plugin edit
+
+When the person asks for a skill or plugin to change (usually after a correction), the builder
+works from your brief, and a brief that only names the new rule lets the old rule stay beside it.
+
+1. **Start the brief with a Promise: block** quoting the person's words (with the time) and the
+   reply you gave them, word for word.
+2. **Then list every existing line in the file that limits or contradicts that promise**, each
+   marked keep, change or drop (grep the file for the words of the old behaviour, not only the
+   section you expect). The builder copies the list into the PR body with its final marks.
+3. **The validator brief gets the same Promise: block**, and the verdict is NOT SAFE when the diff
+   keeps a limit the promise drops.
+
+Why: a skill was patched with the new rule while an older line in another section still told
+sessions to do the opposite; the next run followed the old line and broke the promise the person
+had been given.
 
 ## Questions for the person
 
