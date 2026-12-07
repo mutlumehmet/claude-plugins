@@ -41,7 +41,7 @@ FENCE = re.compile(r"```.*?(?:```|\Z)", re.S)
 # Quoted text is someone else's words (a lane's offer, a draft); a short quote is a reply word ("yes").
 QUOTED = re.compile(r"\"[^\"\n]{13,400}\"|\u201c[^\u201d\n]{13,400}\u201d")
 STATE_BLOCK_ROW = re.compile(r"\(no resumes: key yet\)")  # a row of the state block, already in the file
-KEY = re.compile(r"(?i)(?:^|[|(\s*])\**(?:resumes|to|owner)\**\s*:")
+KEY = re.compile(r"(?im)(?:^[\s*-]*|[|(]\s*)\**(?:resumes|to|owner)\**\s*:")  # a field: line start, after | or (
 ROW_START = re.compile(r"^\s*[-*]\s")
 KEY_WORDS = 4
 FILLER = {"the", "a", "an", "to", "and", "i", "me", "my", "your", "you", "it", "this", "that", "these",

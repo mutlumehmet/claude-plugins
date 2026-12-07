@@ -66,6 +66,10 @@ class Find(unittest.TestCase):
         self.assertEqual(offers.unrecorded("Reply **yes to all four**, or say which to change.", st), [])
         self.assertEqual(offers.unrecorded("Reply yes to build the tag panel now.", st), [])
 
+    def test_prose_is_not_a_key(self):
+        st = "## Waiting on their yes\n- yes to rename the column, then go to: lunch\n"
+        self.assertEqual(len(offers.unrecorded("Reply yes to rename the column.", st)), 1)
+
     def test_state_block_rows_are_not_offers(self):
         self.assertEqual(offers.find_offers("- Reply yes to move rows to x (no resumes: key yet)"), [])
 
