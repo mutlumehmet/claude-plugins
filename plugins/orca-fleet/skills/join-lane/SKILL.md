@@ -258,7 +258,8 @@ default:
    person to confirm what they already decided or what a binding reference already settles. A
    sentence of your own that the question rests on ("we cannot do X without asking") is a claim:
    give its source or write "not checked" next to it.
-2. **Write it down, then keep working.** Record it in the project's decision channel: the
+2. **Write it down, then keep working.** A plan-shaping question passes step 3's validator gate
+   before it is written or sent anywhere. Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision list
    the rules file names, else a row in the open-items file. Write it so the person can answer

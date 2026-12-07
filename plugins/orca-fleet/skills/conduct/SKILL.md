@@ -655,7 +655,8 @@ had already said. So a question is non blocking by default:
    with "the Admiral in your Chrome" or "demo only", although the fleet had just built a Playwright
    QA system that only lacked a production test account; the person had to ask why the system was
    not extended.
-3. **Write it down, then keep working.** Record it in the project's decision channel: the
+3. **Write it down, then keep working.** A plan-shaping question passes step 6's gate before it
+   is written or sent anywhere. Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision
    list the rules file names, else a row in the open-items file. Write it so the person can answer
@@ -691,7 +692,8 @@ had already said. So a question is non blocking by default:
    `validator` key in `.claude/orca-strator.json`, else an agent named `*-validator` in the project
    or user agents folder) on the draft question, its choices and recommendation, against the topic's
    references and the person's own words. A recommendation in a preview is a claim like any other
-   and is validated with the rest. Fix or drop what it finds: a fact with no source, a question the
+   and is validated with the rest. A lane's own validator run is not proof (Core rule): run the
+   gate again on what you send the person. Fix or drop what it finds: a fact with no source, a question the
    references already answer, a second topic. Without a validator, open each reference yourself
    and name them in the question.
    A plain yes/no or status question skips the validator: a "Reply yes to <action already
