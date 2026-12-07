@@ -61,10 +61,17 @@ class Check(unittest.TestCase):
             self.assertEqual(code, 1, src)
             self.assertIn("pull request or the row", out["problems"][0]["problem"], src)
 
-    def test_source_mentioning_a_pr_with_more_is_fine(self):
-        code, out = ledger_check.run_check(
-            ledger("| #12 | 7 Dec | x | the person's words, chat 7 Dec 09:12 (also see PR #12) | a vs b | C | pass |"))
-        self.assertEqual(code, 0, out)
+    def test_source_mentioning_the_pr_at_all_fails(self):
+        for src in ("the person's words, chat 7 Dec 09:12 (also see PR #12)", "the PR's description",
+                    "what the PR says", "PR #12 summary section", "PR checklist", "PR #12 test plan", "GitHub PR"):
+            code, _ = ledger_check.run_check(ledger(f"| #12 | 7 Dec | x | {src} | a vs b | C | pass |"))
+            self.assertEqual(code, 1, src)
+
+    def test_real_sources_are_fine(self):
+        for src in ("the person's words, chat 7 Dec 09:12", "design/sheet-v1.html", "ticket T-29 report + screenshot",
+                    "https://example.com/design/abc", "sample workbook, tab Costs"):
+            code, out = ledger_check.run_check(ledger(f"| #12 | 7 Dec | x | {src} | a vs b | C | pass |"))
+            self.assertEqual(code, 0, (src, out))
 
     def test_blank_compared_fails(self):
         code, out = ledger_check.run_check(ledger("| #12 | 7 Dec | x | design.html | - | C | pass |"))
@@ -72,12 +79,14 @@ class Check(unittest.TestCase):
         self.assertIn("Compared is blank", out["problems"][0]["problem"])
 
     def test_weak_compared_fails(self):
-        for c in ("yes", "none taken", "OK"):
+        for c in ("yes", "none taken", "OK", "looks right", "visual check", "identical", "see screenshot"):
             code, out = ledger_check.run_check(ledger(f"| #12 | 7 Dec | x | design.html | {c} | C | pass |"))
             self.assertEqual(code, 1, c)
 
     def test_pass_spellings_are_gated(self):
-        for r in ("**PASS**", "full PASS", "Passed on staging", "\u2705", "OK", "\u2705 pass"):
+        for r in ("**PASS**", "full PASS", "Passed on staging", "\u2705", "OK", "\u2705 pass", "\u2713",
+                  "passing", "green", "LGTM", "verified", "pass (no fail seen)", "pass, dialog open as designed",
+                  "pass: was blocked earlier, now fine", "PASS, pending nothing", "CHECKED by A: PASS"):
             code, _ = ledger_check.run_check(ledger(f"| #12 | 7 Dec | x |  |  | C | {r} |"))
             self.assertEqual(code, 1, r)
 
@@ -149,6 +158,13 @@ class Rehearsal(unittest.TestCase):
         code, out = ledger_check.run_rehearsal(ledger(REH, later), "pilot session", 12, NOW)
         self.assertEqual(code, 1)
         self.assertIn("latest rehearsal", " ".join(c for x in out["candidates"] for c in x["reasons"]))
+
+    def test_undatable_or_future_newer_row_blocks(self):
+        for later in ("| Rehearsal: pilot session 2026-12-07 | 7 Dec | g | guide.md | shots/ | A | fail: step 7 |",
+                      REH.replace("2026-12-07 10:00", "2026-13-40 16:00").replace("| pass |", "| fail: step 7 |"),
+                      REH.replace("10:00", "19:00").replace("| pass |", "| fail: step 7 |")):
+            code, _ = ledger_check.run_rehearsal(ledger(REH, later), "pilot session", 12, NOW)
+            self.assertEqual(code, 1, later)
 
     def test_session_name_must_match_whole(self):
         for name in ("p", "pilot", "pilot session 2"):
