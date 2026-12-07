@@ -468,6 +468,9 @@ never counts.
   updated there in the same turn: what it does, schedule, where it runs, owner, how to stop it,
   status. A stopped job keeps its row, marked stopped with the date. Why: session crons die with
   their session, and nobody can find or stop a job that is written down nowhere.
+  To check the registry against what really runs, `python3 -I <orca-fleet>/scripts/cron_registry.py
+  --list --json` prints every live session's crons (from 0.5.45; crons made before that are not in
+  it): a registry row for a session cron that is not listed is no longer running.
 - **Topic board:** when `.claude/orca-strator.json` has `topicBoard` (a description of where the
   project lists every topic the person is dealing with, for example a Notion data source), every
   topic gets its row added or updated there in the same turn it comes up, moves, changes window, or
