@@ -1,5 +1,5 @@
 {
-  "description": "orca-fleet hooks: answer-first refuses a question box that follows a long answer to the person's question in the same turn; the cron registry keeps a copy of each session's CronCreate and CronDelete calls on disk; the state prompt hook gives a state question this session's own state answer and the Stop check makes the reply open with it",
+  "description": "orca-fleet hooks: answer-first refuses a question box that follows a long answer to the person's question in the same turn; the cron registry keeps a copy of each session's CronCreate and CronDelete calls on disk; the state prompt hook gives a state question this session's own state answer and the Stop checks (one script, one block budget) make the reply open with it and make every offer in a reply leave a keyed Waiting row",
   "hooks": {
     "PreToolUse": [
       {
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/state_prompt_hook.py\"",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/stop_checks.py\"",
             "timeout": 10
           }
         ]

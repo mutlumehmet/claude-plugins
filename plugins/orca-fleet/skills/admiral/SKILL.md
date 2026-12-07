@@ -252,6 +252,17 @@ a compaction or a handover. If it does not exist yet:
   `stateFile.standingYesKinds`, with your session id and the time), a decision, a rule learned. Cite
   each of their messages by its 8-character id. The open-items file stays the master; link its ids.
 - A message of theirs that holds no ask still gets cited, under "Reviewed, no ask".
+- **Every offer leaves a row.** An offer in your reply ("Reply yes to X", "Say go and I'll Y") is
+  acted on in the same turn, or written before the reply ends as a row under Waiting on their yes
+  with the offer's words and a key (`resumes:` or `to:`). Writing the row is the fix; deleting the
+  offer from the reply is not. A Stop check (`scripts/stop_checks.py`) blocks a reply with an
+  unrecorded offer, at most twice, and fails open; quoted text, `>` lines and code blocks (a lane's
+  offer you relay, a draft, skill wording) are not read. The audit lists past ones as OFFER NOT
+  RECORDED. Why: a yes given a turn or a compaction later found no row saying what it was for.
+- **"Why do we / why don't we X?" about the product** is answered first: the reason, from the
+  sources. Then offer a plan as a recorded question or a button; never start an unasked build in
+  that turn. The audit lists a turn that edited or committed after such a question as BUILT AFTER
+  WHY, for you to check.
 - **Audit** each report or status round: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/state_audit.py" --mark`.
   Every MISSING line is fixed in the file the same turn (it stays listed until it is).
 - Working in a worktree: record it once, `state_hook.py --set worktree=<path> --set branch=<name>`.
