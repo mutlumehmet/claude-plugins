@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """The answer to "what's the state?", built only from this session's own state file.
 
-Usage: state_answer.py [--with-handoff] [--cwd <dir>]
+Usage: state_answer.py [--with-handoff] [--cwd <dir>] [--session <id>]
        state_answer.py --check <reply file or ->     exit 1 unless the draft reply starts with this
                                                     answer's Waiting on you block
+
+`--session <id>` reads that session id's record instead of finding this session from its process
+ancestors (state_prompt_hook.py passes the id Claude Code gives a hook).
 
 It reads the state file named in this session's record (`~/.config/orca-strator/records/<id>.json`,
 see session_record.py), and with --with-handoff also this session's own newest handoff note
@@ -20,17 +23,20 @@ It prints, in this order:
   Sent to other sessions:     every "Questions to others" row and every row with `to: <session>`,
                               "Sent to <session>: <question>, our work continues", or "our work
                               stops at <item>" with `resumes:`. Never blocking.
-  Handed on, not ours:        rows with `owner: <another session or someone else>`, and the
-                              "Handed on, not ours" section. The person is never handed on.
+  Handed on, not ours:        rows with `owner: <another session or someone else>` in any section
+                              (Waiting on their yes too), and the "Handed on, not ours" section.
+                              The person is never handed on.
 
 Row keys: a field of a `- a | b | c` row (or of an indented continuation line under it) that is
-exactly `resumes: <item>`, `to: <session>` or `owner: <who>`, short and without quotes. A row whose
+exactly `resumes: <item>`, `to: <session>` or `owner: <who>`, short and without quotes. `to:` needs
+a name (a capital or a digit first); `owner:` takes any value, lowercase too ("owner: a plugin PR
+(Admiral)"), because a row that names its owner is never the person's to answer. A row whose
 first field starts with a status word (DONE, ANSWERED, CLOSED, RESOLVED, DROPPED, or the same
 capitalised, followed by `:`, `~` or a space; never "Done when") and has no `resumes:` is left out
 and counted.
 
 The person: `owner:` values "the person", "person", "you", or a name in `stateFile.personNames` of
-the project's `.claude/orca-strator.json`.
+the project's `.claude/orca-strator.json`, also with a note in brackets after it ("Alex (own test)").
 
 Exit code: 0, or 1 when this session has no state file (the first line still says so) or --check fails.
 """
@@ -76,16 +82,17 @@ def section_kind(head):
 
 
 def key_of(field):
-    """(key, value) when the whole field is a key field, else None. `to:` and `owner:` need a name
-    (a capital or digit first, or `owner not recorded`), so prose like "to: do after lunch" stays text."""
+    """(key, value) when the whole field is a key field, else None. `to:` needs a name (a capital or
+    digit first), so prose like "to: do after lunch" stays text. `owner:` takes any value: on 7 Dec
+    2026 a row `owner: a plugin PR (Admiral)` in Waiting on their yes was read as text and printed
+    under Waiting on you."""
     m = KEY.match(field)
     if not m:
         return None
     k, v = m.group(1).lower(), m.group(2).strip()
     if v.endswith("?"):
         return None
-    if k in ("to", "owner") and not (v[:1].isupper() or v[:1].isdigit() or v.lower() in PERSON
-                                     or v.lower() == NOT_RECORDED):
+    if k == "to" and not (v[:1].isupper() or v[:1].isdigit() or v.lower() in PERSON):
         return None
     return k, v
 
@@ -172,9 +179,10 @@ def owner_kind(owner, own_name, people):
     if not owner:
         return "ours"
     o = owner.strip().lower()
-    if o in OURS:
+    bare = re.sub(r"\s*\([^()]*\)$", "", o)  # "alex (own test)" -> "alex"
+    if o in OURS or bare in OURS:
         return "ours"
-    if o in PERSON or o in people:
+    if o in PERSON or o in people or bare in PERSON or bare in people:
         return "person"
     if own_name and (names.parse(owner)[0].lower() == names.parse(own_name)[0].lower()
                      or sr.same_line(own_name, owner)):
@@ -302,10 +310,12 @@ def check(reply, expected):
     return None
 
 
-def own_state(cwd):
-    """(state file path, session name, cwd) of the session this script runs under."""
-    me = reporting.this_session()
-    rec = sr.load(me["sessionId"]) if me else {}
+def own_state(cwd, session_id=None):
+    """(state file path, session name, cwd) of the session this script runs under, or of
+    session_id when given (a hook knows its session id; its process ancestors are not needed)."""
+    me = None if session_id else reporting.this_session()
+    sid = session_id or (me or {}).get("sessionId")
+    rec = sr.load(sid) if sid else {}
     name = (me or {}).get("name") or rec.get("name")
     path = rec.get("stateFile")
     if not path and name:
@@ -319,8 +329,9 @@ def main():
     ap.add_argument("--with-handoff", action="store_true", help="also read this session's own newest handoff note")
     ap.add_argument("--check", metavar="FILE", help="a draft reply (or - for stdin) to test before sending")
     ap.add_argument("--cwd", default=os.getcwd())
+    ap.add_argument("--session", help="read this session id's record (default: this session)")
     a = ap.parse_args()
-    path, name, cwd = own_state(a.cwd)
+    path, name, cwd = own_state(a.cwd, a.session)
     if not path:
         print(f"{WAITING}: not known, this session has no state file. Create it with "
               f"state_hook.py --new \"<your session name>\", then run this again.")

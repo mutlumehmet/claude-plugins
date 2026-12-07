@@ -10,3 +10,5 @@ Where are we? Give me a status in plain English, in the same language as before,
 5. **Next:** one line on what happens next.
 
 Each bullet is one line of at most about 25 words. Use plain words and explain any technical term in brackets the first time. No tables, no file paths, commit hashes or ids unless I need one to act. Leave out a section that would be empty, except "Waiting on you".
+
+If a hook gave you a state block for this session, start with it unchanged and add only what it leaves out.

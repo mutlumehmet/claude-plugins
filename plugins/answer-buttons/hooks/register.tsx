@@ -42,7 +42,8 @@ export const STATUS_PROMPT =
   '5. Next: one line. ' +
   'Bold the section names. Each bullet one line of at most about 25 words, plain words with any technical ' +
   'term explained in brackets the first time. No tables, file paths, hashes or ids unless I need one to act. ' +
-  'Leave out an empty section, except Waiting on you.'
+  'Leave out an empty section, except Waiting on you. ' +
+  'If a hook gave you a state block for this session, start with it unchanged and add only what it leaves out.'
 export const PROMPT_PROMPT =
   'Turn your last answer into a question for me, asked with the AskUserQuestion tool (a question box), not as plain text. ' +
   '1. The question: one clear question about the decision in your last answer, written so it reads on its own without ' +
