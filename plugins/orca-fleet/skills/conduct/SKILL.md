@@ -75,9 +75,11 @@ before. Lanes read the entries for their topic when they start.
 artefacts its screens must match: design files, design links, sample spreadsheets or documents the
 person gave. They are the `Source` a checker compares against (the preview ledger's Source column), and the input to a
 brief's design coverage table (Starting and closing lanes). A design file or link the person gave
-counts as a Source even when it is not in `designSources`. Against a design, content, order and
-meaning must match; a colour, font or spacing difference passes only with the token table or a
-decision id cited in the row (join-checker, Each row; `ledger_check.py check` refuses the rest). Example:
+counts as a Source even when it is not in `designSources`; write it `design: <file or link>`.
+Against a design, content, order and meaning must match; a colour, font or spacing difference
+passes only with the token table or a decision id cited in the row (join-checker, Each row).
+`ledger_check.py check` refuses a pass against a design that says neither "matches design" nor
+"differs: <what> (token: <name> | decision: <id>)". Example:
 `"designSources": {"checkout-v2": ["design/checkout-v2.html", "https://example.com/design/abc"]}`.
 
 **`fixtures`** (optional) maps a session the person or a stakeholder will run (a demo, a test

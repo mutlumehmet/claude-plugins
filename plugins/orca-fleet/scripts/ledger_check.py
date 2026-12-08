@@ -21,13 +21,12 @@ Usage:
     ledger_check.py rehearsal --session NAME [--project DIR] [--ledger PATH]
                     [--max-age-hours 12] [--now ISO] [--json]
 
-Design rows: when a pass's Source is a design (a design file or link: an .html, image, .pdf, .svg or
-.fig file, a link, or the words design, prototype, mock-up or artifact), the screen must match it in
-content, order and meaning, so a pass whose Result, Compared or Notes cell reports missing or extra
-content, a different order or different wording is refused (that is a fail). A colour, font,
-spacing or shade difference passes only when the row cites the project's token table ("token") or a
-decision id (an id such as D-12 or ADR-7, or the word decision). "No difference" and "matches" are
-not differences.
+Design rows: a Source that starts with "design:" (a design file or link the person gave) or names
+an entry of `designSources` in the config is a design. A pass against it must declare how it
+compares, in its Result or Notes cell: "matches design" (content, order, meaning and look), or
+"differs: <what>" citing "token: <name>" (the project's token table) or "decision: <id>" for each
+colour, font or spacing difference. Content, order or meaning that differs is a fail, never a cited
+pass (the checker's rule; the script cannot read the screen). A ticket screenshot is not a design.
 
 A result cell counts as a pass by its leading word: pass, passed, passing, OK, green, LGTM,
 verified, "full pass" or a tick mark (markdown ignored). A cell that opens with fail, partly,
@@ -157,6 +156,19 @@ def load_ledger(args):
         return None, f"cannot read ledger {path}: {e}"
 
 
+def design_refs(args):
+    """Every file or link listed under `designSources` in the config (none when unreadable)."""
+    try:
+        with open(os.path.join(args.project, ".claude", "orca-strator.json"), encoding="utf-8") as f:
+            ds = json.load(f).get("designSources") or {}
+    except (OSError, ValueError, AttributeError):
+        return ()
+    out = []
+    for v in (ds.values() if isinstance(ds, dict) else []):
+        out += [x for x in (v if isinstance(v, list) else [v]) if isinstance(x, str) and len(x) >= 6]
+    return tuple(out)
+
+
 def result_tables(text):
     out = []
     for t in read_tables(text):
@@ -203,43 +215,44 @@ def compared_problem(value):
     return None
 
 
-DESIGN = re.compile(r"(?i)\bdesign|\bprototype|\bmock-?ups?\b|\bartifact|https?://|"
-                    r"\.(?:html?|png|jpe?g|webp|gif|pdf|svg|fig)\b")
-LOOK_DIFF = re.compile(r"(?i)\b(?:colou?rs?|fonts?|typefaces?|font[\s-]+(?:size|weight)s?|spacing|padding|"
-                       r"shades?|differs?|differen(?:t|ces?)|deviat\w*)\b")
-CONTENT_DIFF = re.compile(r"(?i)\b(?:missing|extra|reordered|out\s+of\s+order|"
-                          r"(?:order|label|wording|words?|text|copy)\s+(?:differs?|is\s+different|changed)|"
-                          r"different\s+(?:order|label|wording|words?|text|copy|meaning))\b")
-NOT_DIFF = re.compile(r"(?i)\b(?:no|none|without|zero|0|nothing)\s+(?:\w+\s+){0,2}$")
-JUSTIFIED = re.compile(r"(?i:\btokens?\b|\bdecision)|\b[A-Z]{1,5}\d*-\d+\b")  # ids: capitals, a dash, digits
+# A design Source is declared, not guessed: the cell starts with "design:" (a design file or link the
+# person gave), or names an entry of `designSources` in the config. A ticket screenshot is not a design.
+DESIGN_PREFIX = re.compile(r"(?i)^\W*design\s*:")
+MATCH_DECL = re.compile(r"(?i)\bmatch(?:es|ed)?\s+(?:the\s+)?design\b")
+DIFF_DECL = re.compile(r"(?i)\bdiff(?:ers?|erences?)\s*:")
+CITED = re.compile(r"(?i)\b(?:token|decision)\s*:\s*\S")
 
 
-def _found(pattern, text):
-    """A match of pattern in text that no "no", "none", "without" or "nothing" just before it negates."""
-    return any(not NOT_DIFF.search(text[:m.start()]) for m in pattern.finditer(text or ""))
+def is_design_source(value, design_refs=()):
+    v = value or ""
+    return bool(DESIGN_PREFIX.search(v)) or any(r and r in v for r in design_refs)
 
 
-def design_problem(cells, t):
-    """For a pass whose Source is a design: content, order and meaning must match; a colour or font
-    difference needs the token table or a decision id."""
-    if not DESIGN.search(cell(cells, t["source"]) or ""):
+def design_problem(cells, t, design_refs=()):
+    """A pass against a design declares how it compares: "matches design", or "differs: <what>" with
+    "token: <name>" or "decision: <id>" for each look difference. Content, order or meaning that
+    differs is a fail, never a cited pass."""
+    if not is_design_source(cell(cells, t["source"]), design_refs):
         return None
-    said = " ".join(cell(cells, k) or "" for k in (t["result"], t["compared"], t.get("notes")) if k is not None)
-    if _found(CONTENT_DIFF, said):
-        return ("pass against a design reports a content, order or wording difference: content, order "
-                "and meaning must match the design, so this is a fail (or cite the decision that changed it)")
-    cited = " ".join(c for k, c in enumerate(cells) if k not in (t["source"], t["compared"]))
-    if _found(LOOK_DIFF, said) and not JUSTIFIED.search(cited):
-        return ("pass against a design reports a colour, font or spacing difference without the token "
-                "table or a decision id that allows it: cite one, or record a fail")
-    return None
+    said = " ".join(cell(cells, k) or "" for k in (t["result"], t.get("notes")) if k is not None)
+    if DIFF_DECL.search(said):
+        if not CITED.search(said):
+            return ('pass against a design lists a difference with no "token: <name>" or "decision: <id>": '
+                    "cite the token table or the decision that allows it, or record a fail (content, "
+                    "order or meaning that differs is always a fail)")
+        return None
+    if MATCH_DECL.search(said):
+        return None
+    return ('pass against a design does not say how it compares: write "matches design" (content, order, '
+            'meaning and look), or "differs: <what> (token: <name> | decision: <id>)" for a colour, font '
+            "or spacing difference the token table or a decision allows")
 
 
 def row_label(cells):
     return next((c for c in cells if c and not BLANK.match(c)), "?")[:60]
 
 
-def run_check(text):
+def run_check(text, design_refs=()):
     tables = result_tables(text)
     if not tables:
         return 2, {"error": "no table with a Result or Verdict column"}
@@ -276,7 +289,7 @@ def run_check(text):
             cp = compared_problem(cell(cells, t["compared"]))
             if cp:
                 problems.append({"line": lineno, "row": row_label(cells), "problem": cp})
-            dp = design_problem(cells, t)
+            dp = design_problem(cells, t, design_refs)
             if dp:
                 problems.append({"line": lineno, "row": row_label(cells), "problem": dp})
     return (1 if problems else 0), {"passes_checked": passes, "legacy_passes": legacy, "problems": problems}
@@ -383,7 +396,7 @@ def main(argv=None):
     else:
         path, text = loaded
         if args.cmd == "check":
-            code, out = run_check(text)
+            code, out = run_check(text, design_refs(args))
         else:
             code, out = run_rehearsal(text, args.session, args.max_age_hours, now)
         out["ledger"] = path

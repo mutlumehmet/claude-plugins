@@ -131,32 +131,33 @@ class Check(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("cells, the header has", out["problems"][0]["problem"])
 
-    def test_design_content_or_order_difference_is_not_a_pass(self):
-        for res in ("pass, but the Notes row is missing", "pass; order differs from the design",
-                    "pass, extra button at the end"):
-            row = f"| #12 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | {res} |"
-            code, out = ledger_check.run_check(ledger(row))
-            self.assertEqual(code, 1, res)
-            self.assertIn("content, order or wording", out["problems"][0]["problem"])
+    def design_row(self, result, source="design: design/sheet-v1.html"):
+        return f"| #12 | 7 Dec | Sheet | {source} | a.png vs b.png | Checker A | {result} |"
 
-    def test_design_colour_difference_needs_token_or_decision(self):
-        bad = "| #13 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | pass, header colour differs |"
-        self.assertEqual(ledger_check.run_check(ledger(bad))[0], 1)
-        for why in ("pass, header colour differs (token table: brand-500)", "pass, font differs, D-14 allows it",
-                    "pass, spacing differs per decision of 3 Dec"):
-            row = f"| #13 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | {why} |"
-            self.assertEqual(ledger_check.run_check(ledger(row))[0], 0, why)
+    def test_design_pass_must_declare_how_it_compares(self):
+        code, out = ledger_check.run_check(ledger(self.design_row("pass")))
+        self.assertEqual(code, 1)
+        self.assertIn("matches design", out["problems"][0]["problem"])
+        for res in ("pass, matches design", "pass: matches the design on all steps"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 0, res)
 
-    def test_no_difference_and_non_design_sources_pass(self):
-        for row in ("| #14 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | pass, no colour difference |",
-                    "| #14 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | pass, nothing missing |",
-                    "| #15 | 7 Dec | Button colour | the person's words, chat 3 Dec | a.png vs b.png | Checker A | pass, colour differs |"):
-            self.assertEqual(ledger_check.run_check(ledger(row))[0], 0, row)
+    def test_design_difference_needs_token_or_decision(self):
+        for res in ("pass, differs: header colour", "pass, differs: font (see T-12)",
+                    "pass, differs: colour, no decision recorded"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 1, res)
+        for res in ("pass, differs: header colour (token: brand-500)", "pass, differs: spacing (decision: D-14)"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 0, res)
 
-    def test_file_names_with_dashes_are_not_decision_ids(self):
-        row = ("| #16 | 7 Dec | Deck | design/deck-1512x860.png | deck-1512.png vs live-1512.png | Checker A | "
-               "pass, font differs |")
-        self.assertEqual(ledger_check.run_check(ledger(row))[0], 1)
+    def test_only_declared_designs_are_gated(self):
+        for src in ("ticket T-12 screenshot bug.png", "https://example.test/ticket/12", "the person's words, chat 3 Dec"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass", src)))[0], 0, src)
+
+    def test_design_sources_from_config_are_designs(self):
+        row = self.design_row("pass", "design/checkout-v2.html")
+        self.assertEqual(ledger_check.run_check(ledger(row))[0], 0)
+        self.assertEqual(ledger_check.run_check(ledger(row), ("design/checkout-v2.html",))[0], 1)
+        self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass, matches design", "design/checkout-v2.html")),
+                                                ("design/checkout-v2.html",))[0], 0)
 
     def test_no_result_table_is_exit_2(self):
         code, _ = ledger_check.run_check("# Ledger\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
