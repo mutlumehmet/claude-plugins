@@ -86,27 +86,31 @@ def split_row(line):
 
 
 def is_separator(line):
+    if not line.lstrip().startswith("|"):
+        return False
     cells = split_row(line)
-    return bool(cells) and all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells if c)
+    return any(cells) and all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells if c)
 
 
 def read_tables(text):
-    """Return a list of tables: {"line", "header", "rows": [(lineno, cells)]}."""
+    """Return a list of tables: {"line", "header", "rows": [(lineno, cells)]}.
+
+    A table starts at a header row followed by a separator row. Every later row starting with `|`
+    belongs to the latest table, even after blank lines or text: ledgers are appended to by many
+    sessions, and a row written after a blank line must still be gated, not silently skipped.
+    """
     lines = text.splitlines()
     tables = []
     i = 0
     while i < len(lines):
-        if lines[i].lstrip().startswith("|") and i + 1 < len(lines) and is_separator(lines[i + 1]):
-            header = [h.lower() for h in split_row(lines[i])]
-            table = {"line": i + 1, "header": header, "rows": []}
-            j = i + 2
-            while j < len(lines) and lines[j].lstrip().startswith("|"):
-                table["rows"].append((j + 1, split_row(lines[j])))
-                j += 1
-            tables.append(table)
-            i = j
-        else:
-            i += 1
+        line = lines[i]
+        if line.lstrip().startswith("|") and i + 1 < len(lines) and is_separator(lines[i + 1]):
+            tables.append({"line": i + 1, "header": [h.lower() for h in split_row(line)], "rows": []})
+            i += 2
+            continue
+        if line.lstrip().startswith("|") and tables:
+            tables[-1]["rows"].append((i + 1, split_row(line)))
+        i += 1
     return tables
 
 
@@ -209,6 +213,11 @@ def run_check(text):
     for t in tables:
         gated = t["source"] is not None and t["compared"] is not None
         for lineno, cells in t["rows"]:
+            if gated and len(cells) < len(t["header"]) and any(c.strip() for c in cells):
+                problems.append({"line": lineno, "row": row_label(cells),
+                                 "problem": f"row has {len(cells)} cells, the header has {len(t['header'])}: "
+                                            "rewrite it in this table's shape so it can be read"})
+                continue
             if len(cells) > len(t["header"]) and gated and any(is_pass(c) for c in cells):
                 problems.append({"line": lineno, "row": row_label(cells),
                                  "problem": "row has more cells than the header (an unescaped | in a cell?); "

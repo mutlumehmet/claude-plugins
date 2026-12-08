@@ -16,8 +16,11 @@ As the hook, on every startup, resume, clear and compact it:
    resumes the same session id), else a lookup by the session's name, else none (a solo session).
    The variables are ignored in a non-interactive session (`claude -p`), which inherits them from
    its parent but is not that session.
-2. with a state file, prints its path and only its open sections as additional context, capped
-   at CAP characters. A standing yes prints as live only on a compact, in the same session id, when
+2. with a state file, prints its path and its open rows as additional context, in priority order
+   (Sources, Waiting on their yes, Work in flight, Drafts not sent, Questions to others, Standing
+   yeses, Decisions, Rules learned, then Open asks newest first, then the rest), capped at CAP
+   characters except Waiting rows, which are never cut; what is cut is named per section. After a
+   compaction or resume it tells the session to read the whole file before acting. A standing yes prints as live only on a compact, in the same session id, when
    given after the record's last fresh start; every other one prints as expired.
 3. stays silent for a solo session. It never fails a session: errors go to
    `~/.config/orca-strator/logs/state-hook.log` and the exit code is 0.
@@ -44,7 +47,7 @@ import names  # noqa: E402
 import reporting  # noqa: E402
 import session_record as sr  # noqa: E402
 
-CAP = 4000
+CAP = 9000  # Claude Code caps hook additionalContext at 10,000 characters
 LOG = Path("~/.config/orca-strator/logs/state-hook.log").expanduser()
 LAUNCHER = Path("~/.config/orca-strator/bin/orca-state-hook.py").expanduser()
 TEMPLATE = Path(HERE).parent / "templates" / "state.md"
@@ -212,34 +215,157 @@ def yes_is_live(line, sid, source, fresh_start, kinds=()):
     return given.timestamp() > float(fresh_start or 0)
 
 
+# Sections in the order the hook prints them: what the session must act on first. A long state file
+# used to print its oldest Open asks rows and cut everything after them, hiding the Waiting and
+# Work in flight rows a session needs most right after a compaction.
+PRIORITY = ("sources", "waiting on", "work in flight", "drafts not sent", "questions to others",
+            "standing yes", "decisions", "rules learned", "open asks", "handed on")
+OLDEST_FIRST = ("waiting on", "sources")  # printed in file order; every other section newest first
+MIN_ROWS = 3  # every section shows its newest rows before any section gets more
+ROW_MAX = 600  # a row longer than this is shortened in the first pass
+NEVER_CUT = ("waiting on",)
+CUT_LINE_RESERVE = 600  # room kept for the closing "cut for space" line
+CLOSED_WORDS = r"(?:DONE|ANSWERED|CLOSED|RESOLVED|DROPPED)"
+# Closed: the status word leads the row, or a bracketed one follows an optional "(...)" note at the
+# start, e.g. "- (moved from Waiting 7 Dec) [ANSWERED 7 Dec] ...". A bracket later in the row is text.
+CLOSED = re.compile(rf"^-\s*(?:\([^)]*\)\s*)?(?:\**{CLOSED_WORDS}\b|\[{CLOSED_WORDS}\b)", re.I)
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
+                                       "nov", "dec"), 1)}
+_ISO = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)\b")
+_DAY_MON = re.compile(r"\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.I)
+
+
+def _rank(head):
+    h = head.lower()
+    return next((i for i, p in enumerate(PRIORITY) if h.startswith(p)), len(PRIORITY))
+
+
+def _entries(body):
+    """Rows of a section: a `- ` line plus its indented continuation lines; other text kept as is."""
+    rows = []
+    for line in body.splitlines():
+        if rows and line[:1] in (" ", "\t") and not line.lstrip().startswith("- "):
+            rows[-1] += "\n" + line
+        elif line.strip():
+            rows.append(line)
+    return rows
+
+
+def _row_date(row):
+    """(year or None, month, day) from the first date in a row, or None."""
+    m = _ISO.search(row)
+    if m:
+        return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    m = _DAY_MON.search(row)
+    if m:
+        return (None, _MONTHS[m.group(2).lower()[:3]], int(m.group(1)))
+    return None
+
+
+def _is_newer(a, b):
+    """True when date a is later than date b. Without both years, a gap of more than six months is
+    read as a year turn (2 Jan after 28 Dec)."""
+    if a[0] and b[0]:
+        return a > b
+    ma, mb = a[1] * 31 + a[2], b[1] * 31 + b[2]
+    if abs(ma - mb) > 6 * 31:
+        return ma < mb
+    return ma > mb
+
+
+def _newest_first(rows):
+    """Rows newest first. Files differ (some sessions append, some prepend), so the order is read
+    from the dates in the rows: newest on top already when the first dated row is the newer one."""
+    dated = [d for d in (_row_date(r) for r in rows) if d]
+    if len(dated) >= 2 and dated[0][1:] != dated[-1][1:] and _is_newer(dated[0], dated[-1]):
+        return rows
+    return rows[::-1]  # older on top, or no dates to go by: rows are usually appended
+
+
+def _shorten(row, limit):
+    return row if len(row) <= limit else row[:limit].rsplit(" ", 1)[0] + " ... (row shortened)"
+
+
 def render(state_path, sid, source, fresh_start, cap=CAP, kinds=()):
-    """The text the hook prints: path, then each open section; standing yeses split live/expired."""
+    """The text the hook prints: path, then each open section in priority order, standing yeses
+    split live/expired. The whole text stays within cap (under Claude Code's 10,000-character limit
+    for hook context). Waiting rows are never dropped, only shortened when they alone would not fit;
+    whatever is cut is named per section."""
     try:
         text = Path(state_path).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         return f"State file: {state_path} (could not read: {e.strerror}). Create it or fix the path."
-    parts = [f"State file: {state_path} (session {sid[:8]}, {source}). Only open sections are shown; "
-             f"read the file for the rest. Keep it current in the same turn."]
+    intro = (f"State file: {state_path} (session {sid[:8]}, {source}). Open rows in priority order; "
+             f"closed rows are left out. Keep it current in the same turn.")
+    if source in ("compact", "resume"):
+        intro += (f" After a {'compaction' if source == 'compact' else 'resume'} this is a summary: read the "
+                  f"whole file ({state_path}) before you act on anything, then carry on.")
+    blocks, closed = [], 0  # blocks: (rank, heading, rows)
     for head, body in sections(text):
         if not body:
             continue
-        if head.lower().startswith("standing yes"):
-            live, expired = [], []
-            for line in body.splitlines():
-                if line.lstrip().startswith("-"):
-                    (live if yes_is_live(line, sid, source, fresh_start, kinds) else expired).append(line)
-            if live:
-                parts.append("## Standing yeses (LIVE, carried through this compaction)\n" + "\n".join(live))
-            if expired:
-                parts.append("## Expired standing yeses (ask again before acting)\n" + "\n".join(expired))
+        all_rows = _entries(body)
+        never_cut = head.lower().startswith(NEVER_CUT)
+        rows = all_rows if never_cut else [r for r in all_rows if not CLOSED.match(r.lstrip())]
+        closed += len(all_rows) - len(rows)
+        if not rows:
             continue
-        parts.append(f"## {head}\n{body}")
-    out = "\n\n".join(parts)
-    if len(out) > cap:
-        cut = out[:cap].rsplit("\n", 1)[0]
-        more = out[len(cut):].count("\n")
-        out = f"{cut}\n... {more} more line(s): read {state_path}"
-    return out
+        if head.lower().startswith("standing yes"):
+            live = [r for r in rows if r.lstrip().startswith("-") and yes_is_live(r, sid, source, fresh_start, kinds)]
+            expired = [r for r in rows if r.lstrip().startswith("-") and r not in live]
+            if live:
+                blocks.append((_rank(head), "Standing yeses (LIVE, carried through this compaction)", live))
+            if expired:
+                blocks.append((_rank(head), "Expired standing yeses (ask again before acting)", expired))
+            continue
+        if not head.lower().startswith(OLDEST_FIRST) and len(rows) > 1:
+            rows = _newest_first(rows)
+            head = f"{head} (newest first)"
+        blocks.append((_rank(head), head, rows))
+    blocks.sort(key=lambda b: b[0])
+
+    budget = cap - CUT_LINE_RESERVE
+    used = len(intro) + 2
+    shown = [[] for _ in blocks]
+    # Pass 0: Waiting rows, all of them. When they alone do not fit, every one is shortened evenly.
+    for i, (_, head, rows) in enumerate(blocks):
+        if not head.lower().startswith(NEVER_CUT):
+            continue
+        room = budget - used - len(head) - 5
+        full = sum(len(r) + 1 for r in rows)
+        if full > room:
+            per = max(80, room // max(1, len(rows)) - 1)
+            rows = [_shorten(r, per) for r in rows]
+        shown[i] = list(rows)
+        used += len(head) + 5 + sum(len(r) + 1 for r in rows)
+    # Pass 1: the newest MIN_ROWS rows of every other section (long rows shortened); pass 2: the rest.
+    for pass_rows in ("first", "rest"):
+        for i, (_, head, rows) in enumerate(blocks):
+            if head.lower().startswith(NEVER_CUT):
+                continue
+            pool = rows[:MIN_ROWS] if pass_rows == "first" else rows[len(shown[i]):]
+            for r in pool:
+                r = _shorten(r, ROW_MAX) if pass_rows == "first" else r
+                add = len(r) + 1 + (len(head) + 5 if not shown[i] else 0)
+                if used + add > budget:
+                    break
+                shown[i].append(r)
+                used += add
+    out, cut = [intro], []
+    for (_, head, rows), kept in zip(blocks, shown):
+        if kept:
+            out.append(f"## {head}\n" + "\n".join(kept))
+        if len(kept) < len(rows):
+            cut.append((head, len(rows) - len(kept)))
+    tail = []
+    if cut:
+        tail.append("Cut for space: " + "; ".join(f"{h}: {n} row(s)" for h, n in cut))
+    if closed:
+        tail.append(f"{closed} closed row(s) left out")
+    if tail:
+        line = f"... {'. '.join(tail)}. Read {state_path} for the rest."
+        out.append(_shorten(line, CUT_LINE_RESERVE - 10))
+    return "\n\n".join(out)
 
 
 def run_hook(stdin_text, env=None):

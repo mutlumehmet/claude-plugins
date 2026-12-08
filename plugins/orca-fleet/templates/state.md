@@ -1,6 +1,6 @@
 # State: <name base>
 
-One file per fleet role (a handover keeps it). The SessionStart hook prints its open sections at
+One file per fleet role (a handover keeps it). The SessionStart hook prints its open rows, most urgent sections first, at
 every startup, resume and compaction. Write it in the same turn an ask, yes, draft or decision
 appears, before replying. The open-items file stays the master: link rows by id. Cite each of the
 person's messages by its 8-character id (`state_audit.py` lists the ones not cited yet).

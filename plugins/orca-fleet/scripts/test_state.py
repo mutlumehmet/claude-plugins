@@ -188,10 +188,114 @@ class Render(unittest.TestCase):
             live = state_hook.render(f.name, SID, "compact", epoch("2026-11-30T09:00:00Z"), kinds=KINDS)
             self.assertIn("LIVE", live)
             capped = state_hook.render(f.name, SID, "startup", 0, cap=120)
-            self.assertLessEqual(len(capped.split("\n... ")[0]), 120)
-            self.assertIn("more line(s)", capped)
+            self.assertIn("Cut for space", capped)
         finally:
             os.unlink(f.name)
+
+    LONG = ("## Open asks\n" + "".join(f"- new | ask number {i} with some words to fill the line | open\n" for i in range(200))
+            + "\n## Waiting on their yes\n- Reply yes to merge #9 | PR 9 | asked 10:00 | resumes: merge\n"
+            + "- Reply yes to send the draft | draft.md | asked 10:05 | resumes: email\n"
+            + "\n## Work in flight\n- build the gate | pushed | open PR | S9-1\n  continued detail line\n"
+            + "- DONE old step | merged | none | S9-0\n"
+            + "\n## Decisions\n- 7 Dec | scope | only BTL | his words (msg abcd1234) | S9-2\n"
+            + "\n## Rules learned\n- ask before email | his words (msg abcd1235) | skill x\n")
+
+    def render_long(self, source="compact", cap=state_hook.CAP):
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write(self.LONG)
+        try:
+            return state_hook.render(f.name, SID, source, 0, cap=cap), f.name
+        finally:
+            os.unlink(f.name)
+
+    def test_priority_order_and_newest_open_asks_first(self):
+        out, _ = self.render_long()
+        order = [out.index(h) for h in ("## Waiting on their yes", "## Work in flight", "## Decisions",
+                                        "## Rules learned", "## Open asks (newest first)")]
+        self.assertEqual(order, sorted(order))
+        self.assertLess(out.index("ask number 199"), out.index("ask number 198"))
+        self.assertIn("continued detail line", out)
+        self.assertNotIn("DONE old step", out)
+
+    def test_cut_is_named_and_waiting_never_cut(self):
+        out, path = self.render_long(cap=1600)
+        self.assertIn("Reply yes to merge #9", out)
+        self.assertIn("Reply yes to send the draft", out)
+        self.assertIn("Cut for space: ", out)
+        self.assertRegex(out, r"Open asks \(newest first\): \d+ row\(s\)")
+        self.assertIn(f"Read {path} for the rest", out)
+        tiny, _ = self.render_long(cap=700)
+        self.assertIn("Reply yes to merge", tiny)
+        self.assertIn("Reply yes to send", tiny)
+
+    def test_compaction_tells_session_to_read_whole_file(self):
+        out, path = self.render_long("compact")
+        self.assertIn("read the whole file", out)
+        start, _ = self.render_long("startup")
+        self.assertNotIn("read the whole file", start)
+
+    def test_every_section_shows_its_newest_rows_before_old_asks(self):
+        out, _ = self.render_long(cap=2400)
+        for h in ("Waiting on their yes", "Work in flight", "Decisions", "Rules learned", "Open asks"):
+            self.assertIn(f"## {h}", out)
+        self.assertIn("ask number 199", out)
+        self.assertNotIn("ask number 0 ", out)
+
+    def test_output_stays_under_hook_limit(self):
+        big = self.LONG.replace("## Waiting on their yes\n", "## Waiting on their yes\n" + "".join(
+            f"- Reply yes to item {i} | {'detail ' * 60} | resumes: x\n" for i in range(40)))
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write(big)
+        try:
+            out = state_hook.render(f.name, SID, "compact", 0)
+        finally:
+            os.unlink(f.name)
+        self.assertLess(len(out), 10000)
+        for i in range(40):
+            self.assertIn(f"Reply yes to item {i} ", out)
+
+    def test_newest_first_reads_dates_for_prepended_files(self):
+        pre = ("## Open asks\n- new | 7 Dec newest ask | open\n- new | 6 Dec middle | open\n- new | 29 Nov oldest | open\n"
+               "\n## Decisions\n- 30 Nov | old | x\n- 7 Dec | new | y\n- [DONE 4 Dec] 3 Dec | x | moved\n")
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write(pre)
+        try:
+            out = state_hook.render(f.name, SID, "startup", 0)
+        finally:
+            os.unlink(f.name)
+        self.assertLess(out.index("7 Dec newest"), out.index("29 Nov oldest"))
+        self.assertLess(out.index("7 Dec | new"), out.index("30 Nov | old"))
+        self.assertNotIn("[DONE 4 Dec]", out)
+        self.assertIn("1 closed row(s) left out", out)
+
+    def render_text(self, text):
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write(text)
+        try:
+            return state_hook.render(f.name, SID, "startup", 0)
+        finally:
+            os.unlink(f.name)
+
+    def test_waiting_row_with_a_bracket_is_never_dropped(self):
+        out = self.render_text("## Waiting on their yes\n- Reply yes to ship part 2 (part 1 [DONE 3 Dec]) | resumes: ship\n"
+                               "\n## Decisions\n- 7 Dec | see [DONE later] in text | kept\n- (moved 7 Dec) [ANSWERED 7 Dec] old | gone\n")
+        self.assertIn("Reply yes to ship part 2", out)
+        self.assertIn("see [DONE later] in text", out)
+        self.assertNotIn("[ANSWERED 7 Dec] old", out)
+
+    def test_newest_first_across_the_year_turn(self):
+        for rows in (("2 Jan", "28 Dec", "30 Nov"), ("2027-01-02", "2026-12-28", "2026-11-30")):
+            text = "## Open asks\n" + "".join(f"- {d} | ask {d} | open\n" for d in rows)
+            out = self.render_text(text)
+            self.assertLess(out.index(f"ask {rows[0]}"), out.index(f"ask {rows[2]}"), rows)
+            text = "## Open asks\n" + "".join(f"- {d} | ask {d} | open\n" for d in rows[::-1])
+            out = self.render_text(text)
+            self.assertLess(out.index(f"ask {rows[0]}"), out.index(f"ask {rows[2]}"), rows)
+
+    def test_default_cap_keeps_every_section_header(self):
+        out, _ = self.render_long()
+        for h in ("Waiting on their yes", "Work in flight", "Decisions", "Rules learned", "Open asks"):
+            self.assertIn(f"## {h}", out)
 
 
 class Hook(Tmp):
