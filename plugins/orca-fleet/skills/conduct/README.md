@@ -4,7 +4,7 @@ Part of [`orca-fleet`](../../README.md), an Orca Strator plugin.
 
 ![orca-fleet: conduct runs the fleet and its crons, lanes and checkers report to it, and a session near full context hands over to a fresh one](../../../../docs/images/orca-fleet-flow.png)
 
-Makes this session the orchestrator of a fleet. It takes over from a handoff note (or starts fresh), recreates the status and nudge crons, tells every lane and checker to report to it, and keeps the orders file. The crons call it back as `conduct status` (context use of every session, with handover flags, and the merge queue) and `conduct nudge` (wakes idle lanes with work left).
+Makes this session the orchestrator of a fleet. It takes over from a handoff note (or starts fresh), recreates its crons from the config (`scripts/cron_lines.py`: a status cron, plus a nudge cron only when the config sets one), tells every lane and checker to report to it, and keeps the orders file. The status cron calls it back as `conduct status` (context use of every session, with handover flags, and the merge queue), and that round ends with the nudge round (wakes idle lanes with work left); `conduct nudge` runs the nudge round alone.
 
 ## Use
 

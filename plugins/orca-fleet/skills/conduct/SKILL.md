@@ -1,6 +1,6 @@
 ---
 name: conduct
-description: Runs this session as the orchestrator of a fleet of Claude Code sessions (lanes that build, checkers that verify). It starts or takes over the fleet from a handoff note, keeps two crons (a status round with every session's context use, and a nudge for idle lanes), tells every lane and checker to report to it, and keeps the orders file. In a project that runs several fleets, `--fleet <id>` makes it the orchestrator of that one fleet only. Use when the user says "conduct", "be the orchestrator", "take over the fleet", "start the sprint", "you are the sprint N orchestrator", "read the handover and run the lanes", or a handoff note says to start with /orca-fleet:conduct. The crons call it as `conduct status` and `conduct nudge`. `conduct sleep` parks an idle fleet without closing it (no crons, a sleep mark on the name) and `conduct wake` brings it back.
+description: Runs this session as the orchestrator of a fleet of Claude Code sessions (lanes that build, checkers that verify). It starts or takes over the fleet from a handoff note, keeps a status cron (a status round with every session's context use, which ends by nudging idle lanes), tells every lane and checker to report to it, and keeps the orders file. In a project that runs several fleets, `--fleet <id>` makes it the orchestrator of that one fleet only. Use when the user says "conduct", "be the orchestrator", "take over the fleet", "start the sprint", "you are the sprint N orchestrator", "read the handover and run the lanes", or a handoff note says to start with /orca-fleet:conduct. The cron calls it as `conduct status`; `conduct nudge` still runs the nudge round alone. `conduct sleep` parks an idle fleet without closing it (no crons, a sleep mark on the name) and `conduct wake` brings it back.
 argument-hint: "[--fleet <id>] [handoff note] | status | nudge | sleep | wake"
 ---
 
@@ -136,7 +136,8 @@ lanes and orders file, and an Admiral above them (`/orca-fleet:admiral`). Then:
 
 - **A handoff note path** (or none): start or take over. Below.
 - **`status`**: the status round (the status cron sends this).
-- **`nudge`**: wake idle lanes (the nudge cron sends this).
+- **`nudge`**: wake idle lanes only (the status round already ends with this; a nudge cron sends it
+  only when the config still sets `crons.nudge`).
 - **`sleep`** / **`wake`**: park this fleet while it has nothing to do, and bring it back. Below.
 
 ## Session names
@@ -188,16 +189,21 @@ refuses one whose label breaks the rule.
    older label: match by base and `#<n>` (see Session names). Leave out any session whose `reports` in `peers --json` has `kind`
    `parent` or `independent`, even with a matching title: it works for someone else, and this
    fleet's messages would pull it away. Name the ones you left out to the person, once.
-3. **Crons:** create two with CronCreate, minutes from `crons` in the config:
-   - status: `<status minutes> * * * *`, prompt `/orca-fleet:conduct status`
-   - nudge: `<nudge minutes> * * * *`, prompt `/orca-fleet:conduct nudge`
+3. **Crons:** run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/cron_lines.py" orchestrator [--fleet <id>]`
+   and create each line it prints with CronCreate (recurring), schedule and prompt exactly as
+   printed. It reads `crons` from the config (fleet overrides laid over the top-level ones): a value
+   is a full cron (`"27 */2 * * *"`) or, as before, the minute field (`"13,43"`, hourly). The status
+   cron always comes; a nudge cron comes only when `crons.nudge` is set, because the status round
+   ends with the nudge round. Never add a cron the script did not print. Why: every successor, wake
+   and seat move used to bring back an hourly status and an hourly nudge, whatever the person had
+   cut them to.
    Several fleets: run `fleets.py register orchestrator --fleet <id>` now (`--takeover` when taking
    over), and tell the Admiral (its
    address is in `fleets.py list`) one line: "<your name> runs fleet <id> at <address>".
 4. **Old orchestrator:** if the note names one that is still live, message it: "I am <name>,
    taking over. Stop your crons now and close once you have nothing in flight." This is also
    its signal that the successor arrived. Two orchestrators
-   with crons double every nudge.
+   with crons double every round.
 5. **Tell the fleet:** message every lane and checker:
 
    ```
@@ -641,6 +647,8 @@ session' covers only a session that peers shows `waiting` (a question box, which
 or a lane with nothing else to do. Work sent to a `waiting` session counts as not started: see
 Starting and closing lanes.
 
+End the round with the nudge round (below), so no separate nudge cron is needed.
+
 Give the person a status of at most six lines, and only when something changed in your fleet or something waits on
 them; other fleets' news stays out (see Talking to other fleets). Open questions for the person
 (yours and your lanes', from the decision channel) go in that status, one line each, so they are
@@ -677,7 +685,8 @@ a compaction or a handover. If it does not exist yet:
 
 ## `nudge` round
 
-For each lane that peers shows `idle` with work left in its queue (from its last report or the
+Runs at the end of every status round, and alone when the person types `conduct nudge` (or a
+nudge cron sends it, in a config that still sets `crons.nudge`). For each lane that peers shows `idle` with work left in its queue (from its last report or the
 orders), send: "Nudge from <your name>: carry on with <its next item>, or tell me what blocks
 you." Never nudge a session that is `waiting` (it is blocked on the person) or a checker with an
 empty queue. Say nothing to the person unless a lane is blocked.
@@ -685,13 +694,13 @@ empty queue. Say nothing to the person unless a lane is blocked.
 ## `sleep` and `wake`
 
 A fleet with nothing to build for a while sleeps instead of closing, so it keeps its context and
-starts again in one step. Why: an idle orchestrator's status and nudge crons keep spending the
+starts again in one step. Why: an idle orchestrator's crons keep spending the
 account's quota every hour, and closing a fleet means rebuilding its context later. Sleep only when
 the person or the Admiral says so, or your orders do; there is no automatic sleep.
 
 **`conduct sleep`** (finish or park the step in hand first):
 
-1. Delete your status and nudge crons (CronList, then CronDelete each). CronList must come back
+1. Delete your crons (CronList, then CronDelete each). CronList must come back
    empty for this fleet.
 2. Several fleets: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" sleep --fleet <id>`, so
    `fleets.py list` shows the fleet `asleep`.
@@ -709,14 +718,14 @@ for work (a merge, a new lane, a status round) makes you wake first, then do it.
 
 **`conduct wake`**:
 
-1. Recreate the two crons from the config, as in Start or take over step 3 (fleet overrides
-   included).
+1. Recreate the crons from the config with `cron_lines.py`, as in Start or take over step 3
+   (fleet overrides included).
 2. Re-read your state file and the orders file (newest first), and run the state audit.
 3. Several fleets: `fleets.py wake --fleet <id>`.
 4. Replace the `asleep since` line with `awake since <UTC time>`.
 5. Job registry: set the crons' rows back to Running.
 6. `rename_self.py --wake`: the mark comes off the title.
-7. Tell the Admiral one line: "<your name> awake: fleet <id>, crons at <minutes>."
+7. Tell the Admiral one line: "<your name> awake: fleet <id>, crons <schedules>."
 
 A successor that takes over a sleeping fleet runs it awake: its `fleets.py register` clears the
 asleep mark (re-registering the same session after a seat move does not), and the successor's name carries no sleep mark. To keep the fleet asleep, run `conduct sleep`
