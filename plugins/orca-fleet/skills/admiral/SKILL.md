@@ -20,7 +20,7 @@ Plugin files: `${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py` (directory, merge lock, 
 Read `.claude/orca-strator.json` and the file its `rules` key names, and follow the rules file in
 everything: it decides who may merge what and whether the person's yes in this window counts. The
 `fleets` map lists the fleets (`{ "<id>": { "label", "files": {"orders"}, "crons" } }`) and
-`admiral` holds this role's settings: `crons.rollup` (minutes past the hour, default `28`),
+`admiral` holds this role's settings: `crons.rollup` (a full cron such as `28 */2 * * *`, or the minutes past the hour as before, default `28`),
 `files.orders` (the Admiral's orders file), `checkers.min` (checkers kept in the shared pool when
 there is nothing to check, default 1). If there is no `fleets` map, the project runs one fleet and
 needs no Admiral: say so and stop, unless the person is setting up the first two fleets now (then
@@ -52,7 +52,8 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
 2. **Register:** `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" register admiral` (add
    `--takeover` when taking over from a note; it refuses to replace a live Admiral otherwise). Name
    yourself `Admiral #<n>` (a handover raises `n`).
-3. **Cron:** one, with CronCreate: `<admiral.crons.rollup> * * * *`, prompt `/orca-fleet:admiral rollup`.
+3. **Cron:** one: run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/cron_lines.py" admiral` and create the
+   line it prints with CronCreate (recurring), schedule and prompt exactly as printed.
    Recreate the person's loops listed in the note's `## Loops` (see Loops).
 4. **Old Admiral:** if the note names one that is still live, message it: "I am <name>, taking over.
    Stop your crons and close once nothing is in flight."

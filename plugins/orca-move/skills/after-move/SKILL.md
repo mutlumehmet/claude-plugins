@@ -30,10 +30,17 @@ background jobs ended; its message address changed.
    role from the project's `.claude/orca-strator.json`, because that file is where every fleet's
    schedule is set:
    - an orchestrator (title `Orchestrator <fleet> #n`, or `Orchestrator #n` in a one-fleet project):
-     the status and nudge crons of its fleet (`fleets.<id>.crons`, else the top-level `crons`),
-     with the prompts `/orca-fleet:conduct status` and `/orca-fleet:conduct nudge` (add
-     `--fleet <id>` when the project has a `fleets` map);
-   - the Admiral (title `Admiral #n`): `admiral.crons.rollup` with `/orca-fleet:admiral rollup`;
+     the crons of its fleet. With orca-fleet 0.5.68 or later (`claude plugin list` shows the
+     version; the script is in that version's folder under the plugins cache,
+     `<config dir>/plugins/cache/<marketplace>/orca-fleet/<version>/scripts/`), run `cron_lines.py
+     orchestrator [--fleet <id>]` and create exactly the lines it prints (status always; nudge only
+     when the config sets `crons.nudge`). Older orca-fleet: the status and nudge crons from
+     `fleets.<id>.crons`, else the top-level `crons`, each value as a minute field (`<value> * * * *`)
+     or as written when it is a full five-field cron, with the prompts `/orca-fleet:conduct status`
+     and `/orca-fleet:conduct nudge` (add `--fleet <id>` when the project has a `fleets` map; no
+     nudge cron when `crons.nudge` is absent);
+   - the Admiral (title `Admiral #n`): `cron_lines.py admiral` (older orca-fleet:
+     `admiral.crons.rollup`, a minute field or a full cron, with `/orca-fleet:admiral rollup`);
    - anyone else (lanes, checkers, sessions outside a fleet): no crons.
    - a session whose title ends with the sleep mark (an orca-fleet orchestrator put to sleep with
      `conduct sleep`): no crons, whatever its role; it gets them back when it wakes.

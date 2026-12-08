@@ -10,7 +10,7 @@ Written at <percent>% context. Start with `/orca-fleet:conduct <this file>`.
 
 ## How the fleet runs
 - Accounts: <which account each session is on, and the twin to move to>.
-- Crons this orchestrator keeps: status (<minutes>), nudge (<minutes>).
+- Crons this orchestrator keeps: exactly what `cron_lines.py orchestrator [--fleet <id>]` prints (status <schedule>; nudge folded into status unless the config sets `crons.nudge`).
 - Merge contract: lanes send "ready to merge #N, head <sha>, SAFE"; <who merges>.
 - Anything learned today that the next orchestrator must not relearn.
 

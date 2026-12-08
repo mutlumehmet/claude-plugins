@@ -52,8 +52,7 @@
     "handoffDir": "notes"
   },
   "crons": {
-    "status": "13,43",
-    "nudge": "4,19,34,49"
+    "status": "13 */2 * * *"
   },
   "handover": {
     "prepare": 70,
@@ -70,8 +69,7 @@
         "orders": "notes/v1-orders.md"
       },
       "crons": {
-        "status": "13,43",
-        "nudge": "4,19,34,49"
+        "status": "13 */2 * * *"
       }
     },
     "agentic": {
@@ -80,15 +78,14 @@
         "orders": "notes/agentic-orders.md"
       },
       "crons": {
-        "status": "16,46",
-        "nudge": "8,23,38,53"
+        "status": "16 */2 * * *"
       }
     }
   },
   "defaultFleet": "v1",
   "admiral": {
     "crons": {
-      "rollup": "28"
+      "rollup": "28 */2 * * *"
     },
     "files": {
       "orders": "notes/admiral-orders.md"
