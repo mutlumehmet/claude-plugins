@@ -34,6 +34,17 @@ class Bullets(unittest.TestCase):
     def test_phrase_in_prose_is_not_a_header(self):
         self.assertEqual(wl.waiting_bullets("This step needs you to read the brief. Done today:\n\n- shipped #95"), [])
 
+    def test_header_forms(self):
+        for h in ("**Waiting on you:** two decisions before part 2:", "Waiting on you (2):",
+                  "What's still waiting on you (one line each):", "Three things still need you:",
+                  "Waiting on you, in order:", "Still waiting on you here:", "Waiting on you to do:",
+                  "I'm still waiting on you for:", "What's waiting on you is unchanged:",
+                  "Nothing else is new. These are waiting on you:"):
+            self.assertEqual(wl.waiting_bullets(h + "\n- Approve the logo"), ["Approve the logo"], h)
+        for h in ("Nothing needs you this round:", "Lane 7 is building; none needs you now:",
+                  "Nothing is waiting on you."):
+            self.assertEqual(wl.waiting_bullets(h + "\n- Approve the logo"), [], h)
+
     def test_fenced_and_quoted_lists_are_not_read(self):
         self.assertEqual(wl.waiting_bullets("```\nWaiting on you\n- a b c d\n```"), [])
 

@@ -2,14 +2,18 @@
 """Stop check: a waiting list in a reply names only this session's own waits.
 
 A waiting list is a line of the reply's own text that says "waiting on you", "open for you" or
-"needs you" (optionally "still" or "also" first), followed by bullets. Each bullet must match a row
+"needs you" / "need you" (optionally "still" or "also" first), followed by bullets. Each bullet must match a row
 that `state_answer.py` would print under **Waiting on you** for this session's state file (a row
 keyed `resumes: <item>`, or a keyless row the person still owes, marked "(no resumes: key yet)").
 A bullet that matches no such row, or matches only a row keyed `to: <session>` or `owner: <who>`
 (work sent to or owned by another session or fleet), blocks the reply. A bullet matches a row when
 every number or #id in it, and at least half of its first six significant words, appear as whole
 words in the row (offers' word reader; a bullet rewords its row, so the bar is lower than offers').
-The header is a line that ends with the phrase (optionally ":"), so prose never starts a list. A bullet "Nothing is waiting on this session" and a list with no
+The header is a line where the phrase is followed by ":", "(", ",", "." or the line end, or by at
+most three words before ":" or the line end, with no negation earlier in its sentence, so the
+phrase in prose ("needs you to read the brief") never starts a list. A bullet with no number or id
+is matched on words alone, which a long state file can satisfy by chance: the check is strong for
+items with ids (PR numbers, ticket ids) and weak for bare wording. A bullet "Nothing is waiting on this session" and a list with no
 bullets pass. Fenced blocks, quote lines and long quoted text are not read.
 
 Runs on every reply of an orchestrator or solo session (not only after a state question); the
@@ -28,15 +32,37 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import offers  # noqa: E402
 
+MARKUP = re.compile(r"[*`]+")  # not _: ids like SUPPORT_TRIGGERS keep it
+
 ROLES = ("orchestrator", "solo")
-HEADER = re.compile(r"(?i)\b(?:still\s+|also\s+)?(?:waiting\s+on\s+you|open\s+for\s+you|needs\s+you)\b")
-# A list header: the phrase ends the line (after bold or code marks, an optional ":" or "."), so
-# "this step needs you to read X" in prose never starts a list.
-HEADER_LINE = re.compile(r"(?i)\b(?:still\s+|also\s+)?(?:waiting\s+on\s+you|open\s+for\s+you|needs\s+you)\s*[:.]?\s*$")
+# A list header: the phrase is followed by ":", "(", ",", "." or the line end, or by at most three
+# words before ":" or the line end ("Waiting on you:", "**Waiting on you:** two decisions", "What's
+# still waiting on you (one line each):", "Still waiting on you here:", "Waiting on you to do:"),
+# and nothing earlier in its sentence negates it ("Nothing needs you", "none needs you now").
+PHRASE = r"(?:still\s+|also\s+)?(?:waiting\s+on\s+you|open\s+for\s+you|needs?\s+you)\b"
+HEADER = re.compile(r"(?i)\b" + PHRASE)
+NEGATED = re.compile(r"(?i)\b(?:nothing|none|neither|no|not|nobody)\b")
+
+
+def is_header(line):
+    text = MARKUP.sub("", line).strip()
+    m = HEADER.search(text)
+    if not m:
+        return False
+    sentence = re.split(r"[.!?]\s", text[:m.start()])[-1]
+    if NEGATED.search(sentence):
+        return False
+    rest = text[m.end():].lstrip()
+    if rest[:1] in ("", ":", "(", ",", "."):
+        return True
+    # a short tail before ":" or the line end ("here:", "to do:", "as well:", "today", "is unchanged:");
+    # "needs you to read the brief. Done today:" is prose
+    return len(rest.split(":")[0].split()) <= 3
+
+
 MATCH_WORDS = 6
 BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.*)$")
 NOTHING = re.compile(r"(?i)nothing\s+is\s+waiting")
-MARKUP = re.compile(r"[*`]+")  # not _: ids like SUPPORT_TRIGGERS keep it
 
 
 def waiting_bullets(reply):
@@ -44,7 +70,7 @@ def waiting_bullets(reply):
     lines = offers.visible_text(reply).splitlines()
     out, i = [], 0
     while i < len(lines):
-        if not HEADER_LINE.search(MARKUP.sub("", lines[i])) or BULLET.match(lines[i]):
+        if BULLET.match(lines[i]) or not is_header(lines[i]):
             i += 1
             continue
         j = i + 1
