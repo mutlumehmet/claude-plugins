@@ -534,6 +534,18 @@ line against the live source yourself and say what you checked. Simple single-so
 ("merged #N", "the default branch is green", "X confirmed by Y") skip the validator, not the Core
 rule: each still names the source you opened (Y's own message or record), or says "not checked".
 
+**A waiting list names only this session's own waits.** Any reply (not only a state answer) that
+lists what is "waiting on you", "open for you" or "needs you" lists only rows of your own state file
+keyed `resumes:`, copied as `state_answer.py` prints them under **Waiting on you**. A wait owned by
+another session or fleet (a row keyed `to:` or `owner:`, or one not in your file at all) is never on
+it: name it under "Sent to other sessions" or "Handed on, not ours" with its owner, or leave it out.
+With no such rows, say "Nothing is waiting on this session" or add no list. Only the Admiral lists
+other fleets' waits, with the owning fleet named on each bullet. The Stop check
+`scripts/waiting_list.py` blocks a reply of an orchestrator or solo session whose list breaks this
+(shared two-block budget). Why: an orchestrator ended ordinary replies with "still open for you"
+lists of other fleets' items; the state-question check never ran because no state question had
+been asked.
+
 **A question about the state now is answered from a live check, or says it is not.** "Is there
 anything to sync", "any differences", "anything new" (a State question above stays as it is) is never answered from a dated list or a log
 alone. Before sending, find the read time and scope written in each source you used. If no live
