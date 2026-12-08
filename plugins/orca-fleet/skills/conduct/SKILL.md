@@ -377,6 +377,14 @@ when it cannot.
 After the merge, release it once the merge commit is on the branch (`lock release --by "<your
 name>"`); keep it until main CI is green when the rules file asks merges to wait for that. A lock
 left by a closed session expires (45 minutes by default); only the Admiral breaks one early.
+**Every item a merged PR names gets a line.** When `.claude/orca-strator.json` has `itemLog`, run
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/item_backlinks.py" --pr <N>` after each merge you make,
+before you report it. Exit 1 lists items the PR names (an `Items:` line in its body, else its title
+and first section) whose rows say nothing about it: write a dated line on each (what the PR
+delivered for it, and the stage move the project's rules give), in the item log and its mirror
+first. The PreToolUse hook on SendMessage holds a `merged #N` message until they are written (or
+the message says `Back-links: <id> mentioned only, not delivered`). Ask lanes to put an `Items:
+<ids>` line in each PR body: it makes the match exact.
 A numbered resource another fleet could also take (a migration number, a port) is claimed first:
 `fleets.py next migration --floor <highest in the repo> --width 4 --by "<lane name>" --fleet <id>`
 prints the next free number and records it. Lanes may run it themselves.
@@ -544,6 +552,29 @@ Done when list and the live source. Fix what it finds, then send. Without a vali
 line against the live source yourself and say what you checked. Simple single-source replies
 ("merged #N", "the default branch is green", "X confirmed by Y") skip the validator, not the Core
 rule: each still names the source you opened (Y's own message or record), or says "not checked".
+A "not live", "not built" or "still refused" answer is never simple single-source when it comes
+from an item log or a tracker row: see the next paragraph.
+
+**A not-live claim is checked live, or says it is not.** Before saying an item is not live, not
+built, not on production or still refused (in any reply, a state answer included), check it where
+it runs, not where it is written down:
+1. List the merged PRs whose title or body names the item id (`gh pr list --repo <repo> --state
+   merged --search "<id> in:title,body"`), because work for one item is often built under another
+   item's PR. Compare each merge commit with the production ref (`productionRef` in
+   `.claude/orca-strator.json`, for example `origin/production`): after a fetch, `git merge-base
+   --is-ancestor <merge sha> <productionRef>` exits 0 when it is live.
+2. Search the production ref for the behaviour itself, for example the old error or refusal text
+   the item complains about: `git grep -n "<that text>" <productionRef>`. Quoting yesterday's
+   message as today's behaviour without this search is the mistake this rule exists for.
+3. Put both in a line `Checked: <PRs compared and their result; the search and its result>`.
+If you cannot check now, start a line before the claim with "Not checked live, from <file:line>"
+(the same opener as the state-now rule below; in a state answer it goes right after the Waiting on
+you block, which stays first). A log row's stage word alone is never the check. The Stop check
+`scripts/live_claim.py` blocks a reply of an orchestrator, Admiral or solo session that says "not
+live", "not built" or "still refused" with neither line (shared two-block budget). Why: an
+orchestrator told the person a fix was not live and quoted an old refusal as current; the fix had
+shipped days before under another item's PR, whose body named this item, and the item's own row
+was never updated.
 
 **A waiting list names only this session's own waits.** Any reply (not only a state answer) that
 lists what is "waiting on you", "open for you" or "needs you" lists only rows of your own state file

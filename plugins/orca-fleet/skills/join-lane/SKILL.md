@@ -174,7 +174,18 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
 - **When a PR is ready**, send exactly: `ready to merge #<N>, head <sha>, SAFE` (SAFE meaning the
   project's validation passed on that head), then on the next line the Done when lines this PR
   makes hold and any still left (see Done when). If the rules let lanes merge their own, merge, then
-  send `merged #<N> as <sha>`.
+  send `merged #<N> as <sha>`. Put an `Items: <ids>` line in the PR body listing every item the PR
+  delivers for, not only your own: other items it builds for are easy to miss later.
+- **Merged? Write a line on every item the PR names.** When `.claude/orca-strator.json` has
+  `itemLog`, run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/item_backlinks.py" --pr <N>` right
+  after the merge and before `merged #<N> as <sha>`. Exit 1 lists the items the PR names (its
+  `Items:` line, else its title and first section) whose rows say nothing about it: write a dated
+  line on each, in the item log and then its mirror, saying what the PR delivered for that item and
+  any stage move the project's rules give. Not only your own item. A PreToolUse hook holds a
+  `merged #N` message until it passes; for an id that is only mentioned, add `Back-links: <id>
+  mentioned only, not delivered` to the message instead. Why: a lane built one item's ask under
+  another item's PR and updated only its own row; the other row kept its old stage, and a status
+  answer later told the person the fix was not live when it was.
 - **Merging yourself** (only with a grant the rules file allows): take the merge lock first with
   `fleets.py lock take` on its own line and check its exit code; never pipe it before `&&`
   (`lock take ... | tail -1 && gh pr merge` merges even when the take was refused). Release it

@@ -1,5 +1,7 @@
 {
   "repo": "your-org/your-app",
+  "productionRef": "origin/production",
+  "itemLog": {"file": "notes/issues.md", "section": "Issues", "idPattern": "ISS-[0-9]+"},
   "fleet": [
     "Lane",
     "Checker"

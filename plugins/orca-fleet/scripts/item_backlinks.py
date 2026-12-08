@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Item back-links: every item a merged PR names carries a line about that PR.
+
+Why: a lane built one item's ask under another item's PR. The PR body named both items, but the
+lane wrote the merge only onto its own item's row; the other row kept its old stage, and a later
+status answer read that row and told the person the fix was not live when it was.
+
+The project config (`.claude/orca-strator.json`) names the item log:
+    "itemLog": {"file": "<path from the project root>", "idPattern": "<regex of one item id>"}
+optionally with "section": "<heading text>" to read only that section of the log, and `repo`
+names the repository.
+
+Which items a PR names (word-bounded matches of idPattern): when its body has an `Items:` line
+(also `Delivers:`), only the ids on those lines; else the ids in its title and in its body's first
+section (up to the second heading), where a PR states what it delivers. Later sections (background,
+follow-ups, "not in this PR") name other items in passing and are not read; `--whole-body` reads
+them. An item's rows are the lines of the log (or its section) whose first table cell is the id,
+else the lines that start with it; ONE row that mentions the PR is enough. A row mentions the PR
+when it holds `#<N>` (not followed by a digit) or the first 7 characters of its merge commit.
+
+Usage:
+    item_backlinks.py --hook                   PreToolUse hook on SendMessage: refuses a message that
+                                               reports `merged #<N>` while an item that PR names has no
+                                               line about it (see hook_main)
+    item_backlinks.py --pr <N>                 one PR (run before a merge report)
+    item_backlinks.py [--since <YYYY-MM-DD|48h>]   PRs merged since then (default 48h; the roll-up)
+    --prs-json <file>   PRs as JSON (a list of {number, title, body, mergeCommit:{oid}}) instead of gh
+    --log <file>        the item log to read instead of the config's (for a history run)
+Output: `MISSING <id> #<N> <title>` per item row with no line about the PR, `NO ROW <id> #<N>` per id
+with no row in the log (a warning). Exit 1 when anything is MISSING, 0 when nothing is, 2 on a
+config or gh error, or when gh returned as many PRs as the limit (the window was cut short).
+"""
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def load_config(cwd=None):
+    import session_record as sr
+    root = sr.project_root(cwd or os.getcwd())
+    if not root:
+        return None, {}
+    cfg = json.loads((Path(root) / ".claude" / "orca-strator.json").read_text())
+    return Path(root), cfg
+
+
+def ids_in(text, pattern):
+    rx = re.compile(rf"(?<![A-Za-z0-9_])(?:{pattern})(?![A-Za-z0-9_])")
+    seen = []
+    for m in rx.finditer(text or ""):
+        if m.group(0) not in seen:
+            seen.append(m.group(0))
+    return seen
+
+
+def rows_for(lines, item):
+    cell = re.compile(rf"^\s*\|\s*{re.escape(item)}\s*\|")
+    rows = [l for l in lines if cell.match(l)]
+    if rows:
+        return rows
+    start = re.compile(rf"^\W*{re.escape(item)}(?![A-Za-z0-9_])")
+    return [l for l in lines if start.match(l)]
+
+
+def mentions(row, number, sha):
+    if re.search(rf"#{number}(?!\d)", row):
+        return True
+    return bool(sha and len(sha) >= 7 and sha[:7] in row)
+
+
+HEADING = re.compile(r"(?m)^#{1,6}\s")
+
+
+ITEMS_LINE = re.compile(r"(?im)^\W*(?:items|delivers)\s*:\s*(.+)$")
+LIMIT = 1000
+
+
+def named_ids(pr, pattern, whole_body=False):
+    body = pr.get("body") or ""
+    lines = ITEMS_LINE.findall(body)
+    if lines:
+        return ids_in("\n".join(lines), pattern)
+    scope = body if whole_body else first_section(body)
+    return ids_in(f"{pr.get('title') or ''}\n{scope}", pattern)
+
+
+def section_lines(log_text, section=None):
+    lines = log_text.splitlines()
+    if not section:
+        return lines
+    out, inside, level = [], False, 0
+    for l in lines:
+        m = re.match(r"^(#{1,6})\s+(.*?)\s*$", l)
+        if m:
+            if inside and len(m.group(1)) <= level:
+                break
+            if m.group(2).strip().lower() == section.strip().lower():
+                inside, level = True, len(m.group(1))
+                continue
+        if inside:
+            out.append(l)
+    return out
+
+
+def first_section(body):
+    """The body up to its second heading: the PR's own statement of what it delivers, without the
+    background, follow-ups and "not in this PR" sections that name other items in passing."""
+    heads = [m.start() for m in HEADING.finditer(body or "")]
+    if len(heads) >= 2:
+        return body[:heads[1]]
+    return body or ""
+
+
+def check(prs, log_text, pattern, whole_body=False, section=None):
+    lines = section_lines(log_text, section)
+    missing, no_row = [], []
+    for pr in prs:
+        n = pr.get("number")
+        sha = ((pr.get("mergeCommit") or {}).get("oid")) or ""
+        for item in named_ids(pr, pattern, whole_body):
+            rows = rows_for(lines, item)
+            if not rows:
+                no_row.append((item, n))
+            elif not any(mentions(r, n, sha) for r in rows):
+                missing.append((item, n, pr.get("title") or ""))
+    return missing, no_row
+
+
+def _since(value):
+    if not value:
+        value = "48h"
+    m = re.fullmatch(r"(\d+)h", value)
+    if m:
+        t = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=int(m.group(1)))
+        return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return value
+
+
+def fetch_prs(repo, pr=None, since=None):
+    fields = "number,title,body,mergeCommit,mergedAt"
+    if pr:
+        out = subprocess.run(["gh", "pr", "view", str(pr), "--repo", repo, "--json", fields],
+                             capture_output=True, text=True, check=True).stdout
+        data = json.loads(out)
+        return [data] if data.get("mergedAt") else []
+    out = subprocess.run(["gh", "pr", "list", "--repo", repo, "--state", "merged", "--limit", str(LIMIT),
+                          "--search", f"merged:>={_since(since)}", "--json", fields],
+                         capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
+MERGED = re.compile(r"(?i)\bmerged\s+(?:PR\s+)?#(\d+)")
+WAIVED = re.compile(r"(?im)^\W*back-?links?\s*:\s*(.+)$")
+HOOK_REASON = ("Merge report held: {gaps}. The PR names these items but their rows in {log} say nothing "
+               "about it. Write a dated line on each row first (what the PR delivered for that item, and its "
+               "stage move as the project's rules say), then send again. If an id is only mentioned, not "
+               "delivered, add a line to the message 'Back-links: <id> mentioned only, not delivered'.")
+
+
+def hook_main(stdin_text):
+    """PreToolUse on SendMessage: exit 2 with a reason when the message reports `merged #N` and an
+    item #N names has no line about it. Anything unexpected (no config, gh down) lets it through."""
+    data = json.loads(stdin_text or "{}")
+    if not isinstance(data, dict) or data.get("tool_name") not in (None, "SendMessage"):
+        return 0, None
+    msg = (data.get("tool_input") or {}).get("message")
+    if not isinstance(msg, str):
+        return 0, None
+    numbers = sorted({int(n) for n in MERGED.findall(msg)})
+    if not numbers:
+        return 0, None
+    root, cfg = load_config(data.get("cwd"))
+    if not root:
+        return 0, None
+    log_cfg = cfg.get("itemLog") or {}
+    if not (log_cfg.get("file") and log_cfg.get("idPattern") and cfg.get("repo")):
+        return 0, None
+    log_text = (root / log_cfg["file"]).read_text(encoding="utf-8", errors="replace")
+    waived = set(ids_in("\n".join(WAIVED.findall(msg)), log_cfg["idPattern"]))
+    gaps = []
+    for n in numbers[:5]:
+        missing, _ = check(fetch_prs(cfg["repo"], pr=n), log_text, log_cfg["idPattern"],
+                           section=log_cfg.get("section"))
+        gaps += [f"{item} has no line about #{num}" for item, num, _ in missing if item not in waived]
+    if not gaps:
+        return 0, None
+    return 2, HOOK_REASON.format(gaps="; ".join(gaps[:6]), log=log_cfg["file"])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--hook", action="store_true")
+    ap.add_argument("--pr", type=int)
+    ap.add_argument("--since")
+    ap.add_argument("--prs-json")
+    ap.add_argument("--log")
+    ap.add_argument("--repo")
+    ap.add_argument("--whole-body", action="store_true",
+                    help="read ids from the whole body, not only the title and its first section")
+    args = ap.parse_args(argv)
+    if args.hook:
+        try:
+            code, why = hook_main(sys.stdin.read())
+            if why:
+                print(why, file=sys.stderr)
+            return code
+        except BaseException:  # never break a send on an error of this check
+            import traceback
+            print("orca-fleet item back-links: " + traceback.format_exc().replace("\n", " | "), file=sys.stderr)
+            return 0
+    try:
+        root, cfg = load_config()
+        if not root:
+            print("item_backlinks: no .claude/orca-strator.json at or above this folder", file=sys.stderr)
+            return 2
+        log_cfg = cfg.get("itemLog") or {}
+        pattern = log_cfg.get("idPattern")
+        log_path = Path(args.log) if args.log else (root / log_cfg["file"] if log_cfg.get("file") else None)
+        if not pattern or not log_path:
+            print("item_backlinks: the config has no itemLog {file, idPattern}", file=sys.stderr)
+            return 2
+        log_text = log_path.read_text(encoding="utf-8", errors="replace")
+        if args.prs_json:
+            prs = json.loads(Path(args.prs_json).read_text())
+        else:
+            repo = args.repo or cfg.get("repo")
+            if not repo:
+                print("item_backlinks: no repo (config `repo` or --repo)", file=sys.stderr)
+                return 2
+            prs = fetch_prs(repo, args.pr, args.since)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
+        print(f"item_backlinks: {e}", file=sys.stderr)
+        return 2
+    if len(prs) >= LIMIT:
+        print(f"item_backlinks: gh returned {len(prs)} PRs, the limit: the window was cut short; use a later --since",
+              file=sys.stderr)
+        return 2
+    missing, no_row = check(prs, log_text, pattern, args.whole_body, log_cfg.get("section"))
+    for item, n, title in missing:
+        print(f"MISSING {item} #{n} {title[:100]}")
+    for item, n in no_row:
+        print(f"NO ROW {item} #{n}")
+    print(f"{len(prs)} merged PR(s) read, {len(missing)} missing back-link(s), {len(no_row)} id(s) with no row")
+    return 1 if missing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

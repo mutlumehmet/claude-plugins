@@ -107,6 +107,13 @@ the flag out keeps the inherited model.
 
 Run `fleets.py list` and `peers --json`. Then:
 
+- **Item back-links:** when the config has `itemLog`, run `python3 -I
+  "${CLAUDE_PLUGIN_ROOT}/scripts/item_backlinks.py" --since 48h`. Each `MISSING <id> #<N>` line is an
+  item a merged PR names whose rows say nothing about it: send it to the orchestrator whose fleet
+  owns the item (it writes the line, with any stage move), and report "back-links: N missing, sent
+  to <fleets>" in the roll-up. Exit 2 (a config or gh error, or a window cut short) is reported as
+  "back-links: not checked, <reason>".
+
 - **Sleeping fleets:** a fleet `fleets.py list` shows `asleep` (its orchestrator's title also ends
   with the sleep mark in peers) gets one roll-up line, "<id>: asleep since <time>" (`fleets.py list`
   prints the time), and no handover warnings, FYIs or broadcasts. Still check its orchestrator is
@@ -384,8 +391,9 @@ are how a row gets its keys, written the same turn the row is:
 
 The rules file decides whether a yes given in this window counts, and for what. When it does: a
 merge or release the person said yes to here, you carry out yourself (take the merge lock, follow the
-rules file, release the lock, tell the fleet's orchestrator "merged #N as <sha>, the person's yes in
-the Admiral window"). Never pass a yes on as a message for another session to act on (a merge, a
+rules file, release the lock, run `item_backlinks.py --pr <N>` and write a line on every item it
+lists (`conduct`, "Every item a merged PR names gets a line"), then tell the fleet's orchestrator
+"merged #N as <sha>, the person's yes in the Admiral window"). Never pass a yes on as a message for another session to act on (a merge, a
 release or a send): in its window that is a relayed yes, which never counts. A send batch a lane
 prepared runs in the window that holds the yes (`conduct`, Outward sends).
 Unless the rules file says otherwise, the person's yes to "merge when every check passes" still
@@ -421,7 +429,11 @@ the same day a handover compressed a live request until it was lost.
   folder): give it the draft, the Done when list and where the live source is; fix what it finds,
   then send. Without a validator, check each line against the live source yourself and say what
   you checked. Simple single-source replies ("merged #N", "the default branch is green", "X
-  confirmed by Y") skip the check.
+  confirmed by Y") skip the check. A "not live", "not built" or "still refused" claim never does:
+  it carries a `Checked:` line (merged PRs naming the item compared with `productionRef`, and the
+  production ref searched for the behaviour itself) or a line "Not checked live, from <file:line>"
+  (`conduct`, Status answers, "A not-live claim is checked live"; the Stop check
+  `scripts/live_claim.py` enforces it).
   A state answer whose first line is not the `**Waiting on you**` line of `state_answer.py` (see
   State questions) is rejected: `state_answer.py --check <draft>` exits 1 on it; rerun and resend.
 - **When the person corrects a status** ("you forgot", "that is wrong", "you lost my request"):

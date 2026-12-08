@@ -1,5 +1,5 @@
 {
-  "description": "orca-fleet hooks: answer-first refuses a question box that follows a long answer to the person's question in the same turn; the cron registry keeps a copy of each session's CronCreate and CronDelete calls on disk; the state prompt hook gives a state question this session's own state answer and the Stop checks (one script, one block budget) make the reply open with it and make every offer in a reply leave a keyed Waiting row; system first refuses a reply or question box that hands the person a setup step or names a guard denial without a Tooling, Why not the tooling or Rule-required line; the kill guard refuses every pkill and killall, kill of 0 or a negative target, and kill fed by a name search (only an exact PID is a safe target)",
+  "description": "orca-fleet hooks: answer-first refuses a question box that follows a long answer to the person's question in the same turn; the cron registry keeps a copy of each session's CronCreate and CronDelete calls on disk; the state prompt hook gives a state question this session's own state answer and the Stop checks (one script, one block budget) make the reply open with it and make every offer in a reply leave a keyed Waiting row; system first refuses a reply or question box that hands the person a setup step or names a guard denial without a Tooling, Why not the tooling or Rule-required line; the kill guard refuses every pkill and killall, kill of 0 or a negative target, and kill fed by a name search (only an exact PID is a safe target); the not-live check (in the Stop checks) makes a reply that says an item is not live, not built or still refused carry a Checked: line or a Not checked live line; the item back-links hook holds a merged #N report while an item that PR names has no line about it",
   "hooks": {
     "PreToolUse": [
       {
@@ -24,6 +24,16 @@
             "type": "command",
             "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/kill_guard.py\"",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/item_backlinks.py\" --hook",
+            "timeout": 20
           }
         ]
       }
