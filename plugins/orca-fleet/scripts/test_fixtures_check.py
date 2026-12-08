@@ -37,8 +37,15 @@ class Check(unittest.TestCase):
     def test_forms_alternatives_and_synonyms(self):
         for act in ("freezing the deck", "mark appraisal frozen", "published the deck", "mark it signed off"):
             self.assertTrue(fc.check(FIX, "a1b2c3", act), act)
-        for act in ("send mail to the client", "remove the rows"):
+        for act in ("send mail to the client", "remove the rows", "deleting the rows", "removing the photos",
+                    "sent it to the client", "dropping the table"):
             self.assertTrue(fc.check(FIX, "a1b2c3", act), act)
+
+    def test_record_objects(self):
+        fx = {"s": {"records": [{"id": "cccc3333", "note": "case C"}], "oneWay": ["freeze/frozen"]}}
+        self.assertTrue(fc.check(fx, "cccc3333", "frozen now"))
+        with self.assertRaises(fc.ConfigError):
+            fc.check({"s": {"records": [{"note": "no id"}]}}, "cccc3333", "delete")
 
     def test_grouped_records_and_bad_shapes(self):
         self.assertTrue(fc.check(FIX, "aaaa1111", "delete it"))

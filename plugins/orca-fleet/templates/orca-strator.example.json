@@ -39,9 +39,9 @@
         "status before sign-off"
       ],
       "oneWay": [
-        "freeze",
+        "freeze/frozen",
         "publish",
-        "status past sign-off"
+        "status past sign-off/signed off/closed"
       ]
     }
   },

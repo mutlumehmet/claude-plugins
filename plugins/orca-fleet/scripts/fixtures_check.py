@@ -6,8 +6,8 @@ Usage: fixtures_check.py --record <id> --action "<what you are about to do>" [--
 Reads `fixtures` in .claude/orca-strator.json: each session maps to its records (ids with a note) and
 optional `ready` and `oneWay` lists (records may also be grouped by type in a map). `oneWay` names the
 project's actions that cannot be put back from the app's own screens (for example "freeze/frozen",
-"publish", "status past sign-off/signed off"); sending (email, mail, send) and deleting (delete,
-remove, drop) always count. The record matches a session when one of its records starts with the id
+"publish", "status past sign-off/signed off"); sending (email, mail, send, sent) and deleting
+(delete, remove, drop) always count, stemmed the same way. The record matches a session when one of its records starts with the id
 (or the id starts with it, at least 4 characters). The action matches when it contains the stem of
 a oneWay item's first word or of any "/" alternative (case ignored): "freeze" matches "freezing",
 "publish" matches "published"; list irregular forms and status names as alternatives. A plain-list
@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-ALWAYS = ("email", "e-mail", "mail", "send", "delete", "remove", "drop")
+ALWAYS = ("email", "e-mail", "mail", "send", "sent", "delete", "remove", "drop")  # stemmed like oneWay items
 
 
 class ConfigError(ValueError):
@@ -45,7 +45,15 @@ def find_config(start):
 def _records(val):
     """Records as a flat list of strings: a list, or a dict of lists (records grouped by type)."""
     if isinstance(val, list):
-        return [str(r) for r in val if isinstance(r, (str, int))]
+        out = []
+        for r in val:
+            if isinstance(r, (str, int)):
+                out.append(str(r))
+            elif isinstance(r, dict) and r.get("id"):
+                out.append(f'{r["id"]} {r.get("note", "")}'.strip())
+            else:
+                raise ConfigError(f"a record must be an id string or an object with id, not {r!r}")
+        return out
     if isinstance(val, dict):
         out = []
         for v in val.values():
@@ -86,7 +94,7 @@ def _stems(item):
 
 def one_way(action, items):
     a = action.lower()
-    stems = [st for it in items for st in _stems(it)] + list(ALWAYS)
+    stems = [st for it in list(items) + list(ALWAYS) for st in _stems(it)]
     return [st for st in stems if re.search(rf"\b{re.escape(st)}", a)]
 
 
