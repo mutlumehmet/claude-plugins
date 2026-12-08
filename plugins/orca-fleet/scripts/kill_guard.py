@@ -42,7 +42,10 @@ DATA_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "echo", "printf", "git", "gh
               "head", "tail", "less", "more", "wc", "man", "which", "type", "whatis", "apropos", "tee",
               "diff", "sort", "uniq", "cut", "tr", "jq", "ls", "file", "stat", "touch", "mkdir", "cp", "mv"}
 TRANSPARENT = {"{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time"}
-SEARCHES = re.compile(r"\b(pgrep|pidof|lsof|ps)\b")
+SEARCHES = re.compile(r"\b(pgrep|pidof|lsof)\b|\bps\b[^;&\n]*\|")
+KILL_WRAPPERS = {"sudo", "env", "nice", "command", "builtin", "exec", "nohup", "timeout", "time", "caffeinate", "doas"}
+RUNS = re.compile(r"(?:system|popen|Popen|run|call|spawn\w*|exec\w*|check_output|check_call)\s*\(\s*\[?\s*['\"](?:\S*/)?(pkill|killall)\b")
+SHELL_PIPE = re.compile(r"\|\s*(?:\S*/)?(?:sudo\s+)?(?:bash|sh|zsh|dash|ksh|fish)\b(?!\s+-c)")
 NAME_RX = re.compile(r"^(?:.*/)?(pkill|killall)(?:$|[^\w.-])", re.I)
 CONTROL = set(";&|()")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
@@ -85,11 +88,13 @@ def _strip_heredocs(cmd):
     scripts = []
 
     def sub(m):
-        line = cmd[cmd.rfind("\n", 0, m.start()) + 1:m.start()]
-        words = re.findall(r"[^\s;&|()]+", line.split("|")[-1])
-        if _base(_first(words) or "") not in DATA_FIRST:
+        before = cmd[cmd.rfind("\n", 0, m.start()) + 1:m.start()]
+        after = m.group(0).split("\n", 1)[0]
+        seg = re.split(r"&&|\|\||;|\|", before)[-1]
+        words = re.findall(r"[^\s;&|()]+", seg)
+        if _base(_first(words) or "") not in DATA_FIRST or SHELL_PIPE.search(after):
             scripts.append(m.group(3))
-        return "<<" + m.group(2) + "\n"
+        return after + "\n"
 
     return HEREDOC.sub(sub, cmd), scripts
 
@@ -116,6 +121,7 @@ def _kill_targets(words):
 
 
 def check_words(words, whole):
+    words = [x for w in words for x in re.split(r"\$\{?IFS\}?", w) if x]
     for w in words:
         if re.match(r"(?i)^[A-Za-z_]\w*=(?:.*/)?(pkill|killall)(?:$|\s)", w):
             return f"`{' '.join(words)[:120]}`: puts pkill or killall in a variable"
@@ -127,14 +133,22 @@ def check_words(words, whole):
         return f"`{' '.join(words)[:120]}`: {name} stops every process its pattern matches"
     if name in DATA_FIRST:
         return None
-    if name in SHELLS or name in INTERPRETERS:
+    if name in SHELLS or name == "eval":
         for w in words[1:]:  # a script string: check it as a command of its own
-            if NAME_RX.search(w) or re.search(r"(?i)\b(pkill|killall)\b", w):
+            why = check(w) if " " in w or ";" in w else None
+            if why:
+                return why
+    elif name in INTERPRETERS:
+        for w in words[1:]:
+            if RUNS.search(w):
                 return f"`{' '.join(words)[:120]}`: runs pkill or killall"
-            if re.search(r"\bkill\b", w) and name in SHELLS:
-                why = check(w)
-                if why:
-                    return why
+    if name in KILL_WRAPPERS:
+        rest = [w for w in words[1:]]
+        k = next((i for i, w in enumerate(rest) if _base(w) == "kill"), None)
+        if k is not None and all(_base(w) in KILL_WRAPPERS or w.startswith("-") or re.fullmatch(r"[\w.=]+", w) for w in rest[:k]):
+            why = check_words(rest[k:], whole)
+            if why:
+                return why
     for w in words[1:]:
         if NAME_RX.match(w) or re.match(r"(?i)^[A-Za-z_]\w*=(?:.*/)?(pkill|killall)$", w):
             return f"`{' '.join(words)[:120]}`: runs pkill or killall"
@@ -151,8 +165,12 @@ def check_words(words, whole):
 
 def check(cmd):
     """The reason to refuse `cmd`, or None."""
-    if not cmd or "kill" not in cmd.lower():
+    if not cmd or "kill" not in re.sub(r"[\"'\\]", "", cmd).lower():
         return None
+    if SHELL_PIPE.search(cmd):  # text piped into a shell runs as commands
+        for part in re.split(r"\|", cmd)[:-1]:
+            if re.search(r"(?i)\b(pkill|killall)\b", re.sub(r"[\"'\\]", "", part)):
+                return f"`{cmd[:120]}`: pipes pkill or killall into a shell"
     cmd, scripts = _strip_heredocs(cmd)
     for body in scripts:
         why = check(body)

@@ -30,7 +30,11 @@ class Check(unittest.TestCase):
                     "kill -9 $(pgrep -f cat)", "kill `pgrep python`", "pgrep -f server | xargs kill",
                     "ps aux | grep cat | awk '{print $2}' | xargs kill -9", "lsof -ti :3100 | xargs kill",
                     "for p in $(pgrep cat); do kill $p; done", "pids=$(pgrep cat); kill $pids",
-                    "pgrep cat | while read p; do kill $p; done"):
+                    "pgrep cat | while read p; do kill $p; done",
+                    '"pk"ill -f cat -P $$', "pk''ill foo", 'p"k"ill foo', "${IFS}pkill foo",
+                    "echo pkill foo | sh", 'echo "pkill foo" | bash', "cat <<EOF | sh\npkill foo\nEOF",
+                    "sudo kill -9 -1", "env kill -1", "nice kill 0", "command kill -1", "builtin kill 0",
+                    "/bin/kill -9 -1", 'python3 -c "import subprocess; subprocess.run([\'pkill\', \'-f\', \'x\'])"'):
             self.assertIsNotNone(kg.check(cmd), cmd)
 
     def test_allowed(self):
@@ -40,7 +44,12 @@ class Check(unittest.TestCase):
                     "grep -n pkill scripts/*.py", "sed -n 's/pkill/x/' f", "echo 'kill $(pgrep x)'",
                     "cat <<'EOF'\nit's fine to pkill here, kill $(pgrep x)\nEOF",
                     "git commit -q -F - <<'EOF'\nguard: kill $(pgrep x) and pkill are refused\nEOF",
-                    "pgrep -fl next", "ls", ""):
+                    "pgrep -fl next", "ls", "",
+                    "cd /x && git commit -F - <<'EOF'\nguard refuses pkill\nEOF",
+                    "cd /x && gh pr create --body-file - <<'EOF'\nkillall is refused\nEOF",
+                    "bash -c 'echo pkill is refused'", "python3 -c 'print(\"pkill\")'",
+                    "node -e 'console.log(\"killall\")'", "kill -9 $(cat /tmp/x.pid) && ps -p 1",
+                    "sudo kill 4242"):
             self.assertIsNone(kg.check(cmd), cmd)
 
 
