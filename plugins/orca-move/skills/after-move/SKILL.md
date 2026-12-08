@@ -30,7 +30,9 @@ background jobs ended; its message address changed.
    role from the project's `.claude/orca-strator.json`, because that file is where every fleet's
    schedule is set:
    - an orchestrator (title `Orchestrator <fleet> #n`, or `Orchestrator #n` in a one-fleet project):
-     the crons of its fleet. With orca-fleet 0.5.68 or later, run its `scripts/cron_lines.py
+     the crons of its fleet. With orca-fleet 0.5.68 or later (`claude plugin list` shows the
+     version; the script is in that version's folder under the plugins cache,
+     `<config dir>/plugins/cache/<marketplace>/orca-fleet/<version>/scripts/`), run `cron_lines.py
      orchestrator [--fleet <id>]` and create exactly the lines it prints (status always; nudge only
      when the config sets `crons.nudge`). Older orca-fleet: the status and nudge crons from
      `fleets.<id>.crons`, else the top-level `crons`, each value as a minute field (`<value> * * * *`)

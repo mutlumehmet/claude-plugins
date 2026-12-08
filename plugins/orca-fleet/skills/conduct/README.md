@@ -12,7 +12,7 @@ Makes this session the orchestrator of a fleet. It takes over from a handoff not
 /orca-fleet:conduct                              start fresh, or from the newest handoff note
 /orca-fleet:conduct notes/handoff-sprint-4.md    take over from this note
 /orca-fleet:conduct status                       the status round (the cron runs it)
-/orca-fleet:conduct nudge                        the nudge round (the cron runs it)
+/orca-fleet:conduct nudge                        the nudge round (runs at the end of every status round; type it to run it alone)
 /orca-fleet:conduct sleep                        park this fleet: no crons, sleep mark on the title
 /orca-fleet:conduct wake                         bring it back: crons recreated, mark removed
 ```

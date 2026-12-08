@@ -4,7 +4,7 @@ Part of **Orca Strator**, a set of small plugins for running many Claude Code se
 
 **A compact orchestrator for Claude Code sessions.** One session plans and routes the work, lanes build, checkers verify each merged change, and a status cron watches every session's context and hand work to a fresh session before it fills up. Full write-up with the teaser and slides: [mehmetmutlu.dev/projects/orca-fleet](https://www.mehmetmutlu.dev/projects/orca-fleet).
 
-![Orca Fleet teaser: one orchestrator routes the work, lanes build, checkers verify, a status cron reads every session's context, a nudge cron wakes an idle lane, and a lane hands over to a fresh session](../../docs/images/orca-fleet-teaser.gif)
+![Orca Fleet teaser: one orchestrator routes the work, lanes build, checkers verify, a status cron reads every session's context, the same round nudges an idle lane, and a lane hands over to a fresh session](../../docs/images/orca-fleet-teaser.gif)
 
 `orca-fleet` was called `orca-strator` until 0.1.x (renamed 27 October 2026, so the name says what it does). The name `orca-strator` now belongs to the Orca Strator bundle, which includes this plugin.
 
