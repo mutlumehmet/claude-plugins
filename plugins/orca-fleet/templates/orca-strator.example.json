@@ -37,6 +37,11 @@
         "every input field the guide touches is filled",
         "at least 8 photos",
         "status before sign-off"
+      ],
+      "oneWay": [
+        "freeze",
+        "publish",
+        "status past sign-off"
       ]
     }
   },
