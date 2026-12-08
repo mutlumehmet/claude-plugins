@@ -131,6 +131,45 @@ class Check(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("cells, the header has", out["problems"][0]["problem"])
 
+    def design_row(self, result, source="design: design/sheet-v1.html"):
+        return f"| #12 | 7 Dec | Sheet | {source} | a.png vs b.png | Checker A | {result} |"
+
+    def test_design_pass_must_declare_how_it_compares(self):
+        code, out = ledger_check.run_check(ledger(self.design_row("pass")))
+        self.assertEqual(code, 1)
+        self.assertIn("matches design", out["problems"][0]["problem"])
+        for res in ("pass, matches design", "pass: matches the design on all steps"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 0, res)
+
+    def test_design_difference_needs_token_or_decision(self):
+        for res in ("pass, differs: header colour", "pass, differs: font (see T-12)",
+                    "pass, differs: colour, no decision recorded"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 1, res)
+        for res in ("pass, differs: header colour (token: brand-500)", "pass, differs: spacing (decision: D-14)"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 0, res)
+
+    def test_negated_match_and_empty_citation_are_refused(self):
+        for res in ("pass, does not match design", "pass, doesn't match the design",
+                    "pass, differs: header colour (decision: none)", "pass, differs: font (token: n/a)"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 1, res)
+
+    def test_design_prefix_anywhere_and_ref_forms(self):
+        self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass", "ticket T-12; design: x.html")))[0], 1)
+        refs = ("work/ux/sheet-prototype-v1.html", "artifact 8kqGUYBCXaEf1aMczVv23W (cost table v2)")
+        for src in ("sheet-prototype-v1.html usePanel()", "artifact 8kqGUYBCXaEf1aMczVv23W"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass", src)), refs)[0], 1, src)
+
+    def test_only_declared_designs_are_gated(self):
+        for src in ("ticket T-12 screenshot bug.png", "https://example.test/ticket/12", "the person's words, chat 3 Dec"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass", src)))[0], 0, src)
+
+    def test_design_sources_from_config_are_designs(self):
+        row = self.design_row("pass", "design/checkout-v2.html")
+        self.assertEqual(ledger_check.run_check(ledger(row))[0], 0)
+        self.assertEqual(ledger_check.run_check(ledger(row), ("design/checkout-v2.html",))[0], 1)
+        self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass, matches design", "design/checkout-v2.html")),
+                                                ("design/checkout-v2.html",))[0], 0)
+
     def test_no_result_table_is_exit_2(self):
         code, _ = ledger_check.run_check("# Ledger\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
         self.assertEqual(code, 2)
