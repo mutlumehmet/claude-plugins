@@ -6,7 +6,9 @@ Checks, in order (the first that fails blocks the stop):
 2. offers: every "Reply yes to X" style offer in the reply has a keyed row under "Waiting on their
    yes" in the session's state file (offers.py). Only for sessions that talk to the person: the
    check is skipped for lanes, checkers and sessions with no orca record or no state file.
-More checks are added to CHECKS; they share the budget.
+3. system first: a reply that hands the person a setup step or names a guard denial carries a
+   Tooling, Why not the tooling or Rule-required line (system_first.py); same roles as offers.
+More checks are added to CHECKS; they share the budget. Order: state, offers, system first.
 
 Budget: at most MAX_BLOCKS blocks in a row. Claude Code sets `stop_hook_active` on a stop that
 follows a block; a stop without it starts the count again. When the budget is spent the stop goes
@@ -105,7 +107,12 @@ def check_offers(data, ctx):
             "or to: <session>). Writing the row is the fix; deleting the offer from the reply is not.")
 
 
-CHECKS = (("state", check_state), ("offers", check_offers))
+def check_system_first(data, ctx):
+    import system_first
+    return system_first.check_reply(data, ctx)
+
+
+CHECKS = (("state", check_state), ("offers", check_offers), ("system first", check_system_first))
 
 
 def run(data):

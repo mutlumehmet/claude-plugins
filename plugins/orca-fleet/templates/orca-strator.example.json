@@ -55,7 +55,8 @@
     "start": 85
   },
   "checkers": {
-    "testAccounts": "Use only the test accounts listed in notes/test-accounts.md, on staging, never on previews."
+    "testAccounts": "Use only the test accounts listed in notes/test-accounts.md, on staging, never on previews.",
+    "setupTooling": "scripts/setup-test-accounts.sh"
   },
   "fleets": {
     "v1": {

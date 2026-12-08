@@ -724,6 +724,25 @@ had already said. So a question is non blocking by default:
    with "the Admiral in your Chrome" or "demo only", although the fleet had just built a Playwright
    QA system that only lacked a production test account; the person had to ask why the system was
    not extended.
+   **Tooling means a committed, re-runnable artifact** (a script, a seed file, a config entry)
+   merged by a PR, so the next session runs it instead of asking. A one-time setup step done by hand
+   (an account, a role, a sign-in, an env var, a mailbox, a browser profile, a column) is a stopgap,
+   even when a checker does it. When a permission guard (the classifier, a permission rule, the
+   sandbox) refuses a step, do not retry it and do not reroute it to another session; the person's
+   own hands are offered only as a labelled stopgap with a "Why not the tooling:" line. A setup
+   step here never includes outward sends or the yeses a rule gives the person (merge, release,
+   email, post): those follow their own rules. The lane for the tooling starts at once on the
+   investigation and the plan; it builds once the person says yes to that tooling (quoted in its
+   brief's Promise block) or when the person's quoted words already name it, and never for an
+   ask-first kind. A Stop check and a check on question boxes (`scripts/system_first.py`) refuse a
+   reply or box that hands the person a setup step or names a guard denial without one of these
+   lines: `Tooling: <the lane or PR building it>`, `Why not the tooling: <the real reason>`, or
+   `Rule-required: <rule>`. Exempt by itself: a merge, release, email or send yes, pasting a secret,
+   the final Save, Submit or Approve click, a two-factor, OAuth or passkey sign-in, a `!` command.
+   The project names its tooling in `checkers.setupTooling` (a path in the repo); until that exists, the
+   line names the lane building it. Why: a session handed the person a setup step a checker's guard
+   had refused, and the person said it was a blocker that should be delegated and never happen
+   again.
 3. **Write it down, then keep working.** A plan-shaping question passes step 6's gate before it
    is written or sent anywhere. Record it in the project's decision channel: the
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
