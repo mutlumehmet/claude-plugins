@@ -84,7 +84,19 @@ touches: files, pictures, videos, filled fields, the right status):
 `"fixtures": {"pilot-session": {"records": ["a1b2c3 (case A)", "d4e5f6 (case B, frozen: numbers only)"],
 "ready": ["every input field filled", "at least 8 photos", "status before sign-off"]}}`. A plain list
 of records is the same with no ready lines. The session rehearsal (below) runs on exactly these
-records.
+records. Optional **oneWay** lists the actions on those records that cannot be put back from the
+app's own screens (see One-way actions on fixtures).
+
+**One-way actions on fixtures.** A fixture's state is what its session shows, so any session (a lane,
+a checker, an orchestrator writing orders or a brief) checks before a one-way action on a record:
+`python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fixtures_check.py" --record <id> --action "<what>"`.
+One-way means the app cannot put it back from its own screens: real email and delete always, plus
+the session's `oneWay` list in `fixtures` (for example "freeze/frozen", "publish", "status past sign-off/signed off": each item and each "/" alternative matches by the stem of its first word, so list irregular forms and status names).
+Exit 1 names the planned sessions that use the record: do not act; use another record, copy it
+first, or ask your reporter (the orchestrator asks the person when the session needs it as it is).
+An order or brief that sends a lane or checker to a fixture names the one-way actions it must not
+take there. Why: a test record a planned session needed was frozen on an earlier order, so the
+session could show only its numbers; the rule had covered rehearsing checkers only.
 
 ## One fleet or several
 
