@@ -217,15 +217,25 @@ def compared_problem(value):
 
 # A design Source is declared, not guessed: the cell starts with "design:" (a design file or link the
 # person gave), or names an entry of `designSources` in the config. A ticket screenshot is not a design.
-DESIGN_PREFIX = re.compile(r"(?i)^\W*design\s*:")
+DESIGN_PREFIX = re.compile(r"(?i)(?:^|[\s;,(])design\s*:")
 MATCH_DECL = re.compile(r"(?i)\bmatch(?:es|ed)?\s+(?:the\s+)?design\b")
+NOT_MATCH = re.compile(r"(?i)(?:\bnot|n't|\bnever|\bno\s+longer)\s+(?:\w+\s+)?$")
 DIFF_DECL = re.compile(r"(?i)\bdiff(?:ers?|erences?)\s*:")
-CITED = re.compile(r"(?i)\b(?:token|decision)\s*:\s*\S")
+CITED = re.compile(r"(?i)\b(?:token|decision)\s*:\s*(?!(?:none|n/?a|tbd|todo|-|\?)\W*(?:$|[)\];,]))\w")
+ID_TOKEN = re.compile(r"[A-Za-z0-9]{12,}")
+
+
+def _ref_forms(ref):
+    """A designSources entry as a ledger cell may name it: whole, by its file name, or by a long id
+    in it (an artifact or file id)."""
+    forms = {ref, ref.rstrip("/").rsplit("/", 1)[-1]}
+    forms.update(m.group(0) for m in ID_TOKEN.finditer(ref))
+    return [f for f in forms if len(f) >= 6]
 
 
 def is_design_source(value, design_refs=()):
     v = value or ""
-    return bool(DESIGN_PREFIX.search(v)) or any(r and r in v for r in design_refs)
+    return bool(DESIGN_PREFIX.search(v)) or any(f in v for r in design_refs for f in _ref_forms(r))
 
 
 def design_problem(cells, t, design_refs=()):
@@ -241,7 +251,7 @@ def design_problem(cells, t, design_refs=()):
                     "cite the token table or the decision that allows it, or record a fail (content, "
                     "order or meaning that differs is always a fail)")
         return None
-    if MATCH_DECL.search(said):
+    if any(not NOT_MATCH.search(said[:m.start()]) for m in MATCH_DECL.finditer(said)):
         return None
     return ('pass against a design does not say how it compares: write "matches design" (content, order, '
             'meaning and look), or "differs: <what> (token: <name> | decision: <id>)" for a colour, font '

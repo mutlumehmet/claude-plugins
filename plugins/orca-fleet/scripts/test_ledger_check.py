@@ -148,6 +148,17 @@ class Check(unittest.TestCase):
         for res in ("pass, differs: header colour (token: brand-500)", "pass, differs: spacing (decision: D-14)"):
             self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 0, res)
 
+    def test_negated_match_and_empty_citation_are_refused(self):
+        for res in ("pass, does not match design", "pass, doesn't match the design",
+                    "pass, differs: header colour (decision: none)", "pass, differs: font (token: n/a)"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row(res)))[0], 1, res)
+
+    def test_design_prefix_anywhere_and_ref_forms(self):
+        self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass", "ticket T-12; design: x.html")))[0], 1)
+        refs = ("work/ux/sheet-prototype-v1.html", "artifact 8kqGUYBCXaEf1aMczVv23W (cost table v2)")
+        for src in ("sheet-prototype-v1.html usePanel()", "artifact 8kqGUYBCXaEf1aMczVv23W"):
+            self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass", src)), refs)[0], 1, src)
+
     def test_only_declared_designs_are_gated(self):
         for src in ("ticket T-12 screenshot bug.png", "https://example.test/ticket/12", "the person's words, chat 3 Dec"):
             self.assertEqual(ledger_check.run_check(ledger(self.design_row("pass", src)))[0], 0, src)
