@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Tests for system_first.py and its place in stop_checks.py."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import stop_checks  # noqa: E402
+import system_first as sf  # noqa: E402
+
+
+class Triggers(unittest.TestCase):
+    def test_handoff_with_setup_noun(self):
+        self.assertTrue(sf.triggers("You'll need to create a test account for the checker on staging."))
+        self.assertTrue(sf.triggers("Please open the second browser profile and sign in once."))
+        self.assertTrue(sf.triggers("Can you add the role to that user?"))
+
+    def test_guard_denial(self):
+        self.assertTrue(sf.triggers("The checker's permission check refused to add it."))
+        self.assertTrue(sf.triggers("It was blocked by the classifier."))
+
+    def test_plain_you_can_is_not_a_handoff(self):
+        for t in ("You can search the T column in the table.", "You have five accounts on this machine.",
+                  "The colour you pick tints that column's header so you can spot it."):
+            self.assertEqual(sf.triggers(t), [], t)
+
+    def test_exempt_steps(self):
+        for t in ("Please paste the secret key into the env var field and click Save.",
+                  "You need to reply yes to merge, then the release runs.",
+                  "Please sign in with two-factor on that account.",
+                  "You'll need to run `! gh auth login` to sign in."):
+            self.assertEqual(sf.triggers(t), [], t)
+
+    def test_labels_pass(self):
+        base = "You'll need to create a test account for the checker.\n"
+        for line in ("Tooling: Lane 7 builds the seed script (PR #40).",
+                     "Why not the tooling: the vendor has no API for accounts.",
+                     "Rule-required: only the owner may grant admin roles."):
+            self.assertEqual(sf.triggers(base + line), [], line)
+
+    def test_code_quotes_and_quoted_text_skipped(self):
+        t = ('```\nyou need to create the account\n```\n> please add the role\n'
+             'The lane wrote "you need to create the account on staging" in its note.')
+        self.assertEqual(sf.triggers(t), [])
+
+    def test_box_text_reads_options_and_previews(self):
+        box = {"questions": [{"question": "How should we get the account?", "options": [
+            {"label": "Extend", "description": "a lane adds it"},
+            {"label": "By hand", "description": "x", "preview": "Please create the account in the admin page."}]}]}
+        self.assertTrue(sf.triggers(sf.box_text(box)))
+
+
+class InStop(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        state = Path(self.tmp.name, "s.md")
+        state.write_text("## Waiting on their yes\n")
+        self.patches = [mock.patch.object(stop_checks, "BUDGET_DIR", Path(self.tmp.name, "b")),
+                        mock.patch.object(stop_checks, "_record", lambda sid: {"role": "orchestrator", "stateFile": str(state)}),
+                        mock.patch.object(stop_checks, "check_state", lambda d, c: None),
+                        mock.patch.object(sf, "_tooling", lambda cwd: None)]
+        for p in self.patches:
+            p.start()
+        stop_checks.CHECKS = (("state", stop_checks.check_state), ("offers", stop_checks.check_offers),
+                              ("system first", stop_checks.check_system_first))
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def test_blocks_then_shares_the_budget(self):
+        run = lambda active: stop_checks.run({"session_id": "x", "stop_hook_active": active,
+                                              "last_assistant_message": "Can you add the role to the test user?"})
+        r = run(False)
+        self.assertIn("System first", r)
+        self.assertIn("name the lane", r)
+        self.assertIn("block 1 of 2", r)
+        self.assertIn("block 2 of 2", run(True))
+        self.assertIsNone(run(True))
+
+    def test_box_hook_for_lanes_is_silent(self):
+        with mock.patch("session_record.load", lambda sid: {"role": "lane", "stateFile": "x"}):
+            self.assertIsNone(sf.on_box({"session_id": "x", "tool_input": {"questions": [
+                {"question": "Can you add the role?", "options": []}]}}))
+
+
+if __name__ == "__main__":
+    unittest.main()
