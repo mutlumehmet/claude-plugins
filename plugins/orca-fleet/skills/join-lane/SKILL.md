@@ -221,11 +221,12 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   a worktree per change and nobody else removes them; one project reached 290 folders, 252 of them
   for branches already merged and deleted.
 - **One-way actions on fixtures:** before a one-way action on a record (real email, delete, or one
-  listed in a session's `fixtures.<session>.oneWay`, for example freeze or publish), run
+  listed in a session's `fixtures.<session>.oneWay`, for example freeze or publish; sending and
+  deleting always count), run
   `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fixtures_check.py" --record <id> --action "<what>"`.
   Exit 1 names a planned session that uses the record: do not act; use another record, copy it
-  first, or ask your reporter. Why: a test record a planned session needed was frozen by an earlier
-  check.
+  first, or ask your reporter. Why: a test record a planned session needed was frozen on an earlier
+  order.
 - **Anything new** (a decision, a question, a deferral): a row in the open-items file, same turn.
 - **Read the orders** whenever the orchestrator says "orders updated".
 - **Blocked:** tell your reporter what blocks you and what would unblock it, then carry on with
