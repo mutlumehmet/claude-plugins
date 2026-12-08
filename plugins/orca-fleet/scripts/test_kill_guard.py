@@ -14,45 +14,34 @@ import kill_guard as kg  # noqa: E402
 
 class Check(unittest.TestCase):
     def test_refused(self):
-        for cmd in ('pkill -f "cat" -P $$',
-                    "pkill -f cat",
-                    "pkill cat",
-                    "killall -m cat",
-                    "pkill -f Applications",
-                    "pkill -f node",
-                    "pkill -f claude",
-                    "pkill -9 -f Chrome",
-                    "killall Slack",
-                    "pkill -f 'next dev' -9",
-                    "pkill",
-                    "sudo pkill -f Docker",
-                    "cd /x && pkill -f cat; echo done",
-                    'bash -c "pkill -f cat -P 1"',
-                    "kill -9 $(pgrep -f cat)",
-                    "kill `pgrep python`",
-                    "pgrep -f server | xargs kill",
-                    "ps aux | grep cat | awk '{print $2}' | xargs kill -9",
-                    "echo x | xargs pkill -f cat"):
+        for cmd in ('pkill -f "cat" -P $$', "pkill -f cat", "pkill cat", "killall -m cat",
+                    "pkill -f 'next dev -p 3100 -H 127.0.0.1'", "killall Slack", "pkill -f python",
+                    "killall python3", "PKILL -f cat", "KILLALL -m Chrome", "/usr/bin/pkill x1234",
+                    "sudo pkill -f Docker", "sudo -u root pkill -f cat", "env -u X pkill -f cat",
+                    "nice -n 5 pkill -f long-name", "timeout 5 pkill -f long-name", "watch pkill -f long",
+                    "find / -exec pkill -f cat \\;", "{ pkill -f cat; }", "if true; then pkill -f cat; fi",
+                    "P=pkill; $P -f cat", "pkill${IFS}-f${IFS}cat", "eval pkill -f cat",
+                    'bash -lc "pkill -f cat"', 'bash -c -- "pkill -f cat"', 'zsh -c "pkill -f cat -P 1"',
+                    'python3 -c "import os; os.system(\'pkill -f cat\')"',
+                    "cd /x && pkill -f cat; echo done", "echo x | xargs pkill -f cat",
+                    "bash <<EOF\npkill -f cat\nEOF",
+                    "kill -9 -1", "kill -1", "kill -KILL -1", "kill -- -1", "kill -s KILL -1", "kill 0",
+                    "kill -9 -$$", "kill -9 -12345",
+                    "kill -9 $(pgrep -f cat)", "kill `pgrep python`", "pgrep -f server | xargs kill",
+                    "ps aux | grep cat | awk '{print $2}' | xargs kill -9", "lsof -ti :3100 | xargs kill",
+                    "for p in $(pgrep cat); do kill $p; done", "pids=$(pgrep cat); kill $pids",
+                    "pgrep cat | while read p; do kill $p; done"):
             self.assertIsNotNone(kg.check(cmd), cmd)
 
     def test_allowed(self):
-        for cmd in ("kill 12345",
-                    "kill -9 12345",
-                    "kill -TERM 4242 4243",
-                    "kill $!",
-                    "kill %1",
-                    "kill $PID",
-                    'pkill -f "next dev -p 3100 -H 127.0.0.1"',
-                    "pkill -HUP -f 'my-unique-worker --port 9911'",
+        for cmd in ("kill 12345", "kill -9 12345", "kill -TERM 4242 4243", "kill -s TERM 4242", "kill $!",
+                    "kill %1", "kill $PID", "kill -l",
                     'git commit -m "add kill guard: pkill -f cat is refused"',
-                    "grep -n pkill scripts/*.py",
-                    "ls",
-                    ""):
+                    "grep -n pkill scripts/*.py", "sed -n 's/pkill/x/' f", "echo 'kill $(pgrep x)'",
+                    "cat <<'EOF'\nit's fine to pkill here, kill $(pgrep x)\nEOF",
+                    "git commit -q -F - <<'EOF'\nguard: kill $(pgrep x) and pkill are refused\nEOF",
+                    "pgrep -fl next", "ls", ""):
             self.assertIsNone(kg.check(cmd), cmd)
-
-    def test_option_value_is_not_a_pattern(self):
-        self.assertIsNone(kg.check("pkill -P 4242 -f 'my-unique-worker --port 9911'"))
-        self.assertIn("after the pattern", kg.check("pkill -f 'my-unique-worker' -P 4242"))
 
 
 class Hook(unittest.TestCase):
@@ -69,9 +58,10 @@ class Hook(unittest.TestCase):
     def test_lets_others_through(self):
         for data in ({"tool_name": "Bash", "tool_input": {"command": "kill 4242"}},
                      {"tool_name": "TaskStop", "tool_input": {"task_id": "b1"}},
-                     {"tool_name": "Bash", "tool_input": {"command": "pkill -f 'unbalanced"}}):
+                     {"tool_name": "Bash", "tool_input": {"command": "pkill -f 'unbalanced"}},
+                     {"tool_name": "Bash", "tool_input": {"command": "echo \"it's kill time"}}):
             code, _ = self.run_hook(data)
-            self.assertEqual(code, 2 if "unbalanced" in json.dumps(data) else 0, data)
+            self.assertEqual(code, 2 if "pkill" in json.dumps(data) else 0, data)
 
     def test_own_error_fails_open(self):
         with mock.patch.object(kg, "check", side_effect=RuntimeError("x")):
