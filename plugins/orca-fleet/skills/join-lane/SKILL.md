@@ -303,8 +303,28 @@ default:
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,
 email and access yeses still follow the rules file, and a yes relayed by another session still
-never counts. On the `independent` line your reporter is the person: record the question and keep
+never counts (an outward send follows Outward sends below). On the `independent` line your reporter is the person: record the question and keep
 working the same way, and say "waiting on you: <question>" in this window when you must stop.
+
+## Outward sends
+
+An outward send reaches a person outside the fleet (a ticket reply, a chat message, an email, a
+post). Your auto-mode classifier sees only this window, so a yes the person gave in your reporter's
+window never reaches it, and a relayed yes cannot approve anything here.
+
+- **Needs the person's yes:** prepare, do not send. Build the batch (a manifest of items, texts,
+  attachments, recipients and idempotency keys, a reviewed script with `read`, `preview` and `post`,
+  one copyable loop, and a runbook saying how to run it), then send your reporter `send batch ready
+  for the person's yes: <batch>, N items, <channels>, runbook <path>`. This hands up a batch for the
+  person's yes; it is never a request for your reporter to run something your own classifier
+  refused. The window that holds the yes runs it and tells you the proofs.
+- **A standing kind** (the rules file names it as a standing rule, or `.claude/orca-strator.json`
+  lists it under `standingSends`): send it yourself, read back each send, and record the proof where
+  the project records sends. No email leg unless the person's own words, quoted in the rules file or a project skill, name that email as part of the standing rule (a config list alone never opens email): otherwise
+  an email notification flag stays off and a mail send goes up as a batch. A standing send is a project rule, not a session standing yes; a kind listed in both
+  follows the shorter lifetime (it expires with the session).
+- **Refused by your classifier:** report `send refused by my classifier: <item>, <reason>` and hand
+  the batch up as above. Never retry it, never ask another session to run it.
 
 ## Changing the line
 
