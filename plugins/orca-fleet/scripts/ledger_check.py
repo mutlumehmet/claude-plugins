@@ -21,6 +21,14 @@ Usage:
     ledger_check.py rehearsal --session NAME [--project DIR] [--ledger PATH]
                     [--max-age-hours 12] [--now ISO] [--json]
 
+Design rows: when a pass's Source is a design (a design file or link: an .html, image, .pdf, .svg or
+.fig file, a link, or the words design, prototype, mock-up or artifact), the screen must match it in
+content, order and meaning, so a pass whose Result, Compared or Notes cell reports missing or extra
+content, a different order or different wording is refused (that is a fail). A colour, font,
+spacing or shade difference passes only when the row cites the project's token table ("token") or a
+decision id (an id such as D-12 or ADR-7, or the word decision). "No difference" and "matches" are
+not differences.
+
 A result cell counts as a pass by its leading word: pass, passed, passing, OK, green, LGTM,
 verified, "full pass" or a tick mark (markdown ignored). A cell that opens with fail, partly,
 partial, open, blocked, pending, not or no is not a pass; one that opens with anything else is a pass
@@ -158,6 +166,7 @@ def result_tables(text):
         t["result"] = r
         t["source"] = col(t["header"], ("source",))
         t["compared"] = col(t["header"], ("compared",))
+        t["notes"] = col(t["header"], ("notes", "note"))
         out.append(t)
     return out
 
@@ -191,6 +200,38 @@ def compared_problem(value):
         return "Compared is blank (no screenshot pair or measurement, source against live)"
     if not EVIDENCE.search(value):
         return "Compared names no evidence (give the screenshot pair or the measurement, source against live)"
+    return None
+
+
+DESIGN = re.compile(r"(?i)\bdesign|\bprototype|\bmock-?ups?\b|\bartifact|https?://|"
+                    r"\.(?:html?|png|jpe?g|webp|gif|pdf|svg|fig)\b")
+LOOK_DIFF = re.compile(r"(?i)\b(?:colou?rs?|fonts?|typefaces?|font[\s-]+(?:size|weight)s?|spacing|padding|"
+                       r"shades?|differs?|differen(?:t|ces?)|deviat\w*)\b")
+CONTENT_DIFF = re.compile(r"(?i)\b(?:missing|extra|reordered|out\s+of\s+order|"
+                          r"(?:order|label|wording|words?|text|copy)\s+(?:differs?|is\s+different|changed)|"
+                          r"different\s+(?:order|label|wording|words?|text|copy|meaning))\b")
+NOT_DIFF = re.compile(r"(?i)\b(?:no|none|without|zero|0|nothing)\s+(?:\w+\s+){0,2}$")
+JUSTIFIED = re.compile(r"(?i:\btokens?\b|\bdecision)|\b[A-Z]{1,5}\d*-\d+\b")  # ids: capitals, a dash, digits
+
+
+def _found(pattern, text):
+    """A match of pattern in text that no "no", "none", "without" or "nothing" just before it negates."""
+    return any(not NOT_DIFF.search(text[:m.start()]) for m in pattern.finditer(text or ""))
+
+
+def design_problem(cells, t):
+    """For a pass whose Source is a design: content, order and meaning must match; a colour or font
+    difference needs the token table or a decision id."""
+    if not DESIGN.search(cell(cells, t["source"]) or ""):
+        return None
+    said = " ".join(cell(cells, k) or "" for k in (t["result"], t["compared"], t.get("notes")) if k is not None)
+    if _found(CONTENT_DIFF, said):
+        return ("pass against a design reports a content, order or wording difference: content, order "
+                "and meaning must match the design, so this is a fail (or cite the decision that changed it)")
+    cited = " ".join(c for k, c in enumerate(cells) if k not in (t["source"], t["compared"]))
+    if _found(LOOK_DIFF, said) and not JUSTIFIED.search(cited):
+        return ("pass against a design reports a colour, font or spacing difference without the token "
+                "table or a decision id that allows it: cite one, or record a fail")
     return None
 
 
@@ -235,6 +276,9 @@ def run_check(text):
             cp = compared_problem(cell(cells, t["compared"]))
             if cp:
                 problems.append({"line": lineno, "row": row_label(cells), "problem": cp})
+            dp = design_problem(cells, t)
+            if dp:
+                problems.append({"line": lineno, "row": row_label(cells), "problem": dp})
     return (1 if problems else 0), {"passes_checked": passes, "legacy_passes": legacy, "problems": problems}
 
 

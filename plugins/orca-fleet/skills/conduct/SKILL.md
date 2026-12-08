@@ -74,7 +74,10 @@ before. Lanes read the entries for their topic when they start.
 **`designSources`** (optional) maps a piece of work (a label such as `checkout-v2`) to the
 artefacts its screens must match: design files, design links, sample spreadsheets or documents the
 person gave. They are the `Source` a checker compares against (the preview ledger's Source column), and the input to a
-brief's design coverage table (Starting and closing lanes). Example:
+brief's design coverage table (Starting and closing lanes). A design file or link the person gave
+counts as a Source even when it is not in `designSources`. Against a design, content, order and
+meaning must match; a colour, font or spacing difference passes only with the token table or a
+decision id cited in the row (join-checker, Each row; `ledger_check.py check` refuses the rest). Example:
 `"designSources": {"checkout-v2": ["design/checkout-v2.html", "https://example.com/design/abc"]}`.
 
 **`fixtures`** (optional) maps a session the person or a stakeholder will run (a demo, a test
@@ -878,7 +881,7 @@ expires with the session like any standing yes.
 ## Rules
 
 - **Ledger rows carry their Source.** Every ledger row you or a lane add names its Source (the
-  design, the person's own words with where they said them, or a ticket's original report and
+  design from `designSources` or any design file or link the person gave, the person's own words with where they said them, or a ticket's original report and
   screenshot; never the PR text) and leaves Compared for the checker. Each status round runs
   `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" check` and sends any FAIL line back to
   the checker who wrote the pass.

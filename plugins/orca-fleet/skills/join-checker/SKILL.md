@@ -46,14 +46,20 @@ list` gives its address). If the Admiral started you for one fleet only, its lau
    request only tell you where to look. Check the live screen, and the step just before and just
    after it in the person's flow, against the Source, not against the row text. Any difference is a
    fail unless the row cites a decision id that allows it, and a row whose expected result
-   contradicts an approved decision is a fail too (say which decision). A row with no Source, or
+   contradicts an approved decision is a fail too (say which decision). **Against a design** (a
+   `designSources` entry, or any design file or link the person gave, even one not in the config),
+   content, order and meaning must match: every element present, in the design's order, with the
+   same words and doing the same thing; anything missing, extra, reordered or reworded is a fail. A
+   colour, font or spacing difference passes only when the row cites the project's token table or a
+   decision id that allows it; write that citation in the result. A row with no Source, or
    with the PR as its Source, goes back to the orchestrator: "#<N> has no Source; cannot check". Why:
    checks that compared a change with its own PR text passed hundreds of rows while the screens
    drifted from the design and from what people asked for.
 3. Write the result in the row: `pass`, or `fail: <what was seen>`. Fill **Compared** with the
    screenshot pair (source and live, paths or links) or the measurement, and "Checked by" with your
    name. Then run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" check`: exit 1 means a
-   pass is missing its Source or Compared; fix the row before you report it.
+   pass is missing its Source or Compared, or reports a design difference the rule above does not
+   allow; fix the row before you report it.
 4. A fail goes to the orchestrator at once: "#<N> fails on staging: <what was seen>".
 
 ## Session rehearsal

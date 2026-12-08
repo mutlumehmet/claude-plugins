@@ -188,8 +188,8 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   person again, and red CI always stops. This is about when a yes already given still holds; the
   rules file still decides who may merge what.
 - **Merged and visible to people?** Add a ledger row (`files.ledger`) for the checkers. Fill its
-  Source from where the work came from: the design (`designSources` in the config, or the file or
-  link in your brief), the person's own words with where they said them, or the ticket's original
+  Source from where the work came from: the design (`designSources` in the config, the file or
+  link in your brief, or any design file or link the person gave), the person's own words with where they said them, or the ticket's original
   report and screenshot. Never the PR text: the checker compares the live screen with the Source,
   and a PR only describes what you built. Leave Compared for the checker.
 - **Told means every channel.** When `.claude/orca-strator.json` has `deliveries`, run

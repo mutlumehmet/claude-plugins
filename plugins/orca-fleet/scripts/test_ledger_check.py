@@ -131,6 +131,33 @@ class Check(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("cells, the header has", out["problems"][0]["problem"])
 
+    def test_design_content_or_order_difference_is_not_a_pass(self):
+        for res in ("pass, but the Notes row is missing", "pass; order differs from the design",
+                    "pass, extra button at the end"):
+            row = f"| #12 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | {res} |"
+            code, out = ledger_check.run_check(ledger(row))
+            self.assertEqual(code, 1, res)
+            self.assertIn("content, order or wording", out["problems"][0]["problem"])
+
+    def test_design_colour_difference_needs_token_or_decision(self):
+        bad = "| #13 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | pass, header colour differs |"
+        self.assertEqual(ledger_check.run_check(ledger(bad))[0], 1)
+        for why in ("pass, header colour differs (token table: brand-500)", "pass, font differs, D-14 allows it",
+                    "pass, spacing differs per decision of 3 Dec"):
+            row = f"| #13 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | {why} |"
+            self.assertEqual(ledger_check.run_check(ledger(row))[0], 0, why)
+
+    def test_no_difference_and_non_design_sources_pass(self):
+        for row in ("| #14 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | pass, no colour difference |",
+                    "| #14 | 7 Dec | Sheet | design/sheet-v1.html | a.png vs b.png | Checker A | pass, nothing missing |",
+                    "| #15 | 7 Dec | Button colour | the person's words, chat 3 Dec | a.png vs b.png | Checker A | pass, colour differs |"):
+            self.assertEqual(ledger_check.run_check(ledger(row))[0], 0, row)
+
+    def test_file_names_with_dashes_are_not_decision_ids(self):
+        row = ("| #16 | 7 Dec | Deck | design/deck-1512x860.png | deck-1512.png vs live-1512.png | Checker A | "
+               "pass, font differs |")
+        self.assertEqual(ledger_check.run_check(ledger(row))[0], 1)
+
     def test_no_result_table_is_exit_2(self):
         code, _ = ledger_check.run_check("# Ledger\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
         self.assertEqual(code, 2)
