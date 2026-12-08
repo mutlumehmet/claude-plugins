@@ -1,5 +1,5 @@
 {
-  "description": "orca-fleet hooks: answer-first refuses a question box that follows a long answer to the person's question in the same turn; the cron registry keeps a copy of each session's CronCreate and CronDelete calls on disk; the state prompt hook gives a state question this session's own state answer and the Stop checks (one script, one block budget) make the reply open with it and make every offer in a reply leave a keyed Waiting row; system first refuses a reply or question box that hands the person a setup step or names a guard denial without a Tooling, Why not the tooling or Rule-required line",
+  "description": "orca-fleet hooks: answer-first refuses a question box that follows a long answer to the person's question in the same turn; the cron registry keeps a copy of each session's CronCreate and CronDelete calls on disk; the state prompt hook gives a state question this session's own state answer and the Stop checks (one script, one block budget) make the reply open with it and make every offer in a reply leave a keyed Waiting row; system first refuses a reply or question box that hands the person a setup step or names a guard denial without a Tooling, Why not the tooling or Rule-required line; the kill guard refuses pkill or killall by a pattern that can hit other processes (an option after the pattern, a pattern under 4 characters, or one that matches an app, a system process or a Claude session) and kill fed by a name search",
   "hooks": {
     "PreToolUse": [
       {
@@ -13,6 +13,16 @@
           {
             "type": "command",
             "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/system_first.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/kill_guard.py\"",
             "timeout": 10
           }
         ]
