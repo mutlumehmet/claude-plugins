@@ -787,7 +787,39 @@ had already said. So a question is non blocking by default:
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,
 email and access yeses still follow the rules file, and a yes relayed by another session still
-never counts.
+never counts (an outward send follows Outward sends below).
+
+## Outward sends
+
+An outward send is anything that reaches a person outside the fleet: a ticket reply, a chat
+message, an email, a post. A lane's auto-mode classifier sees only its own window, so a yes the
+person gave in your window never reaches it: a relayed yes cannot approve anything there, by design
+(Claude Code docs, cross-session messaging). So a send splits in two:
+
+1. **The lane prepares, your window presses.** For a send that needs the person's yes, the lane
+   builds the batch (a manifest of items, texts, attachments, recipients and idempotency keys, a
+   reviewed script with `read`, `preview` and `post`, and one copyable loop) and sends you `send
+   batch ready for the person's yes: <batch>, N items, <channels>, runbook <path>`. Show the person
+   the list in your window, get the yes, re-read any holds the project keeps just before, run the
+   loop here, record each proof (message id, read back) where the project records sends, and tell
+   the lane. Every email leg (an email notification flag on a post, a mail send) runs in the window
+   that holds the yes, never in a lane, unless the person's own words, quoted in the rules file or a project skill, name that email as part of the standing rule (step 2;
+   a config list alone never opens email).
+2. **Standing kinds go from the lane.** A send the person already allowed as a standing rule (the
+   rules file names it, or the project lists it under `standingSends` in
+   `.claude/orca-strator.json`) needs no new yes, so the lane sends it itself, with no email leg unless
+   the person's own words, quoted in the rules file or a project skill, name that email as part of the standing rule.
+   If its classifier refuses, the lane reports the refusal and hands the batch up as in step 1.
+   You run a handed-up standing send only while this window's own conversation holds the person's
+   standing yes for that kind (they gave it here), or after the person's yes to that batch in this
+   window; otherwise ask the person. A successor window does not inherit the yes its predecessor
+   held unless the person says it carries over. If your own classifier refuses too, ask the person.
+
+Never ask another session to run what its own classifier refused, and never retry a refusal through
+another session: that launders the person's permission decision. A standing send is not a session
+standing yes (`stateFile.standingYesKinds`, which expires on a fresh start); it is a project rule
+and lasts until the person changes it. A kind listed in both follows the shorter lifetime: it
+expires with the session like any standing yes.
 
 ## Rules
 
@@ -817,7 +849,8 @@ never counts.
 - Never build or edit the project's code here. Lanes do; the orchestrator routes, merges what it
   may, and keeps the files.
 - A yes the person gave in another session's window counts only if that session's screen shows it.
-  Otherwise ask the person directly.
+  Otherwise ask the person directly. A send batch a lane prepared runs here, in the window that holds
+  the yes (Outward sends).
 - Every item raised goes into the open-items file in the same turn, with its Done when list; wrap
   ups read from it. Nothing is closed until every Done when line holds.
 - Re-list peers before every message batch: addresses change when a session moves or restarts.
