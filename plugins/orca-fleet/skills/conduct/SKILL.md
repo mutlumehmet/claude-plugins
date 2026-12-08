@@ -380,7 +380,7 @@ left by a closed session expires (45 minutes by default); only the Admiral break
 **Every item a merged PR names gets a line.** When `.claude/orca-strator.json` has `itemLog`, run
 `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/item_backlinks.py" --pr <N>` after each merge you make,
 before you report it. Exit 1 lists items the PR names (an `Items:` line in its body, else its title
-and first section) whose rows say nothing about it: write a dated line on each (what the PR
+and first paragraph) whose rows say nothing about it: write a dated line on each (what the PR
 delivered for it, and the stage move the project's rules give), in the item log and its mirror
 first. The PreToolUse hook on SendMessage holds a `merged #N` message until they are written (or
 the message says `Back-links: <id> mentioned only, not delivered`). Ask lanes to put an `Items:

@@ -19,6 +19,7 @@ class Triggers(unittest.TestCase):
         for t in ("IT-14 is not live.",
                   "The fix isn't live yet, so saving still fails.",
                   "That change is not yet released to production.",
+                  "IT-14 isn't on production yet.",
                   "The arrival-rule move hasn't been built.",
                   "Saving an automation is still refused with the old banner.",
                   "It is not on production."):
@@ -43,7 +44,8 @@ class Triggers(unittest.TestCase):
         self.assertEqual(lc.triggers('He wrote "the change is not live on my screen yet" this morning.'), [])
 
     def test_ordinary_replies_pass(self):
-        for t in ("Merged #5129 as ab12cd3; it reaches staging with the sync.",
+        for t in ("We have not built a dashboard for that.", "It is not live data.", "The talk was not live-streamed.",
+                  "The e2e shard still fails on main, rerunning.", "Lock not released yet, waiting.","Merged #5129 as ab12cd3; it reaches staging with the sync.",
                   "IT-14 is live: #5129 is an ancestor of the production ref.",
                   "The release went out at 17:00 and the board is live for the team."):
             self.assertEqual(lc.triggers(t), [], t)

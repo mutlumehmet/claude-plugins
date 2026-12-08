@@ -51,6 +51,10 @@ class Check(unittest.TestCase):
         fixed = LOG.replace("7 Dec: Stage 2 Sorted", "see #51290")
         self.assertEqual([m[0] for m in ib.check([PR], fixed, "IT-[0-9]+")[0]], ["IT-14"])
 
+    def test_lists_after_the_first_paragraph_ignored(self):
+        pr = dict(PR, body="## What\n\nIT-19, following IT-14.\n\n- IT-7 unchanged\n")
+        self.assertEqual([m[0] for m in ib.check([pr], LOG, "IT-[0-9]+")[0]], ["IT-14"])
+
     def test_later_sections_ignored_unless_whole_body(self):
         self.assertNotIn("IT-7", [m[0] for m in ib.check([PR], LOG, "IT-[0-9]+")[0]])
         _, no_row = ib.check([PR], LOG, "IT-[0-9]+", whole_body=True)
@@ -102,8 +106,42 @@ class Hook(unittest.TestCase):
             (root / "items.md").write_text(LOG.replace("7 Dec: Stage 2 Sorted", "8 Dec: delivered by #5129"))
             self.assertEqual(self.run_hook(d, "merged #5129 as ab12cd3")[0], 0)
 
+    def test_worktree_without_config_uses_the_launch_folder(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as wt:
+            root = Path(d)
+            (root / ".claude").mkdir()
+            (root / ".claude" / "orca-strator.json").write_text(json.dumps(
+                {"repo": "o/r", "itemLog": {"file": "items.md", "idPattern": "IT-[0-9]+"}}))
+            (root / "items.md").write_text(LOG)
+            import session_record
+            with mock.patch.object(session_record, "load", return_value={"cwd": d}):
+                data = {"tool_name": "SendMessage", "cwd": wt, "session_id": "s1",
+                        "tool_input": {"message": "merged #5129 as ab12cd3"}}
+                with mock.patch.object(ib, "fetch_prs", return_value=[PR]):
+                    self.assertEqual(ib.hook_main(json.dumps(data))[0], 2)
+
+    def test_stop_check_holds_a_reply_merge_report(self):
+        import stop_checks
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as b:
+            root = Path(d)
+            (root / ".claude").mkdir()
+            (root / ".claude" / "orca-strator.json").write_text(json.dumps(
+                {"repo": "o/r", "itemLog": {"file": "items.md", "idPattern": "IT-[0-9]+"}}))
+            (root / "items.md").write_text(LOG)
+            rec = {"role": "orchestrator", "stateFile": "/tmp/x.md"}
+            with mock.patch.object(stop_checks, "BUDGET_DIR", Path(b)), \
+                    mock.patch.object(stop_checks, "_record", return_value=rec), \
+                    mock.patch.object(stop_checks, "CHECKS", (("back-links", stop_checks.check_backlinks),)), \
+                    mock.patch.object(ib, "fetch_prs", return_value=[PR]):
+                out = stop_checks.run({"session_id": "s1", "cwd": d, "last_assistant_message": "Merged #5129 as ab12cd3."})
+                self.assertIn("IT-14 has no line about #5129", out or "")
+                rec["role"] = "lane"
+                self.assertIsNone(stop_checks.run({"session_id": "s1", "cwd": d,
+                                                   "last_assistant_message": "Merged #5129 as ab12cd3."}))
+
     def test_no_project_config_lets_it_through(self):
-        with tempfile.TemporaryDirectory() as d:
+        import reporting
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(reporting, "this_session", return_value=None):
             self.assertEqual(self.run_hook(d, "merged #5129 as ab12cd3"), (0, None))
 
 

@@ -179,7 +179,7 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
 - **Merged? Write a line on every item the PR names.** When `.claude/orca-strator.json` has
   `itemLog`, run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/item_backlinks.py" --pr <N>` right
   after the merge and before `merged #<N> as <sha>`. Exit 1 lists the items the PR names (its
-  `Items:` line, else its title and first section) whose rows say nothing about it: write a dated
+  `Items:` line, else its title and first paragraph) whose rows say nothing about it: write a dated
   line on each, in the item log and then its mirror, saying what the PR delivered for that item and
   any stage move the project's rules give. Not only your own item. A PreToolUse hook holds a
   `merged #N` message until it passes; for an id that is only mentioned, add `Back-links: <id>

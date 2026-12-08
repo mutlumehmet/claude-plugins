@@ -12,7 +12,7 @@ names the repository.
 
 Which items a PR names (word-bounded matches of idPattern): when its body has an `Items:` line
 (also `Delivers:`), only the ids on those lines; else the ids in its title and in its body's first
-section (up to the second heading), where a PR states what it delivers. Later sections (background,
+paragraph (headings skipped), where a PR states what it delivers. Later sections (background,
 follow-ups, "not in this PR") name other items in passing and are not read; `--whole-body` reads
 them. An item's rows are the lines of the log (or its section) whose first table cell is the id,
 else the lines that start with it; ONE row that mentions the PR is enough. A row mentions the PR
@@ -44,9 +44,22 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
-def load_config(cwd=None):
+def load_config(cwd=None, session_id=None):
+    """The project config: at or above cwd, else at or above the folder this session started in (a
+    lane often merges from a worktree of another repo, which has no fleet config)."""
     import session_record as sr
     root = sr.project_root(cwd or os.getcwd())
+    if not root:
+        launch = None
+        try:
+            if session_id:
+                launch = (sr.load(session_id) or {}).get("cwd")
+            if not launch:
+                import reporting
+                launch = (reporting.this_session() or {}).get("cwd")
+        except Exception:
+            launch = None
+        root = sr.project_root(launch) if launch else None
     if not root:
         return None, {}
     cfg = json.loads((Path(root) / ".claude" / "orca-strator.json").read_text())
@@ -112,12 +125,14 @@ def section_lines(log_text, section=None):
 
 
 def first_section(body):
-    """The body up to its second heading: the PR's own statement of what it delivers, without the
-    background, follow-ups and "not in this PR" sections that name other items in passing."""
-    heads = [m.start() for m in HEADING.finditer(body or "")]
-    if len(heads) >= 2:
-        return body[:heads[1]]
-    return body or ""
+    """The body's first paragraph of prose (headings skipped): the PR's own statement of what it
+    delivers, without the lists, background, follow-ups and "not in this PR" sections that name
+    other items in passing."""
+    for block in re.split(r"\n\s*\n", body or ""):
+        text = "\n".join(l for l in block.splitlines() if not HEADING.match(l)).strip()
+        if text:
+            return text
+    return ""
 
 
 def check(prs, log_text, pattern, whole_body=False, section=None):
@@ -166,6 +181,41 @@ HOOK_REASON = ("Merge report held: {gaps}. The PR names these items but their ro
                "delivered, add a line to the message 'Back-links: <id> mentioned only, not delivered'.")
 
 
+def merge_gaps(msg, cwd=None, session_id=None):
+    """For a text that reports `merged #N`: the items those PRs name with no line about them, minus
+    ids waived by a `Back-links:` line; (gaps, log file). Empty when nothing applies."""
+    numbers = sorted({int(n) for n in MERGED.findall(msg or "")})
+    if not numbers:
+        return [], None
+    root, cfg = load_config(cwd, session_id)
+    log_cfg = cfg.get("itemLog") or {}
+    if not root or not (log_cfg.get("file") and log_cfg.get("idPattern") and cfg.get("repo")):
+        return [], None
+    log_text = (root / log_cfg["file"]).read_text(encoding="utf-8", errors="replace")
+    waived = set(ids_in("\n".join(WAIVED.findall(msg)), log_cfg["idPattern"]))
+    gaps = []
+    for n in numbers[:5]:
+        missing, _ = check(fetch_prs(cfg["repo"], pr=n), log_text, log_cfg["idPattern"],
+                           section=log_cfg.get("section"))
+        gaps += [f"{item} has no line about #{num}" for item, num, _ in missing if item not in waived]
+    return gaps, log_cfg["file"]
+
+
+def check_reply(data, ctx):
+    """For stop_checks.CHECKS: a final reply of a session that talks to the person and reports
+    `merged #N` is held like a SendMessage merge report."""
+    import session_record as sr
+    rec = ctx["record"]
+    if (rec.get("role") or sr.role_of(rec.get("name") or "")) not in ("orchestrator", "admiral", "solo") \
+            or not rec.get("stateFile"):
+        return None
+    reply = ctx["reply"]()
+    if not MERGED.search(reply or ""):
+        return None
+    gaps, log = merge_gaps(reply, data.get("cwd"), data.get("session_id"))
+    return HOOK_REASON.format(gaps="; ".join(gaps[:6]), log=log) if gaps else None
+
+
 def hook_main(stdin_text):
     """PreToolUse on SendMessage: exit 2 with a reason when the message reports `merged #N` and an
     item #N names has no line about it. Anything unexpected (no config, gh down) lets it through."""
@@ -175,25 +225,10 @@ def hook_main(stdin_text):
     msg = (data.get("tool_input") or {}).get("message")
     if not isinstance(msg, str):
         return 0, None
-    numbers = sorted({int(n) for n in MERGED.findall(msg)})
-    if not numbers:
-        return 0, None
-    root, cfg = load_config(data.get("cwd"))
-    if not root:
-        return 0, None
-    log_cfg = cfg.get("itemLog") or {}
-    if not (log_cfg.get("file") and log_cfg.get("idPattern") and cfg.get("repo")):
-        return 0, None
-    log_text = (root / log_cfg["file"]).read_text(encoding="utf-8", errors="replace")
-    waived = set(ids_in("\n".join(WAIVED.findall(msg)), log_cfg["idPattern"]))
-    gaps = []
-    for n in numbers[:5]:
-        missing, _ = check(fetch_prs(cfg["repo"], pr=n), log_text, log_cfg["idPattern"],
-                           section=log_cfg.get("section"))
-        gaps += [f"{item} has no line about #{num}" for item, num, _ in missing if item not in waived]
+    gaps, log = merge_gaps(msg, data.get("cwd"), data.get("session_id"))
     if not gaps:
         return 0, None
-    return 2, HOOK_REASON.format(gaps="; ".join(gaps[:6]), log=log_cfg["file"])
+    return 2, HOOK_REASON.format(gaps="; ".join(gaps[:6]), log=log)
 
 
 def main(argv=None):

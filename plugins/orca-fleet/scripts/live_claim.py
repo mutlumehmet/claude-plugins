@@ -34,8 +34,10 @@ from system_first import SENTENCE, visible_text  # noqa: E402
 
 NOT_LIVE = re.compile(
     r"(?i)\b(?:is\s+not|isn'?t|are\s+not|aren'?t|was\s+not|wasn'?t|still\s+not|not)\s+(?:yet\s+)?live\b"
+    r"(?![-\s]*(?:data|stream|streamed|streaming|feed|chat|session|preview|demo)\b)"
     r"|\b(?:is\s+not|isn'?t|are\s+not|aren'?t|not|hasn'?t\s+been|haven'?t\s+been|not\s+yet)\s+(?:yet\s+)?built\b"
-    r"|\bnot\s+(?:yet\s+)?(?:on|in|released\s+to|shipped\s+to)\s+production\b"
+    r"(?!\s+(?:a|an|the|any|this|that|it|them|yet\s+a)\b)"
+    r"|\b(?:is\s+not|isn'?t|are\s+not|aren'?t|not)\s+(?:yet\s+)?(?:on|in|released\s+to|shipped\s+to)\s+production\b"
     r"|\bstill\s+(?:refused|refuses|refusing)\b")
 CHECKED = re.compile(r"(?im)^\W*checked\s*:\s*\S")
 OPENER = re.compile(r"(?im)^\W*not\s+checked\s+live\b")
