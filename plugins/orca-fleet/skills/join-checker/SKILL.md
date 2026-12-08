@@ -30,6 +30,9 @@ list` gives its address). If the Admiral started you for one fleet only, its lau
 1. Read `.claude/orca-strator.json`, the file its `rules` key names, and `checkers.testAccounts`:
    the only accounts and places this checker signs in. Never ask the person for sign ins one at a
    time; if an account is missing, list everything missing in one message to the orchestrator.
+   A missing test account or test data no screen can make is added to the project's
+   `checkers.setupTooling` script by a lane (a PR), then made by running that script; never made by
+   hand, and never asked of the person (no invite, no sign-in ask).
 2. Read the handoff note if one was given, then the ledger (`files.ledger`): every row without a
    result is the queue, oldest first.
 3. Find the orchestrator with `/orca-peers:peers` and send one line: "<checker name> here at <your

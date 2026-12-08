@@ -107,17 +107,29 @@ def reason(hits, tooling=None):
             "retry a denied step or hand it to another session." + where)
 
 
+def _built(root, path):
+    """A path that exists: relative to the project root, or absolute or under ~ (tooling that lives
+    in another checkout)."""
+    p = Path(os.path.expanduser(path))
+    return (p if p.is_absolute() else Path(root) / p).exists()
+
+
 def _tooling(cwd):
+    """The project's setup tooling as text for the message, or None when none is built yet.
+    `checkers.setupTooling` (or a top-level `setupTooling`) is a path, or a map from a name to a
+    path (for example {"demoCheckerAccounts": "~/checkout/scripts/seed-accounts.mts"}); entries
+    whose file does not exist are left out."""
     try:
         import session_record as sr
         root = sr.project_root(cwd)
         cfg = json.loads((Path(root) / ".claude" / "orca-strator.json").read_text()) if root else {}
     except Exception:
         return None
-    path = cfg.get("setupTooling") or (cfg.get("checkers") or {}).get("setupTooling")
-    if path and root and not (Path(root) / path).exists():
-        return None  # not built yet: the message asks for the lane building it
-    return path
+    val = cfg.get("setupTooling") or (cfg.get("checkers") or {}).get("setupTooling")
+    items = val.items() if isinstance(val, dict) else ([(None, val)] if isinstance(val, str) else [])
+    built = [f"{k} ({v})" if k else v for k, v in items
+             if isinstance(v, str) and v and root and _built(root, v)]
+    return ", ".join(built) or None  # nothing built yet: the message asks for the lane building it
 
 
 def check_reply(data, ctx):
