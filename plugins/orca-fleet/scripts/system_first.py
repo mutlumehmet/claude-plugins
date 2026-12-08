@@ -39,22 +39,31 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-HANDOFF = re.compile(
-    r"(?i)\b(?:you(?:'ll|\s+will)?\s+(?:need(?:\s+to)?|have\s+to|must|should)\s+|only\s+you\s+can\s+"
-    r"|(?:can|could|would)\s+you\s+(?:please\s+)?|please\s+|i\s+need\s+you\s+to\s+|over\s+to\s+you"
-    r"|on\s+your\s+side|(?:it\s+)?needs\s+your\s+hands|your\s+(?:own\s+)?hands)")
+# A step aimed at the person: a hand-off cue anywhere in the sentence, or the sentence opening on the
+# step itself (an imperative). Either way it also needs a setup action and a setup noun.
+CUE = re.compile(
+    r"(?i)\b(?:you(?:'ll|'d|\s+will|\s+would)?\s+(?:need(?:\s+to)?|have\s+to|must|should)\s"
+    r"|(?:can|could|would)\s+you\b|please\b|i\s+need\s+you\s+to|needs\s+you\s+to|over\s+to\s+you"
+    r"|on\s+your\s+side|your\s+(?:own\s+)?hands|only\s+you\s+can|yourself\b"
+    r"|(?:type|say)\s+[^.\n]{0,40}\bin\s+(?:the\s+)?[\w*#. ]{1,30}\s+window\b"
+    r"|say\s+[\"'*]?allow)")
+ACTION = r"(?:create|add|set\s+up|invite|grant|give|enable|switch\s+on|turn\s+on|sign\s+in|log\s+in|configure|connect|reset|change|type|run|allow)"
+ACTION_ANY = re.compile(rf"(?i)\b{ACTION}\b")
+IMPERATIVE = re.compile(rf"(?i)^\W*(?:then\s+|and\s+|or\s+|first\s+)?(?:go\s+to\s+[^,.]{{1,60}}?\s+and\s+)?{ACTION}\b")
 SETUP = re.compile(
     r"(?i)\b(?:accounts?|roles?|sign[\s-]?ins?|log[\s-]?ins?|logins?|env(?:ironment)?\s+var(?:iable)?s?"
-    r"|mailbox(?:es)?|(?:browser\s+)?profiles?|columns?|permissions?|invites?|test\s+users?|seats?)\b")
+    r"|mailbox(?:es)?|(?:browser\s+)?profiles?|columns?|permissions?|invites?|test\s+users?|seats?|settings?"
+    r"|users?|person\s+to|(?<=add\s)(?:the\s+)?(?:person|people|member)s?)\b")
 DENIAL = re.compile(
-    r"(?i)\b(?:classifier|permission\s+(?:check|rule|prompt)|auto\s+mode|guard|sandbox)\b[^.\n]{0,40}"
-    r"\b(?:refused|denied|blocked|rejected)\b|\b(?:refused|denied|blocked|rejected)\s+by\s+(?:the\s+)?"
-    r"(?:classifier|permission|guard|auto\s+mode|sandbox)")
+    r"(?i)\b(?:classifier|permission\s+(?:check|rule|prompt)|auto\s+mode|guard|sandbox|safety\s+check"
+    r"|automatic\s+check)\b[^.\n]{0,40}\b(?:refused|denied|blocked|rejected|said\s+no|stopped)\b"
+    r"|\b(?:refused|denied|blocked|rejected|stopped)\s+by\s+(?:the\s+|its\s+own\s+|its\s+)?"
+    r"(?:classifier|permission|guard|auto\s+mode|sandbox|safety\s+check|automatic\s+check)")
 EXEMPT = re.compile(
     r"(?i)\b(?:merge|release|send|sends|email|e-mail|post)\b[^.\n]{0,60}\byes\b|\byes\b[^.\n]{0,60}"
     r"\b(?:merge|release|send|email|post)\b|\bpaste\b[^.\n]{0,40}\b(?:secret|key|token|password)"
-    r"|\b(?:click|press)\s+(?:the\s+)?(?:final\s+)?[\"'`*]{0,2}(?:save|submit|approve)"
-    r"|\b(?:two[\s-]factor|2fa|mfa|oauth|passkey|consent)\b|(?:^|\s|`)!\s?[a-z]")
+    r"|\btype\b[^.\n]{0,20}\bpassword|\b(?:click|press)\s+(?:the\s+)?(?:final\s+)?[\"'`*]{0,2}(?:save|submit|approve)"
+    r"|\b(?:two[\s-]factor|2fa|mfa|oauth|passkey|consent|reconnect)\b|/mcp\b|/login\b|\blive\s+release\b|(?:^|\s|`)!\s?[a-z]")
 LABEL = re.compile(r"(?im)^\W*(?:tooling|why\s+not\s+the\s+tooling|rule-required)\s*:\s*\S")
 FENCE = re.compile(r"```.*?(?:```|\Z)", re.S)
 QUOTED = re.compile(r"\"[^\"\n]{13,400}\"|“[^”\n]{13,400}”")
@@ -71,24 +80,27 @@ def visible_text(text):
     return QUOTED.sub(" ", text)
 
 
-def triggers(text):
-    """Sentences that hand the person a setup step or name a guard denial, unless the text carries
-    a Tooling / Why not the tooling / Rule-required line."""
-    if LABEL.search(text or ""):
+def triggers(text, box=False):
+    """Sentences that hand the person a setup step or name a guard denial, unless the text (outside
+    code blocks and quotes) carries a Tooling / Why not the tooling / Rule-required line."""
+    seen = visible_text(text)
+    if LABEL.search(seen):
         return []
     hits = []
-    for s in SENTENCE.split(visible_text(text)):
+    for s in SENTENCE.split(seen):
         s = s.strip()
         if not s or EXEMPT.search(s):
             continue
-        if DENIAL.search(s) or (HANDOFF.search(s) and SETUP.search(s)):
+        # In a box an option is usually what this session will do ("Invite both"), so only a cue counts.
+        handoff = (CUE.search(s) and ACTION_ANY.search(s)) or (not box and IMPERATIVE.search(s))
+        if DENIAL.search(s) or (handoff and SETUP.search(s)):
             hits.append(s)
     return hits
 
 
 def reason(hits, tooling=None):
     where = (f" The project's setup tooling is {tooling}: extend it." if tooling else
-             " No setup tooling is recorded for this project (config key setupTooling): name the lane that builds it.")
+             " No setup tooling is recorded for this project (config key checkers.setupTooling): name the lane that builds it.")
     return (f"System first: this hands the person a setup step or names a guard denial: \"{hits[0][:160]}\". "
             "Add a line 'Tooling: <the lane or PR building a re-runnable route>', or 'Why not the tooling: "
             "<the real reason>', or 'Rule-required: <rule>' when it is the person's own step by rule. Never "
@@ -136,6 +148,8 @@ def _box_count(sid, add=False):
     try:
         d = json.loads(p.read_text())
         n = int(d.get("n") or 0) if now - float(d.get("at") or 0) < BOX_WINDOW else 0
+        if not n and not add:
+            p.unlink()  # an old window: nothing to keep
     except (OSError, ValueError, AttributeError):
         n = 0
     if add:
@@ -156,7 +170,7 @@ def on_box(data):
     rec = sr.load(sid) or {}
     if (rec.get("role") or sr.role_of(rec.get("name") or "")) not in TALKS_TO_PERSON or not rec.get("stateFile"):
         return None
-    hits = triggers(box_text(data.get("tool_input")))
+    hits = triggers(box_text(data.get("tool_input")), box=True)
     if not hits:
         return None
     if _box_count(sid) >= BOX_MAX:
@@ -212,7 +226,7 @@ def main(argv=None):
     for t in a.transcript or []:
         finals, boxes = _corpus(t)
         for txt, kind in [(x, "final") for x in finals] + [(x, "box") for x in boxes]:
-            hits = triggers(txt)
+            hits = triggers(txt, box=(kind == "box"))
             if kind == "final":
                 nf += 1
                 bf += bool(hits)

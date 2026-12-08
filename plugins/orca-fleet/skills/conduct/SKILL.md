@@ -739,7 +739,7 @@ had already said. So a question is non blocking by default:
    lines: `Tooling: <the lane or PR building it>`, `Why not the tooling: <the real reason>`, or
    `Rule-required: <rule>`. Exempt by itself: a merge, release, email or send yes, pasting a secret,
    the final Save, Submit or Approve click, a two-factor, OAuth or passkey sign-in, a `!` command.
-   The project names its tooling in `setupTooling` (a path in the repo); until that exists, the
+   The project names its tooling in `checkers.setupTooling` (a path in the repo); until that exists, the
    line names the lane building it. Why: a session handed the person a setup step a checker's guard
    had refused, and the person said it was a blocker that should be delegated and never happen
    again.

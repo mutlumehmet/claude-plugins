@@ -3,11 +3,11 @@
 
 Checks, in order (the first that fails blocks the stop):
 1. state: a state question's reply opens with the state block (state_prompt_hook.on_stop).
-3. system first: a reply that hands the person a setup step or names a guard denial carries a
-   Tooling, Why not the tooling or Rule-required line (system_first.py); same roles as offers.
 2. offers: every "Reply yes to X" style offer in the reply has a keyed row under "Waiting on their
    yes" in the session's state file (offers.py). Only for sessions that talk to the person: the
    check is skipped for lanes, checkers and sessions with no orca record or no state file.
+3. system first: a reply that hands the person a setup step or names a guard denial carries a
+   Tooling, Why not the tooling or Rule-required line (system_first.py); same roles as offers.
 More checks are added to CHECKS; they share the budget. Order: state, offers, system first.
 
 Budget: at most MAX_BLOCKS blocks in a row. Claude Code sets `stop_hook_active` on a stop that

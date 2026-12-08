@@ -24,6 +24,27 @@ class Triggers(unittest.TestCase):
         self.assertTrue(sf.triggers("The checker's permission check refused to add it."))
         self.assertTrue(sf.triggers("It was blocked by the classifier."))
 
+    def test_incident_shapes(self):
+        for t in ("Checker I created the role, but its own safety check blocked sending the invite that creates the account.",
+                  "To finish it, type allow in the Checker I window, or add the person yourself in the admin console.",
+                  "Go to the admin console and create the checker account.",
+                  "Create the test account in the admin page, then tell me done.",
+                  "You'd need to add the env var in the dashboard.",
+                  "This needs you to create a mailbox.",
+                  "The classifier said no, so I sent it to another checker."):
+            self.assertTrue(sf.triggers(t), t)
+        self.assertTrue(sf.triggers("Add the price column on staging (or say allow in the checker's window).", box=True))
+
+    def test_questions_and_box_options_are_not_handoffs(self):
+        for t in ("Please confirm which role the new page should use.", "Could you tell me which column holds the price?",
+                  "Please run /mcp and sign in to the connector again."):
+            self.assertEqual(sf.triggers(t), [], t)
+        self.assertEqual(sf.triggers("Invite both new users.", box=True), [], "an option is this session's own action")
+
+    def test_label_inside_code_or_quotes_does_not_count(self):
+        t = "You'll need to create a test account.\n```\nTooling: none\n```\n"
+        self.assertTrue(sf.triggers(t))
+
     def test_plain_you_can_is_not_a_handoff(self):
         for t in ("You can search the T column in the table.", "You have five accounts on this machine.",
                   "The colour you pick tints that column's header so you can spot it."):
