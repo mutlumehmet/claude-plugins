@@ -38,8 +38,8 @@ session when a background job ends, so the result arrives without anyone asking.
    setup, install, download, cache or service-start steps failed) from a real failure, and prints the rerun
    command.
 
-The last line is always `WATCH RESULT: GREEN | RED | SUPERSEDED | NO CI | TIMEOUT | ERROR`. Exit
-code 0 is green, 1 red, 3 superseded (only a `--superseded-step` failed, or the run was
+The last line is always `WATCH RESULT: GREEN | RED | NOT BUILT | SUPERSEDED | NO CI | TIMEOUT | ERROR`. Exit
+code 0 is green, 1 red or not built (a `--gated-status` deploy that reported success with "Canceled by Ignored Build Step" built nothing), 3 superseded (only a `--superseded-step` failed, or the run was
 cancelled, and a newer commit now heads the branch), 2 anything else. A cancelled run with no
 newer commit stays red: nothing replaced it.
 

@@ -29,7 +29,9 @@ case "$*" in
   *"/branches/"*) cat "$FAKE/head" 2>/dev/null || echo "$FAKE_SHA";;
   *check_name*) pick gate "0 0";;
   *"/check-runs"*) ;;
-  *"/status"*) printf 'Vercel\tsuccess\thttps://example.test\n';;
+  *"/status"*) cat "$FAKE/status" 2>/dev/null || printf 'Vercel\tsuccess\thttps://example.test\t\n';;
+  *"/commits/${DIGIT_SHA:-none} "*|*"/commits/${DIGIT_SHA:-none}") echo "$FAKE_SHA";;
+  *"pr view"*) echo "$FAKE_SHA";;
   *) echo "fake gh: unexpected $*" >&2; exit 1;;
 esac
 GH
@@ -225,5 +227,29 @@ if sudo -n true 2>/dev/null && [ "$(id -u)" -ne 0 ]; then
 else
   echo "skip a result file owned by someone else (needs passwordless sudo, not root)"
 fi
+
+# Ignored Build Step: a gated status that "succeeded" only because the deploy skipped the commit
+# built nothing, so the watch says NOT BUILT, never GREEN. Without --gated-status it is not read.
+fresh ignored
+run 1 completed success > "$FAKE/runs.1"
+printf 'Vercel\tsuccess\thttps://example.test\tCanceled by Ignored Build Step\n' > "$FAKE/status"
+run_case "a gated status skipped by Ignored Build Step is NOT BUILT" 1 "WATCH RESULT: NOT BUILT .*Vercel \(Canceled by Ignored Build Step\)" --gated-status Vercel
+fresh ignored-plain
+run 1 completed success > "$FAKE/runs.1"
+printf 'Vercel\tsuccess\thttps://example.test\tDeployment has completed\n' > "$FAKE/status"
+run_case "a gated status that built is GREEN" 0 "WATCH RESULT: GREEN" --gated-status Vercel
+
+# An all-digit short sha (7 or more digits) that names a commit is watched as that commit, not as a PR.
+fresh digits
+run 1 completed success > "$FAKE/runs.1"
+out=$(DIGIT_SHA=9795705 "$WATCH" 9795705 --repo acme/shop --interval 0 --timeout 1 2>&1); code=$?
+if [ "$code" -eq 0 ] && grep -q "WATCH RESULT: GREEN" <<< "$out" && ! grep -q "PR #" <<< "$out"; then
+  echo "ok   an all-digit short sha is a commit"
+else echo "FAIL an all-digit short sha is a commit (exit $code)"; printf '%s\n' "$out" | sed 's/^/     /'; fails=$((fails+1)); fi
+fresh pr-number
+run 1 completed success > "$FAKE/runs.1"
+out=$("$WATCH" 2256 --repo acme/shop --interval 0 --timeout 1 --no-dedupe 2>&1); code=$?
+if grep -q "PR #2256" <<< "$out"; then echo "ok   a short number is a PR"
+else echo "FAIL a short number is a PR (exit $code)"; printf '%s\n' "$out" | sed 's/^/     /'; fails=$((fails+1)); fi
 
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

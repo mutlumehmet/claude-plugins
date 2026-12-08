@@ -31,7 +31,10 @@
 #   --gated-status NAME a commit status that fails only because the gate
 #                       job failed (e.g. a deploy that waits for the gate).
 #                       While a gate job failed, it adds nothing to the
-#                       verdict; otherwise it is a real failure. Repeatable.
+#                       verdict; otherwise it is a real failure. A "success"
+#                       whose description says "Canceled by Ignored Build
+#                       Step" built nothing: NOT BUILT (exit 1), never GREEN.
+#                       Repeatable.
 #   --timeout MIN       give up after MIN minutes of watching CI (default 60)
 #   --merge-timeout MIN give up waiting for the merge after MIN (default 240)
 #   --interval SEC      poll interval in seconds (default 60)
@@ -49,7 +52,7 @@
 # stderr. Result files and the leader lock are trusted only if this user owns
 # them, so another user cannot plant a fake verdict.
 #
-# Exit: 0 GREEN, 1 RED, 2 NO CI / TIMEOUT / ERROR, 3 SUPERSEDED. The last line always
+# Exit: 0 GREEN, 1 RED or NOT BUILT, 2 NO CI / TIMEOUT / ERROR, 3 SUPERSEDED. The last line always
 # starts with "WATCH RESULT:".
 
 set -uo pipefail
@@ -116,6 +119,17 @@ classify() {
   badst=$(printf '%s\n' "$stats" | awk -F'\t' 'NF && $2!="success"')
 }
 is_gated_status() { local g; for g in ${GATED[@]+"${GATED[@]}"}; do [ "$1" = "$g" ] && return 0; done; return 1; }
+# A --gated-status that reports "success" with a description saying the build was skipped by an
+# ignored build step built nothing: the commit is not deployed, so the watch is never GREEN.
+not_built() {
+  local ctx st url desc
+  while IFS=$'\t' read -r ctx st url desc; do
+    [ -z "$ctx" ] && continue
+    if is_gated_status "$ctx" && [ "$st" = "success" ] && printf '%s' "$desc" | grep -qi 'ignored build step'; then
+      printf '%s (%s) ' "$ctx" "$desc"
+    fi
+  done <<< "$stats"
+}
 is_superseded_step() { local g; for g in ${SUPERSEDED[@]+"${SUPERSEDED[@]}"}; do [ "$1" = "$g" ] && return 0; done; return 1; }
 command -v gh >/dev/null || { result "ERROR gh (GitHub CLI) is not installed"; exit 2; }
 
@@ -229,7 +243,10 @@ if [ "$DEDUPE" -eq 1 ] && [ "$MERGE" -eq 0 ] && [[ "$TARGET" =~ ^[0-9a-fA-F]{40}
 fi
 if [ -n "${SHA:-}" ]; then
   :
-elif [[ "$TARGET" =~ ^[0-9]+$ ]]; then
+elif [[ "$TARGET" =~ ^[0-9]+$ ]] && { [ "${#TARGET}" -lt 7 ] || ! SHA=$(gh api "repos/$REPO/commits/$TARGET" --jq .sha 2>/dev/null); }; then
+  # All digits is a PR number, unless it is 7 or more digits long and names a commit (a short sha
+  # can be all digits, such as 9795705).
+  SHA=""
   PR="$TARGET"; LABEL="PR #$PR"
   if [ "$MERGE" -eq 1 ]; then
     say "Waiting for $LABEL to be merged (up to $MTIMEOUT min)."
@@ -268,7 +285,7 @@ while :; do
     --jq '.check_runs[] | select(.app.slug != "github-actions") | "\(.name)\t\(.status)\t\(.conclusion // "")\t\(.app.slug)\t\(.details_url // "")"' 2>/dev/null | sort -u) || checks=""
   # 3. Commit statuses (deploy previews and older integrations).
   stats=$(gh api "repos/$REPO/commits/$SHA/status" \
-    --jq '.statuses[] | "\(.context)\t\(.state)\t\(.target_url // "")"' 2>/dev/null | sort -u) || stats=""
+    --jq '.statuses[] | "\(.context)\t\(.state)\t\(.target_url // "")\t\(.description // "")"' 2>/dev/null | sort -u) || stats=""
   if [ "$runs" = "__ERR__" ]; then say "GitHub API error, retrying."; timed_out "GitHub API kept failing"; sleep "$INTERVAL"; continue; fi
 
   # The runs-by-commit list sometimes comes back empty, or short, for a few
@@ -344,6 +361,11 @@ if [ -z "$bad" ] && [ -z "$badck" ] && [ -z "$badst" ]; then
   if [ -z "$runs" ] && [ -n "$seen" ]; then
     result "ERROR $LABEL: GitHub lists no workflow runs although it listed them earlier. Not green; watch again."
     exit 2
+  fi
+  nb=$(not_built); nb="${nb% }"
+  if [ -n "$nb" ]; then
+    result "NOT BUILT $LABEL: every check passed, but $nb: the deploy skipped this commit, so it is not live anywhere. Not GREEN; push a change the deploy builds, or redeploy it."
+    exit 1
   fi
   gnote=""; [ -n "${GATES[*]+x}" ] && gnote=", gate job passed"
   result "GREEN $LABEL: $nruns workflow runs, $nchecks other checks and $nstats statuses all passed$gnote (watched ${mins} min)."
