@@ -47,7 +47,7 @@ Options:
 | `--repo owner/name` | The repository to watch | The repo of the current folder (`gh repo view`) |
 | `--gate-job NAME` | A job that only fails because another job failed (a "gate" job that sums up the others). It is skipped when explaining a failure, and GREEN needs it to have passed on the commit: a gate that has not reported keeps the watch waiting (until the timeout). Repeatable. | none |
 | `--superseded-step NAME` | A step of a gate job that fails only because a newer commit exists (for example a rule that lets only the branch's newest commit deploy). If that step is the only failure, the verdict is SUPERSEDED instead of RED. Repeatable. A cancelled run needs no option: it is SUPERSEDED by itself when a newer commit exists. | none |
-| `--gated-status NAME` | A commit status that fails only because the gate job failed (for example a deploy that waits for the gate before going live). While a gate job has failed it does not change the verdict, so a superseded or infrastructure failure keeps its own verdict; otherwise it is a real failure. Repeatable. | none |
+| `--gated-status NAME` | A commit status that fails only because the gate job failed (for example a deploy that waits for the gate before going live). While a gate job has failed it does not change the verdict, so a superseded or infrastructure failure keeps its own verdict; otherwise it is a real failure. A `success` whose description says "Canceled by Ignored Build Step" built nothing, so the result is NOT BUILT (exit 1), never GREEN. Repeatable. | none |
 | `--timeout MIN` | Give up watching CI after this many minutes | 60 |
 | `--merge-timeout MIN` | Give up waiting for the merge after this many minutes | 240 |
 | `--interval SEC` | Seconds between polls (60 keeps several watchers inside GitHub's 5,000 calls an hour; each poll costs 3 or more calls) | 60 |
@@ -102,8 +102,13 @@ read the output file in between: the notification will come.
 
 ## Reading the result
 
-The last line always starts with `WATCH RESULT:`. Exit 0 = GREEN, 1 = RED, 2 = no CI,
-timeout or error, 3 = SUPERSEDED.
+The last line always starts with `WATCH RESULT:`. Exit 0 = GREEN, 1 = RED or NOT BUILT, 2 = no
+CI, timeout or error, 3 = SUPERSEDED. A target of digits only is a PR number, unless it is 7 or more
+digits long and names a commit (a short sha can be all digits).
+
+- **NOT BUILT**: every check passed, but a `--gated-status` deploy said "Canceled by Ignored Build
+  Step": nothing was deployed for this commit. Never report it as green or live; push a change the
+  deploy builds, or redeploy.
 
 - **GREEN**: say so in one sentence with the commit. If other sessions or agents are
   waiting on this merge, tell them now (for example with SendMessage).
