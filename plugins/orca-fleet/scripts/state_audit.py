@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reporting  # noqa: E402
 import session_record as sr  # noqa: E402
 import state_hook  # noqa: E402
+import offers  # noqa: E402
 import transcript  # noqa: E402
 
 
@@ -55,7 +56,7 @@ def windows(rec, since):
     return out
 
 
-def audit(rec, state_text, since=None, reader=transcript.his_messages):
+def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_reader=transcript.turns):
     """{messages, cited, missing: [...], no_ask: [...]} for one session record."""
     msgs = []
     for sid, frm, until in windows(rec, since):
@@ -65,9 +66,18 @@ def audit(rec, state_text, since=None, reader=transcript.his_messages):
                 continue
             msgs.append(m)
     missing = [m for m in msgs if m["id"] not in state_text]
+    role = rec.get("role") or sr.role_of(rec.get("name") or "")
+    offer_miss, why_built = [], []
+    if role in ("orchestrator", "admiral", "solo") and turn_reader:
+        tns = []
+        for sid, frm, until in windows(rec, since):
+            tns.extend(t for t in turn_reader(sid, frm)
+                       if not (until and transcript.parse_time(t["at"]) and transcript.parse_time(t["at"]).timestamp() > float(until)))
+        offer_miss, why_built = offers.audit_turns(tns, state_text)
     no_ask_body = next((b for h, b in state_hook.sections(state_text) if h.lower().startswith("reviewed")), "")
     no_ask = [m for m in msgs if m["id"] in no_ask_body]
-    return {"messages": len(msgs), "cited": len(msgs) - len(missing), "missing": missing, "no_ask": no_ask}
+    return {"messages": len(msgs), "cited": len(msgs) - len(missing), "missing": missing, "no_ask": no_ask,
+            "offers_unrecorded": offer_miss, "built_after_why": why_built}
 
 
 def hook_errors(since_epoch):
@@ -102,7 +112,8 @@ def one(a):
     since = transcript.parse_time(a.since).timestamp() if a.since else None
     res = audit(rec, text, since)
     errs = hook_errors(since or rec.get("lastAuditAt"))
-    if a.mark and not res["missing"]:  # a miss stays listed until the file cites it
+    bad = bool(res["missing"])  # offers and why-builds are listed for fixing, not counted as missing
+    if a.mark and not bad:  # a miss stays listed until the file cites it
         sr.update(sid, lastAuditAt=int(time.time()))
     if a.json:
         print(json.dumps(dict(res, state_file=path, hook_errors=errs), indent=1))
@@ -111,9 +122,13 @@ def one(a):
               f"{len(res['missing'])} missing.")
         for m in res["missing"]:
             print(f"  MISSING {m['id']} {m['at']} [{m['kind']}] {m['text'][:200]!r}")
+        for o in res["offers_unrecorded"]:
+            print(f"  OFFER NOT RECORDED {o['at']} {o['text'][:200]!r}: no row of the file mentions it: record it (Waiting if still open, Decisions if answered)")
+        for w in res["built_after_why"]:
+            print(f"  BUILT AFTER WHY {w['at']} {w['text'][:160]!r}: check the why was answered and the build asked for")
         if errs:
             print(f"  Hook errors since last audit: {len(errs)} (see {state_hook.LOG})")
-    return 1 if res["missing"] else 0
+    return 1 if bad else 0
 
 
 def week(a):
@@ -137,6 +152,9 @@ def week(a):
         rows.append(res)
         lines.append(f"## {rec.get('name') or rec['sessionId'][:8]} ({rec.get('role')}, {rec['sessionId'][:8]})")
         lines.append(f"- messages {res['messages']}, cited {res['cited']}, missing {len(res['missing'])}")
+        if res["offers_unrecorded"] or res["built_after_why"]:
+            lines.append(f"- offers not recorded {len(res['offers_unrecorded'])}, built after a why question "
+                         f"{len(res['built_after_why'])}")
         for m in res["missing"]:
             lines.append(f"- MISSING {m['id']} {m['at']}: {m['text'][:400]!r}")
         for m in res["no_ask"]:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit and Stop hook: a state question is answered from the session's own state file.
+"""UserPromptSubmit hook, and the state check of the Stop hook (run by stop_checks.py): a state question is answered from the session's own state file.
 
 Why: on 7 Dec 2026 an orchestrator was asked "where are we?" by a status button. It answered from
 memory of the conversation, made no tool call, never ran state_answer.py although its skill says
@@ -30,7 +30,7 @@ Never breaks a prompt or a stop: anything it cannot read lets the turn through (
 go to stderr. A reply it cannot read (Claude Code may not have written it to the transcript yet)
 passes and clears the marker, so a later turn (a cron, a task notification) is never blocked by it.
 
-Registered in the plugin's hooks/hooks.json; it needs nothing else.
+Registered in the plugin's hooks/hooks.json (UserPromptSubmit); its on_stop runs first in stop_checks.py.
 """
 
 import json

@@ -187,6 +187,78 @@ def his_messages(session_id=None, since=None, path=None):
     return _dedupe(msgs)
 
 
+def turns_from_lines(lines, session_id=None, since=None):
+    """The assistant side of each turn, oldest first: dicts with at (ISO, the turn's first line),
+    prompt (the person's typed text that opened it, or "" for a turn opened by a notification or
+    a tool), final (the text after the turn's last tool call), final_at, tools (tool names used) and
+    commands (Bash commands). Sidechain and meta lines are left out."""
+    since_dt = parse_time(since) if since is not None else None
+    out, cur = [], None
+
+    def close():
+        if cur and (cur["final"] or cur["tools"]):
+            cur["final"] = "\n".join(cur["final"])
+            out.append(cur)
+
+    for raw in lines:
+        try:
+            d = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(d, dict) or d.get("isSidechain") or d.get("isMeta"):
+            continue
+        if session_id and d.get("sessionId") and d.get("sessionId") != session_id:
+            continue
+        at = parse_time(d.get("timestamp"))
+        if since_dt and (at is None or at <= since_dt):
+            continue
+        content = (d.get("message") or {}).get("content")
+        if d.get("type") == "user":
+            if isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
+                continue
+            close()
+            text = clean(_text_of(content)) if _human(d.get("origin")) else ""
+            cur = {"at": at.isoformat() if at else None, "prompt": text, "final": [], "final_at": None,
+                   "tools": [], "commands": []}
+            continue
+        if d.get("type") != "assistant" or cur is None:
+            continue
+        uses = [c for c in content if isinstance(c, dict) and c.get("type") == "tool_use"] if isinstance(content, list) else []
+        if uses:
+            cur["final"] = []
+            for u in uses:
+                cur["tools"].append(u.get("name") or "")
+                cmd = (u.get("input") or {}).get("command")
+                if isinstance(cmd, str):
+                    cur["commands"].append(cmd)
+            continue
+        t = _text_of(content)
+        if t.strip():
+            cur["final"].append(t)
+            cur["final_at"] = at.isoformat() if at else None
+    close()
+    return out
+
+
+def turns(session_id=None, since=None, path=None):
+    """turns_from_lines over every transcript file of one session."""
+    paths = [path] if path else find_transcripts(session_id or "")
+    res = []
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                res.extend(turns_from_lines(f, session_id, since))
+        except OSError:
+            continue
+    seen, uniq = set(), []
+    for t in sorted(res, key=lambda t: t["at"] or ""):
+        key = (t["at"], t["final"][:80])
+        if key not in seen:
+            seen.add(key)
+            uniq.append(t)
+    return uniq
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("session", nargs="?")

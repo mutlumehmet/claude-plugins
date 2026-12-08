@@ -401,7 +401,12 @@ def cmd_set(pairs):
             wt["path"] = os.path.abspath(os.path.expanduser(val)) if val else None
         elif key == "branch":
             wt["branch"] = val or None
-        elif key in ("stateFile", "role", "fleet", "previousSessionId"):
+        elif key == "stateFile" and val and not Path(os.path.expanduser(val)).is_file():
+            print(f"No file at {val}: pass the state file's path (create it first with --new).", file=sys.stderr)
+            return 2
+        elif key == "stateFile":
+            rec[key] = os.path.abspath(os.path.expanduser(val)) if val else None
+        elif key in ("role", "fleet", "previousSessionId"):
             rec[key] = val or None
         else:
             print(f"Unknown key {key}: use worktree, branch, stateFile, role, fleet or previousSessionId.", file=sys.stderr)
