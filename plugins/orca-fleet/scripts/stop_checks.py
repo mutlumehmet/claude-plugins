@@ -10,7 +10,12 @@ Checks, in order (the first that fails blocks the stop):
    rows of the session's own state file keyed resumes: (waiting_list.py); orchestrator and solo only.
 4. system first: a reply that hands the person a setup step or names a guard denial carries a
    Tooling, Why not the tooling or Rule-required line (system_first.py); same roles as offers.
-More checks are added to CHECKS; they share the budget. Order: state, offers, waiting list, system first.
+5. not live: a reply that says an item is not live, not built or still refused carries a `Checked:`
+   line or a line starting "Not checked live" (live_claim.py); same roles as offers.
+6. back-links: a reply that reports `merged #N` is held while an item that PR names has no line
+   about it in the project's item log (item_backlinks.py); same roles as offers.
+More checks are added to CHECKS; they share the budget. Order: state, offers, waiting list, system
+first, not live, back-links.
 
 Budget: at most MAX_BLOCKS blocks in a row. Claude Code sets `stop_hook_active` on a stop that
 follows a block; a stop without it starts the count again. When the budget is spent the stop goes
@@ -119,8 +124,18 @@ def check_system_first(data, ctx):
     return system_first.check_reply(data, ctx)
 
 
+def check_not_live(data, ctx):
+    import live_claim
+    return live_claim.check_reply(data, ctx)
+
+
+def check_backlinks(data, ctx):
+    import item_backlinks
+    return item_backlinks.check_reply(data, ctx)
+
+
 CHECKS = (("state", check_state), ("offers", check_offers), ("waiting list", check_waiting_list),
-          ("system first", check_system_first))
+          ("system first", check_system_first), ("not live", check_not_live), ("back-links", check_backlinks))
 
 
 def run(data):
