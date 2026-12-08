@@ -31,6 +31,9 @@ class Bullets(unittest.TestCase):
         r = "Done.\n\n**Still open for you:**\n- Merge yes for PR #41\n- Importer fix for item 60\n\nOther:\n- x"
         self.assertEqual(wl.waiting_bullets(r), ["Merge yes for PR #41", "Importer fix for item 60"])
 
+    def test_phrase_in_prose_is_not_a_header(self):
+        self.assertEqual(wl.waiting_bullets("This step needs you to read the brief. Done today:\n\n- shipped #95"), [])
+
     def test_fenced_and_quoted_lists_are_not_read(self):
         self.assertEqual(wl.waiting_bullets("```\nWaiting on you\n- a b c d\n```"), [])
 
@@ -49,6 +52,13 @@ class Problems(unittest.TestCase):
     def test_unknown_item_and_wrong_number_block(self):
         self.assertTrue(wl.problems("Waiting on you:\n- Approve the new logo", STATE))
         self.assertTrue(wl.problems("Waiting on you:\n- Merge yes for PR #42", STATE))
+
+    def test_reworded_own_bullet_and_person_owned_row_pass(self):
+        self.assertEqual(wl.problems("Waiting on you:\n- **Board column rename:** reply yes", STATE), [])
+        st = STATE + "\n## Waiting on their yes\n- Test the date face on demo | owner: Pat | resumes: A12\n"
+        r = "Waiting on you:\n- Test the date face on demo"
+        self.assertEqual(wl.problems(r, st, people={"pat"}), [])
+        self.assertTrue(wl.problems(r, st))
 
     def test_nothing_and_no_list_pass(self):
         self.assertEqual(wl.problems("**Waiting on you**: Nothing is waiting on this session.", STATE), [])

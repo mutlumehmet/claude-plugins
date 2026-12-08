@@ -6,9 +6,10 @@ A waiting list is a line of the reply's own text that says "waiting on you", "op
 that `state_answer.py` would print under **Waiting on you** for this session's state file (a row
 keyed `resumes: <item>`, or a keyless row the person still owes, marked "(no resumes: key yet)").
 A bullet that matches no such row, or matches only a row keyed `to: <session>` or `owner: <who>`
-(work sent to or owned by another session or fleet), blocks the reply. Matching is the offers rule
-(offers.matches): the bullet's first four significant words, and every number or #id in it, appear
-as whole words in the row. A bullet "Nothing is waiting on this session" and a list with no
+(work sent to or owned by another session or fleet), blocks the reply. A bullet matches a row when
+every number or #id in it, and at least half of its first six significant words, appear as whole
+words in the row (offers' word reader; a bullet rewords its row, so the bar is lower than offers').
+The header is a line that ends with the phrase (optionally ":"), so prose never starts a list. A bullet "Nothing is waiting on this session" and a list with no
 bullets pass. Fenced blocks, quote lines and long quoted text are not read.
 
 Runs on every reply of an orchestrator or solo session (not only after a state question); the
@@ -29,6 +30,10 @@ import offers  # noqa: E402
 
 ROLES = ("orchestrator", "solo")
 HEADER = re.compile(r"(?i)\b(?:still\s+|also\s+)?(?:waiting\s+on\s+you|open\s+for\s+you|needs\s+you)\b")
+# A list header: the phrase ends the line (after bold or code marks, an optional ":" or "."), so
+# "this step needs you to read X" in prose never starts a list.
+HEADER_LINE = re.compile(r"(?i)\b(?:still\s+|also\s+)?(?:waiting\s+on\s+you|open\s+for\s+you|needs\s+you)\s*[:.]?\s*$")
+MATCH_WORDS = 6
 BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.*)$")
 NOTHING = re.compile(r"(?i)nothing\s+is\s+waiting")
 MARKUP = re.compile(r"[*`]+")  # not _: ids like SUPPORT_TRIGGERS keep it
@@ -39,7 +44,7 @@ def waiting_bullets(reply):
     lines = offers.visible_text(reply).splitlines()
     out, i = [], 0
     while i < len(lines):
-        if not HEADER.search(lines[i]) or BULLET.match(lines[i]):
+        if not HEADER_LINE.search(MARKUP.sub("", lines[i])) or BULLET.match(lines[i]):
             i += 1
             continue
         j = i + 1
@@ -60,13 +65,24 @@ def waiting_bullets(reply):
 
 def _probe(bullet):
     ws = offers.words(bullet)
-    return {"key": ws[:offers.KEY_WORDS], "numbers": {w for w in ws if offers.NUMBER.search(w)}}
+    return {"key": ws[:MATCH_WORDS], "numbers": {w for w in ws if offers.NUMBER.search(w)}}
 
 
-def problems(reply, state_text, own_name=None):
-    """[(bullet, why)] for every bullet that is not this session's own wait."""
+def _matches(p, row):
+    """Every number or #id of the bullet is in the row, and at least half of its first six
+    significant words are (a hand-written bullet rewords its row; a label like "P122:" counts)."""
+    have = set(offers.words(row))
+    if not p["numbers"] <= have:
+        return False
+    need = max(1, -(-len(p["key"]) // 2))
+    return sum(w in have for w in p["key"]) >= need
+
+
+def problems(reply, state_text, own_name=None, people=()):
+    """[(bullet, why)] for every bullet that is not this session's own wait. `people` are the
+    project's person names (state_answer.person_names), so a row owned by the person stays theirs."""
     import state_answer as sa
-    res = sa.classify(state_text, own_name)
+    res = sa.classify(state_text, own_name, people=people)
     own, other = res["waiting"], res["sent"] + res["handed"]
     out = []
     for b in waiting_bullets(reply):
@@ -75,9 +91,9 @@ def problems(reply, state_text, own_name=None):
         p = _probe(b)
         if not p["key"]:
             continue
-        if any(offers.matches(p, r) for r in own):
+        if any(_matches(p, r) for r in own):
             continue
-        hit = next((r for r in other if offers.matches(p, r)), None)
+        hit = next((r for r in other if _matches(p, r)), None)
         out.append((b, f"it is {hit[2:80]}, not a wait of this session" if hit
                     else "no resumes: row in the state file matches it"))
     return out
@@ -98,7 +114,8 @@ def check_reply(data, ctx):
         state = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    bad = problems(reply, state, rec.get("name"))
+    import state_answer as sa
+    bad = problems(reply, state, rec.get("name"), sa.person_names(data.get("cwd") or os.getcwd()))
     if not bad:
         return None
     listed = "; ".join(f'"{b[:100]}" ({why})' for b, why in bad[:3])
