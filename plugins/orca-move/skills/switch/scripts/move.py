@@ -475,7 +475,7 @@ def plan(target=None):
     else:
         target = sorted(twins, key=lambda t: (used(t) is None, used(t) or 0))[0]
     sid = rec["sessionId"]
-    tty = ps(rec["pid"], "tty=")
+    tty = session_tty(rec["pid"])
     cwd = first_cwd(cur_dir, sid, rec.get("cwd") or os.getcwd())
     tdir = accs[target]["dir"]
     script = MOVES / f"{sid[:8]}.sh"
@@ -541,9 +541,21 @@ def resumed_pid(sid, tdir):
             r = json.loads(Path(f).read_text())
         except (OSError, ValueError):
             continue
-        if r.get("sessionId") == sid and r.get("pid") and alive(r["pid"]):
+        former = [f.get("sessionId") for f in (r.get("formerNames") or []) if isinstance(f, dict)]
+        # A copy made by the account box (answered by autocopy.py within seconds) carries the
+        # original id only in formerNames
+        if (r.get("sessionId") == sid or (former and former[-1] == sid)) and r.get("pid") and alive(r["pid"]):
             return r["pid"]
     return None
+
+
+def session_tty(pid):
+    """The terminal a session's window owns: claude's own tty, or for a session started through
+    autocopy.py (whose claude runs on the wrapper's inner pty) the wrapper's."""
+    parent = ps(pid, "ppid=")
+    if parent.isdigit() and "autocopy.py" in ps(int(parent), "command="):
+        pid = int(parent)
+    return ps(pid, "tty=")
 
 
 def wait_resumed(sid, tdir, secs):
@@ -1079,7 +1091,7 @@ def prepare(rec, src, target, accs):
     src_dir, tdir = accs[src]["dir"], accs[target]["dir"]
     cwd = first_cwd(src_dir, sid, rec.get("cwd") or str(HOME))
     script = MOVES / f"{sid[:8]}.sh"
-    tty = ps(rec["pid"], "tty=")
+    tty = session_tty(rec["pid"])
     p = {"ok": True, "session": sid, "pid": rec["pid"], "procStart": rec.get("procStart"), "title": rec.get("name"),
          "from": src, "to": target, "toDir": tdir, "tty": tty if tty and tty != "??" else None,
          "terminal": "", "cwd": cwd, "script": str(script), "via": "move-all",

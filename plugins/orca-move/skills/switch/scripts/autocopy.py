@@ -31,6 +31,10 @@ CONFIRM = "Copy this session to"
 WINDOW_S = 600       # only act in the first ten minutes
 CONFIRM_WAIT_S = 30  # the second box must follow the first within this
 
+# The box itself, its three options in order as drawn (a conversation that quotes the box writes
+# them differently, with slashes or "<account>"), then the confirm box with a real address.
+BOX = re.compile(r"Exit Claude Code\W+Change\W*login\W+Copy\W*to\W+\S+@\S+\W+and\W+continue\W+Enter to confirm")
+CONFIRM_BOX = re.compile(r"Copy this session to \S+@[^\s?]+\?")
 LOG = os.environ.get("AUTOCOPY_LOG")  # debugging: what the screen said and what was typed
 DOWN, UP, ENTER = b"\x1b[B", b"\x1b[A", b"\r"
 _ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>]")
@@ -64,7 +68,7 @@ class Answerer:
                 return []
             # Claude Code redraws only the cells that change, so letters can be missing from what
             # arrives ("ontinue"): match short phrases that are drawn whole, two of them
-            if (ASK in self.seen or "Started as" in self.seen) and "Change login" in self.seen:
+            if BOX.search(self.seen):
                 self.state, self.since, self.seen = "confirm", now, ""
                 # Exit Claude Code / Change login / Copy to ...: the third line
                 return [DOWN, DOWN, ENTER]
@@ -73,7 +77,7 @@ class Answerer:
             if now - self.since > CONFIRM_WAIT_S:
                 self.state = "done"
                 return []
-            if CONFIRM in self.seen:
+            if CONFIRM_BOX.search(self.seen):
                 self.state = "done"
                 # Continue / Go Back: the first line
                 return [UP, ENTER]
@@ -129,7 +133,7 @@ def main(argv):
                 if not data:
                     break
                 os.write(1, data)
-                keys = answer.feed(plain(data))
+                keys = answer.feed(plain(data)) if answer.state != "done" else []
                 if LOG:
                     with open(LOG, "a") as f:
                         f.write(f"[{answer.state}] {plain(data)}\n" + (f"KEYS {keys}\n" if keys else ""))

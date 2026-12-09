@@ -35,9 +35,19 @@ class Answer(unittest.TestCase):
     def test_letters_dropped_by_partial_redraws(self):
         a = autocopy.Answerer(now=0)
         a.feed("This session belongs to another account Started as", now=1)
-        self.assertTrue(a.feed("Change login ❯ Copy to x and continue", now=1))
-        self.assertEqual(a.feed("Copy this session to x? Continuing this onv rsatio ontinue G Back", now=2),
+        self.assertTrue(a.feed("ged in as x@y.com ❯ Exit Claude Code Change login Copy to x@y.com and continue Enter to confirm · Esc to exit", now=1))
+        self.assertEqual(a.feed("Copy this session to x@y.com? Continuing this onv rsatio ontinue G Back", now=2),
                          [autocopy.UP, autocopy.ENTER])
+
+    def test_a_conversation_quoting_the_box_does_not_trigger(self):
+        a = autocopy.Answerer(now=0)
+        quotes = ['Claude Code asks "This session belongs to another account: Exit / Change login / Copy to <account>'
+                  ' and continue" at the first message', "options are Exit Claude Code, Change login, Copy to <account>"
+                  " and continue", 'then "Copy this session to <account>?" Continue / Go Back']
+        for q in quotes:
+            self.assertEqual(a.feed(q, now=1), [])
+        self.assertEqual(a.state, "watch")
+        self.assertTrue(a.feed(autocopy.plain(ASK.encode()), now=2))  # the real box still gets its answer
 
     def test_nothing_after_ten_minutes(self):
         a = autocopy.Answerer(now=0)
