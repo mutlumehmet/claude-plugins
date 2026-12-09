@@ -266,7 +266,9 @@ the flag out keeps the inherited model.
 
 Pick `<N>` as the next number no live session and no orders entry uses, across every fleet of the
 project (lane numbers stay unique project wide, so `Lane 38` is always one lane). With several
-fleets, claim it first: `fleets.py claim lane <N> --by "<your name>" --fleet <id>`. Write the brief
+fleets, claim it first: `fleets.py claim lane <N> --by "<your name>" --fleet <id>`. `successor.py`
+claims it too and refuses (exit 4) a new lane whose number another lane holds: pick the next free
+number, never reuse one. Write the brief
 first from `templates/brief.md` (what to build, its Done when list, the rules that bind it, where
 to report). When the lane's job is a skill or plugin edit, fill the brief's `## Promise` slot: the
 person's words (with the time) and the reply you gave them, then every existing line in that plugin
