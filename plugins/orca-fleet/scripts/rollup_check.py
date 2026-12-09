@@ -4,8 +4,10 @@
 Run by stop_checks.py (check "seats") for a session whose role is `admiral`. A reply is a roll-up
 when the turn was started by the roll-up prompt (the cron's `/orca-fleet:admiral rollup`, stored
 as a command message followed by the skill body ending `ARGUMENTS: rollup`, or the words "admiral
-rollup") or the reply carries a `SEATS <n> <hash>` line. A typed prompt saying "roll-up" counts too, and so
-does a reply with a hand-written seat summary (a line naming seats with two or more percentages).
+rollup") or the reply carries a `SEATS <n> <hash>` line. A typed prompt that starts as a roll-up request
+("rollup", "admiral rollup", "full roll-up ...") counts too, and so does a reply with a hand-written
+seat line (a line starting "Seats:" that names two or more accounts with a number, the shape of the
+Admiral's old ROLLUP state rows). The state file itself is not read.
 A turn ends at a Stop that went through (a `stop_hook_summary` with no Stop check error); a peer
 message, task notification or compaction summary never starts a roll-up by its words. It blocks unless:
 
@@ -45,11 +47,14 @@ INVOKE = re.compile(r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S*python3?\S*\s+(?:-I\s+)?)?\
                     re.S)
 ORDER_LINE = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?(order|reason)\b", re.I)
 ROLLUP_PROMPT = re.compile(
-    r"\broll-?up\b"  # a typed prompt asking for one ("admiral rollup", "full roll-up please")
+    r"\A\s*(?:/?\S*admiral\s+|full\s+)?roll-?up\b"  # a typed prompt that IS a roll-up request: its first words
     r"|<command-name>/?(?:[\w-]+:)?admiral</command-name>\s*<command-args>\s*rollup\b",  # the cron's command
-    re.I | re.M)
+    re.I)
 META_ROLLUP = re.compile(r"^ARGUMENTS:\s*rollup\b", re.I | re.M)  # the skill body after the cron's command
-SEAT_SUMMARY = re.compile(r"\bseats?\b[^\n]*?\d{1,3}\s?%[^\n]*?\d{1,3}\s?%", re.I)  # "Seats: worke 17%, work 91%"
+# A hand-written seat line, the shape of the Admiral's old ROLLUP state rows: a line that starts with
+# "Seats:" and names two or more accounts with a number, e.g. "Seats: worke 17% 7d, work 91, workb 81".
+SEAT_SUMMARY = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?seats(?:\*\*)?\s*:(?:\*\*)?(?:[^\n]*?\b[a-z][\w()-]*\s+\d{1,3}\b%?){2}",
+                          re.I | re.M)
 NOT_A_PROMPT = ("<cross-session-message", "<task-notification", "<system-reminder", "[SYSTEM NOTIFICATION")
 
 
@@ -223,8 +228,8 @@ def check(reply, run):
 
 def is_rollup(reply, prompt):
     """A roll-up turn: started by the roll-up prompt, or a reply that carries a seat block header or
-    a hand-written seat summary (a line naming seats with two or more percentages, the shape the
-    Admiral's ROLLUP state rows used: "Seats: worke 17% 7d, workc 75%")."""
+    a hand-written seat line ("Seats: worke 17% 7d, work 91, workb 81", the shape the Admiral's
+    ROLLUP state rows used)."""
     reply = reply or ""
     return bool(ROLLUP_PROMPT.search(prompt or "") or HEAD.search(reply) or SEAT_SUMMARY.search(reply))
 
