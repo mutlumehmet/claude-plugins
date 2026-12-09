@@ -350,7 +350,13 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     ac = trial_autocompact(sid, name, cwd)
     if ac:
         flag += f"--autocompact {ac} "
-    return f"{pre}cd {shlex.quote(cwd)} && {env} && exec claude {flag}--resume {sid} '/orca-move:after-move'\n"
+    # The resume opens on another seat, so Claude Code asks "This session belongs to another account"
+    # at the first message; autocopy.py answers "Copy to <account> and continue" (Mehmet, 9 Dec
+    # 2026). Config `auto_copy: false` leaves the box to the person.
+    run = "claude"
+    if str(read_config().get("auto_copy", "true")).lower() not in off:
+        run = f"python3 -I {shlex.quote(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'autocopy.py'))} claude"
+    return f"{pre}cd {shlex.quote(cwd)} && {env} && exec {run} {flag}--resume {sid} '/orca-move:after-move'\n"
 
 
 def alive(pid, proc_start=None):
