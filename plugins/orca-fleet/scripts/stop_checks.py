@@ -19,8 +19,10 @@ Checks, in order (the first that fails blocks the stop):
    a fleet config.
 8. freshness Ack: after the freshness hook told the session that a plugin or a rules file changed,
    the reply carries a line starting "Ack:" naming it (freshness.py); every role.
+9. seats: an Admiral roll-up carries the block of a fresh, unpiped `successor.py --seats --rollup`
+   run whole, and an Order or Reason line for each of its ACTION lines (rollup_check.py); admiral only.
 More checks are added to CHECKS; they share the budget. Order: state, offers, waiting list, system
-first, not live, back-links, local link, freshness Ack.
+first, not live, back-links, local link, freshness Ack, seats.
 
 Budget: at most MAX_BLOCKS blocks in a row. Claude Code sets `stop_hook_active` on a stop that
 follows a block; a stop without it starts the count again. When the budget is spent the stop goes
@@ -149,9 +151,14 @@ def check_freshness(data, ctx):
     return freshness.check_reply(data, ctx)
 
 
+def check_seats(data, ctx):
+    import rollup_check
+    return rollup_check.check_reply(data, ctx)
+
+
 CHECKS = (("state", check_state), ("offers", check_offers), ("waiting list", check_waiting_list),
           ("system first", check_system_first), ("not live", check_not_live), ("back-links", check_backlinks),
-          ("local link", check_local_link), ("freshness Ack", check_freshness))
+          ("local link", check_local_link), ("freshness Ack", check_freshness), ("seats", check_seats))
 
 
 def run(data):
