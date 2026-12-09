@@ -204,7 +204,17 @@ def session_name(rec, cfg_dir):
     """The session's real name, to pass with -n so the reopened session keeps it (Remote Control
     takes its title from -n first). The pid record's name counts only when a person or a flag set it
     (`nameSource` "user"); otherwise the transcript's last custom title. None for a session that only
-    ever had an automatic name, so it keeps getting one."""
+    ever had an automatic name, so it keeps getting one. A seat-move copy titled "(Branch)" or
+    "(Branch N)" whose orca-fleet record carries the name it took over (`copiedFrom`) moves under
+    that name."""
+    if _BRANCH_TAIL.search(rec.get("name") or ""):
+        try:
+            with open(os.path.join(os.path.expanduser(RECORDS), os.path.basename(rec.get("sessionId") or "") + ".json")) as f:
+                orca = json.load(f)
+            if isinstance(orca, dict) and orca.get("copiedFrom") and clean_name(orca.get("name")):
+                return clean_name(orca["name"])
+        except (OSError, ValueError):
+            pass
     if rec.get("nameSource") == "user" and clean_name(rec.get("name")):
         custom = clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
         # A sleeping orchestrator's mark lives only in the transcript: keep it across the move
@@ -221,6 +231,7 @@ RECORDS = "~/.config/orca-strator/records"
 _NAME = re.compile(r"^\s*(?P<base>[^#\u00b7]*?)\s*(?:#\s*(?P<n>\d+)\s*)?(?:\u00b7\s*(?P<label>.*?))?\s*$")
 _ORCH = re.compile(r"^Orchestrator\s+(?P<fleet>[a-z][a-z0-9-]*)$")
 _SLEEP_TAIL = re.compile(r"(\s*\U0001F4A4)+\s*$")  # orca-fleet's sleep mark at the end of a title
+_BRANCH_TAIL = re.compile(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$")  # Claude Code's title for a copied session
 
 
 def _record(sid):
@@ -313,8 +324,8 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     `name` goes in as `-n <name>` and as `--remote-control <name>`, so the reopened session keeps its
     title in the terminal, the resume picker and the Remote Control list: with Remote Control on by
     the account setting, `-n` alone left the list showing an automatic host name. Config
-    `remote_control_name: false` leaves the named flag out (then only an old `--remote-control`
-    process gets it back)."""
+    `remote_control_name: false` leaves the name out of the flag (a bare `--remote-control` stays);
+    config `remote_control: false` leaves the flag out unless the old process had it."""
     env = "unset CLAUDE_CONFIG_DIR" if tdir == real("~/.claude") else f"export CLAUDE_CONFIG_DIR={shlex.quote(tdir)}"
     pre = ""
     ef = read_config().get("resume_env_file")
@@ -325,10 +336,15 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     name = clean_name(name)
     if name:
         flag += f"-n {shlex.quote(name)} "
-    name_rc = str(read_config().get("remote_control_name", "true")).lower() not in ("false", "no", "off", "0")
-    if name and (remote_control or name_rc):
+    off = ("false", "no", "off", "0")
+    name_rc = str(read_config().get("remote_control_name", "true")).lower() not in off
+    # Every resume carries Remote Control unless config `remote_control: false`: a session resumed
+    # without the flag (an unnamed one, or one whose old process lacked it) dropped out of the
+    # Remote Control list even with the account setting on (9 Dec 2026, two sessions).
+    rc_on = remote_control or str(read_config().get("remote_control", "true")).lower() not in off
+    if name and rc_on and (remote_control or name_rc):
         flag += f"--remote-control {shlex.quote(name)} "
-    elif remote_control:
+    elif rc_on:
         flag += "--remote-control "
     ac = trial_autocompact(sid, name, cwd)
     if ac:

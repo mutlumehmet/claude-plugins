@@ -16,6 +16,7 @@ It finds this session from its own process ancestors and the pid records at
 import argparse
 import glob
 import json
+import re
 import os
 import subprocess
 import sys
@@ -25,6 +26,7 @@ from pathlib import Path
 
 KINDS = ("orchestrator", "parent", "independent", "admiral")
 REPORTING_DIR = Path("~/.config/orca-strator/reporting").expanduser()
+RECORDS_DIR = Path("~/.config/orca-strator/records").expanduser()  # session_record.RECORDS_DIR (no import: it imports names)
 
 
 def ancestors():
@@ -71,8 +73,17 @@ def this_session():
 
 def identity(rec):
     sock = rec.get("messagingSocketPath")
+    name = rec.get("name")
+    if name and re.search(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$", name):
+        # A copy made by a seat move: the orca record carries the fleet name the copy took over.
+        try:
+            kept = json.loads((RECORDS_DIR / f"{os.path.basename(rec['sessionId'])}.json").read_text())
+            if kept.get("copiedFrom") and kept.get("name"):
+                name = kept["name"]
+        except (OSError, ValueError, KeyError):
+            pass
     return {
-        "name": rec.get("name") or Path(rec.get("cwd") or "untitled").name,
+        "name": name or Path(rec.get("cwd") or "untitled").name,
         "address": f"uds:{sock}" if sock else None,
         "sessionId": rec["sessionId"],
     }

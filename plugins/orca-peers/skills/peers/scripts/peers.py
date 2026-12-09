@@ -329,7 +329,28 @@ def first_prompt(path):
     return None
 
 
+BRANCH_TITLE = re.compile(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$")
+ORCA_RECORDS = os.path.expanduser("~/.config/orca-strator/records")
+
+
+def kept_name(rec, title):
+    """A seat move that went through "Copy to <account> and continue" leaves an automatic
+    "(Branch)" title; orca-fleet records the fleet name the copy took over (copiedFrom). Show that."""
+    if not title or not BRANCH_TITLE.search(title) or not rec.get("sessionId"):
+        return title
+    try:
+        with open(os.path.join(ORCA_RECORDS, os.path.basename(rec["sessionId"]) + ".json")) as f:
+            orca = json.load(f)
+    except (OSError, ValueError):
+        return title
+    return orca["name"] if isinstance(orca, dict) and orca.get("copiedFrom") and orca.get("name") else title
+
+
 def title_for(cfg, rec, path):
+    return kept_name(rec, _title_for(cfg, rec, path))
+
+
+def _title_for(cfg, rec, path):
     if path:
         custom = last_value(path, TITLE_KEYS[0])
         if custom:

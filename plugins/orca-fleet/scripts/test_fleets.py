@@ -43,6 +43,25 @@ class Fleets(unittest.TestCase):
         self.assertEqual(self.run_it("register", "orchestrator", "--fleet", "v1", "--takeover", session="new")[0], 0)
         self.assertEqual(self.run_it("lock", "release", "--by", "v1 orchestrator #27", session="new")[0], 0)
 
+    def test_seat_move_copy_keeps_the_fleet_asleep(self):
+        recs = tempfile.mkdtemp()
+        with open(os.path.join(recs, "o1-copy.json"), "w") as f:
+            json.dump({"sessionId": "o1-copy", "copiedFrom": "o1"}, f)
+        self.run_it("register", "orchestrator", "--fleet", "v1", session="o1")
+        self.run_it("sleep", "--fleet", "v1", session="o1")
+        old = os.environ.get("ORCA_RECORDS_DIR")
+        os.environ["ORCA_RECORDS_DIR"] = recs
+        try:
+            code, out = self.run_it("register", "orchestrator", "--fleet", "v1", "--takeover", session="o1-copy")
+        finally:
+            if old is None:
+                os.environ.pop("ORCA_RECORDS_DIR", None)
+            else:
+                os.environ["ORCA_RECORDS_DIR"] = old
+        self.assertEqual(code, 0)
+        self.assertNotIn("awake now", out)
+        self.assertRegex(self.run_it("list", session="o1-copy")[1], r"v1\s+asleep\s")
+
     def test_numbers_compare_by_value(self):
         self.assertEqual(self.run_it("claim", "migration", "198", "--by", "A")[0], 0)
         code, out = self.run_it("claim", "migration", "0198", "--by", "B")

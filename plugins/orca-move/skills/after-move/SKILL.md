@@ -8,8 +8,18 @@ description: Finishes a move to another account after `/orca-move:switch` or `mo
 This session was just resumed in another account by `orca-move`. Its old process, crons and
 background jobs ended; its message address changed.
 
-1. Read `~/.config/orca-strator/moves/${CLAUDE_SESSION_ID}.md`. If there is no note, say this
-   session has no pending move and stop.
+1. Read `~/.config/orca-strator/moves/${CLAUDE_SESSION_ID}.md`. If there is no note, this session
+   may be a **copy**: when every seat is its own organization, Claude Code asks "This session belongs
+   to another account" at the first message after the resume, and "Copy to <account> and continue"
+   switches this same process to a NEW session id titled "<first prompt> (Branch)" or "(Branch N)".
+   Find the original id in this process's pid record, `$CLAUDE_CONFIG_DIR/sessions/<pid>.json`
+   (the one whose `sessionId` is `${CLAUDE_SESSION_ID}`): the last entry of `formerNames` holds the
+   old `sessionId` and name. Read `~/.config/orca-strator/moves/<that id>.md` instead, and use that id
+   wherever these steps say the note's session. orca-fleet (0.5.76 and later) carries the fleet name,
+   role, state file and reporting line over to the copy at this first prompt and says so in its
+   context; ask the person once to type `/rename <the old name>` in this window (a session cannot
+   rename itself) and say the old session id is closed. No note under either id: say this session
+   has no pending move and stop.
 2. **Verify the new seat** before anything else, because a session that arrives without its tools
    fails later in ways that look like other bugs:
    - **Account:** `$CLAUDE_CONFIG_DIR` (unset means `~/.claude`) is the target the note's title
@@ -50,6 +60,11 @@ background jobs ended; its message address changed.
    old process.
 4. **Background work:** start again each command under `## Background work`, in the background,
    the same way it ran before. Skip anything the note marks as finished.
+4b. **Remote Control:** check that this process was started with it:
+   `ps -o command= -p <this session's pid>` (the pid from step 5's record) must contain
+   `--remote-control`. If not, say so first in the report ("arrived without Remote Control: not in
+   the Remote Control list") and ask the person to type `/remote-control` in this window; the next
+   move adds the flag by itself.
 5. **New address:** find this session's own address: the `messagingSocketPath` in
    `$CLAUDE_CONFIG_DIR/sessions/<pid>.json` (or `~/.claude/sessions/` when the variable is
    unset) whose `sessionId` is `${CLAUDE_SESSION_ID}`, written as `uds:<path>`. `/orca-peers:peers`

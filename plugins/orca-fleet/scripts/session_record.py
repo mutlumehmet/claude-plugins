@@ -59,6 +59,68 @@ def save(rec):
     return rec
 
 
+BRANCH_TITLE = re.compile(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$")  # the title Claude Code gives a copied session: "(Branch)", "(Branch 4)"
+COPY_VIAS = ("branch", "fork")
+
+
+def is_branch_title(name):
+    """True for an automatic copy title ("<first prompt> (Branch 4)"), never a name a person or a flag set."""
+    return bool(name and BRANCH_TITLE.search(name))
+
+
+def copied_from(transcript_path):
+    """The session id this session was copied from, or None.
+
+    A resume under another account (each seat its own organization) offers "Copy to <account> and
+    continue", which starts a new session id; Claude Code copies the history, then writes a
+    `derived-from` row naming the original with via "branch" (or "fork" for --fork-session), so the
+    row sits after the copied history, not at the top. The whole file is searched for the marker
+    (a byte search, about 20 ms for 6 MB); the last copy entry of the last such row counts."""
+    try:
+        with open(transcript_path, "rb") as f:
+            data = f.read()
+    except (OSError, TypeError):
+        return None
+    found, at = None, data.find(b'"derived-from"')
+    while at != -1:
+        start = data.rfind(b"\n", 0, at) + 1
+        end = data.find(b"\n", at)
+        end = len(data) if end == -1 else end
+        try:
+            row = json.loads(data[start:end])
+        except ValueError:
+            row = {}
+        if isinstance(row, dict) and row.get("type") == "derived-from":
+            for s_ in row.get("sessions") or []:
+                if isinstance(s_, dict) and s_.get("via") in COPY_VIAS and s_.get("id") \
+                        and s_["id"] != row.get("sessionId"):
+                    found = s_["id"]
+        at = data.find(b'"derived-from"', end)
+    return found
+
+
+def owner_of(transcript_path, session_id):
+    """The account id of the newest `session-owner` row written for that session id, or None."""
+    try:
+        with open(transcript_path, "rb") as f:
+            data = f.read()
+    except (OSError, TypeError):
+        return None
+    found, at = None, data.find(b'"session-owner"')
+    while at != -1:
+        start = data.rfind(b"\n", 0, at) + 1
+        end = data.find(b"\n", at)
+        end = len(data) if end == -1 else end
+        try:
+            row = json.loads(data[start:end])
+        except ValueError:
+            row = {}
+        if isinstance(row, dict) and row.get("type") == "session-owner" and row.get("sessionId") == session_id:
+            found = row.get("accountUuid") or found
+        at = data.find(b'"session-owner"', end)
+    return found
+
+
 def update(session_id, **fields):
     rec = load(session_id)
     rec.update(fields)
