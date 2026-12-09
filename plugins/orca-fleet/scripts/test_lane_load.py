@@ -20,8 +20,12 @@ SHA_B = "0f1e2d3c4b5a69780f1e2d3c4b5a69780f1e2d3c"
 
 
 class FakeGit:
-    def __init__(self, heads=(), changed=None, commits=()):
+    def __init__(self, heads=(), changed=None, commits=(), base_files=()):
         self._heads, self._changed, self._commits = list(heads), dict(changed or {}), set(commits)
+        self._base = list(base_files)
+
+    def base_files(self):
+        return self._base
 
     def heads(self):
         return [("f" * 40, "main")] + self._heads
@@ -140,6 +144,19 @@ class LaneLoad(unittest.TestCase):
             self.assertNotIn(f"ABANDONED CLAIM migration {v.strip()}", text)
         self.assertNotIn("ABANDONED CLAIM lane", text)
 
+    def test_merged_claim_is_not_abandoned(self):
+        root, cfg = project("")
+        now = time.time()
+        claims = {"migration": {"0247": {"by": "Lane 3", "at": now - 50 * 3600},
+                                "0248": {"by": "Lane 4", "at": now - 50 * 3600},
+                                "200": {"by": "Lane 5", "at": now - 50 * 3600}}}
+        git = FakeGit(base_files=["drizzle/migrations/0247_cols.sql", "drizzle/migrations/0200_x.sql", "drizzle/migrations/meta/_journal.json"])
+        lines, action = run(root, cfg, git, claims, now)
+        text = "\n".join(lines)
+        self.assertNotIn("0247", text)  # merged: reported nowhere
+        self.assertNotIn("migration 200 ", text)  # unpadded claim, padded file
+        self.assertIn("ABANDONED CLAIM migration 0248", text)
+
     def test_clean_fleet_exits_0(self):
         """End to end on a temp repo with a local bare origin: real git, no network."""
         env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t",
@@ -162,7 +179,7 @@ class LaneLoad(unittest.TestCase):
         g("add", "-A", cwd=str(root))
         g("commit", "-q", "-m", "a", cwd=str(root))
         g("push", "-q", "origin", "lane/IT-60-a", cwd=str(root))
-        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "lane_load.py"), "--project", str(root)],
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "lane_load.py"), "--project", str(root), "--fetch"],
                            capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Nothing needs action.", r.stdout)

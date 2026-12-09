@@ -55,8 +55,8 @@ migration). Give each its own fleet: add a `fleets` map to the config, start eac
   the open remote branches and flags overlaps to stack or wait on, lanes over their queue cap
   (`maxQueuedBuildsPerLane`, default 1), builds reported started with no receipt (branch and sha, or
   a plan path), unknown wait reasons and abandoned claims. Lane branches carry the item id
-  (`<prefix>/<item id>-<slug>`), and a hook holds a message or reply that says an item is started
-  with no receipt (at most twice per text).
+  (`<prefix>/<item id>-<slug>`), and a hook holds a lane's message or reply that reports its own build
+  started with no receipt (at most twice per text; quoted stage names and other roles are not read).
 - **The Admiral** starts and closes fleets, gives the person one hourly roll-up, runs the shared
   checker pool (it adds checkers when the ledger backs up, with no upper limit), breaks a stale lock,
   settles clashes and keeps the person's loops. It never builds and routes through the orchestrators.

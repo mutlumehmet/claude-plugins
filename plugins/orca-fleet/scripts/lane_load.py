@@ -19,8 +19,9 @@ Reads (all paths from `.claude/orca-strator.json`; the project is found as fleet
     A row reports a build started when it says started, building, in progress or on it.
   - the claims in fleets.py's claims.json (open `migration` claims).
   - git in `--checkout` (default: the project folder): `git ls-remote --heads origin` and
-    `git diff --name-only <base>...<branch head>` for every open remote branch (after one
-    `git fetch --quiet origin`, unless --no-fetch).
+    `git diff --name-only <base>...<branch head>` for every open remote branch, and
+    `git ls-tree -r --name-only <base>` for merged claims. No network writes by default: `--fetch`
+    runs one `git fetch --quiet origin` first.
 
 Config keys: `maxQueuedBuildsPerLane` (top level or per fleet, default 1), `singleWriter` (a list of
 {name, why}, top level or per fleet).
@@ -31,6 +32,8 @@ Output, per fleet:
   OVERLAP <item> <path> with <branch>                 decide: `stack on <branch>` or `waits: overlap with <branch>`
   UNKNOWN WAIT <item>: waits: <value>                 not one of the allowed reasons
   ABANDONED CLAIM <resource> <value> by <who>, <h>h old, no remote branch   (once, for the project)
+A claim is abandoned only when no remote branch carries it AND the base branch has no file whose
+name starts with its number; a merged claim is reported nowhere and needs no unclaim.
 Info lines (no action): `queued <lane>: ...`, `decided <item>: ...`, `no files: line <item>`,
 `not fetched <branch>`.
 
@@ -68,7 +71,7 @@ CLAIM_RESOURCES = ("migration",)
 # ---------- git (tests pass a fake with the same methods) ----------
 
 class Git:
-    def __init__(self, checkout, base="origin/main", fetch=True):
+    def __init__(self, checkout, base="origin/main", fetch=False):
         self.checkout, self.base = str(checkout), base
         if fetch:
             self._run("fetch", "--quiet", "origin")
@@ -91,6 +94,11 @@ class Git:
         """Files the branch head changes against the base, or None when the commit is not here."""
         code, out = self._run("diff", "--name-only", f"{self.base}...{sha}")
         return [l for l in out.splitlines() if l.strip()] if code == 0 else None
+
+    def base_files(self):
+        """Every file name on the base branch (for merged claims)."""
+        code, out = self._run("ls-tree", "-r", "--name-only", self.base)
+        return [l for l in out.splitlines() if l.strip()] if code == 0 else []
 
     def has_commit(self, sha):
         return self._run("cat-file", "-e", f"{sha}^{{commit}}")[0] == 0
@@ -246,6 +254,14 @@ def overlaps(files, changed):
     return hits
 
 
+def same_number(file_name, value):
+    """`0200_cols.sql` carries claim `200` and `0200`: compare the leading number by value."""
+    m = re.match(r"(\d+)", file_name)
+    if m and value.isdigit():
+        return int(m.group(1)) == int(value)
+    return file_name.startswith(value)
+
+
 def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"):
     """(lines, needs_action)."""
     now = now or time.time()
@@ -303,6 +319,7 @@ def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"
                 action = True
     for b in info_unfetched:
         lines.append(f"not fetched {b}")
+    merged_names = None
     for res, bucket in sorted((claims or {}).items()):
         if res not in CLAIM_RESOURCES:
             continue
@@ -313,7 +330,11 @@ def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"
             if age < ABANDON_HOURS:
                 continue
             backed = any(value in b for _, b in heads) or any(
-                os.path.basename(f).startswith(value) for c_ in changed.values() for f in c_)
+                same_number(os.path.basename(f), value) for c_ in changed.values() for f in c_)
+            if not backed:
+                if merged_names is None:
+                    merged_names = [os.path.basename(f) for f in git.base_files()]
+                backed = any(same_number(n, value) for n in merged_names)
             if not backed:
                 lines.append(f"ABANDONED CLAIM {res} {value} by {c.get('by')}, {int(age)}h old, no remote branch "
                              f"(fleets.py unclaim {res} {value})")
@@ -322,12 +343,15 @@ def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description="Lane load: queue caps, start receipts, files: overlaps with open "
+                                             "branches, wait reasons and abandoned claims, per fleet. Exit 1 when "
+                                             "anything needs action.")
     ap.add_argument("--project", help="the project folder (default: as fleets.py finds it)")
     ap.add_argument("--fleet", help="only this fleet")
     ap.add_argument("--checkout", help="the git checkout of the code repo (default: the project folder)")
     ap.add_argument("--base", default="origin/main", help="the default branch ref to diff against")
-    ap.add_argument("--no-fetch", action="store_true")
+    ap.add_argument("--fetch", action="store_true", help="run `git fetch --quiet origin` first (off by default)")
+    ap.add_argument("--no-fetch", action="store_true", help=argparse.SUPPRESS)  # the default since 0.5.78
     a = ap.parse_args(argv)
     root = fleets.command_project(a.project)
     if not fleets.has_config(root):
@@ -335,7 +359,7 @@ def main(argv=None):
         return 2
     cfg = fleets.project_config(root)
     claims = fleets.read(fleets.project_dir(root) / "claims.json", {})
-    git = Git(os.path.expanduser(a.checkout or root), a.base, fetch=not a.no_fetch)
+    git = Git(os.path.expanduser(a.checkout or root), a.base, fetch=a.fetch)
     lines, action = analyse(cfg, root, git, claims, only=a.fleet, base_branch=a.base.split("/", 1)[-1])
     print("\n".join(lines))
     print("ACTION NEEDED" if action else "Nothing needs action.")

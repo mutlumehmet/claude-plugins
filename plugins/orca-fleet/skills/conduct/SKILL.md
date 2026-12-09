@@ -282,8 +282,9 @@ deep behind one lane waits for nothing but that lane.
 
 **Started means a receipt.** Every lane branch carries its item id (`<prefix>/<item id>-<slug>`,
 join-lane). A lane reports a build started only with a receipt: a pushed branch and sha, or for
-plan-first work a plan file path or a validator run. A message or reply that says an item is
-started or building with none of these is held by a hook (at most twice per text). No receipt by
+plan-first work a plan file path or a validator run. A lane's message or reply that reports its
+own build started ("I'm building IT-14", "Started IT-14", "IT-14: building", "building now") with
+none of these is held by a hook (at most twice per text). No receipt by
 the next status round: you move the order in that same round and tell the lane afterwards (as for a
 waiting lane, below). Before moving, `lane_load.py` checks the remote for a branch with the item
 id in its name, or the branch or sha quoted in the lane's last receipt; an item with either is not

@@ -296,9 +296,11 @@ class Fleets(unittest.TestCase):
         self.assertIn("released", self.run_it("claims", "--all")[1])
         data = json.loads(self.run_it("claims", "--json", "--all")[1])
         self.assertTrue(data["migration"]["0198"]["releasedAt"])
-        # next ignores released ones; a released number no longer blocks a claim
+        # next never hands out a released (merged) number again; only an explicit claim retakes one
         self.assertEqual(self.run_it("next", "migration", "--floor", "197", "--by", "Lane 6", "--width", "4",
-                                     session="lane6")[1], "0198")
+                                     session="lane6")[1], "0201")
+        self.assertEqual(self.run_it("next", "migration", "--floor", "197", "--by", "Lane 8", "--width", "4",
+                                     session="lane8")[1], "0202")
         self.assertEqual(self.run_it("claim", "migration", "0199", "--by", "Lane 7", session="lane7")[0], 0)
 
     def test_list_empty_and_retire_unknown(self):

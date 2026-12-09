@@ -175,8 +175,8 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
 - **Started means a receipt.** Report a build as started only with a receipt: the pushed branch
   and its sha, or for plan-first work the plan file path or the validator run. Write the same in
   your state file's Work in flight row (`<item id> ... | started <UTC time> | <branch> <sha>`). A
-  hook holds a message or reply that says an item is started or building with none of these (at
-  most twice per text). Why: builds reported started with no branch looked the same as stalled
+  hook holds your message or reply that reports your build started ("I'm building IT-14",
+  "Started IT-14", "IT-14: building", "building now") with none of these (at most twice per text). Why: builds reported started with no branch looked the same as stalled
   ones, and the orchestrator could not tell which to move. If you find your order moved to another
   lane, stop that item and report what you had (branch, sha, what is done).
 - **Every order carries a `files:` line** (the paths or folders it expects to change). An order

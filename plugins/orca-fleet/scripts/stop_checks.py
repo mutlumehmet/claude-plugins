@@ -14,8 +14,8 @@ Checks, in order (the first that fails blocks the stop):
    line or a line starting "Not checked live" (live_claim.py); same roles as offers.
 6. back-links: a reply that reports `merged #N` is held while an item that PR names has no line
    about it in the project's item log (item_backlinks.py); same roles as offers.
-7. receipts: a reply that says an item is started or being built carries a receipt (a sha, a
-   branch or a plan path; item_backlinks.py, at most two holds per reply text); every fleet role.
+7. receipts: a lane's reply that reports its own build started carries a receipt (a sha, a
+   branch or a plan path; item_backlinks.py, at most two holds per reply text); lanes only.
 8. local link: a reply with a local address (localhost or 127.0.0.1 with a port) needs the project's
    `preview.open` command run in the last hour (local_link.py); every role, only in a project with
    a fleet config.

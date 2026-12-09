@@ -44,9 +44,11 @@ in a worktree of another repo still uses its project's lock), else the current f
 Never pipe `lock take` before `&&` (`lock take ... | tail -1 && merge`): the pipe hides the exit
 code and the merge runs without the lock. Run it on its own and check its exit code.
 
-`unclaim` keeps the row and records `releasedAt`, so the history stays; `claims` and `next` ignore
-released claims. Only the claimant session (by name when the claim recorded no session), the current
-orchestrator of the claim's fleet, or the Admiral may unclaim.
+`unclaim` keeps the row and records `releasedAt`, so the history stays. `claims` leaves released
+claims out (`--all` shows them); `next` still counts them, so a merged number is never handed out
+again, and only an explicit `claim` retakes a released one. Only the claimant session (by name when
+the claim recorded no session), the current orchestrator of the claim's fleet, or the Admiral may
+unclaim.
 
 `close` checks the caller: in a project with several fleets only the Admiral, or a registered
 orchestrator closing a session of its own fleet, may close; never this session, the Admiral, a
@@ -687,11 +689,11 @@ def cmd_next(d, a):
     with locked(d):
         data = read(d / "claims.json", {})
         bucket = data.setdefault(a.resource, {})
-        used = [int(v) for v in bucket if v.isdigit() and is_open(bucket[v])]
+        # Released claims count too: a merged migration's number must never be handed out again.
+        # Only an explicit `claim` may retake a released number.
+        used = [int(v) for v in bucket if v.isdigit()]
         n = max([a.floor] + used) + 1
         value = str(n).zfill(a.width) if a.width else str(n)
-        for v in same_values(bucket, value):  # a released claim of the same number gives way
-            del bucket[v]
         bucket[value] = {"by": a.by, "fleet": a.fleet, "at": now(), "session": (me() or {}).get("sessionId")}
         write(d / "claims.json", data)
     print(value)
