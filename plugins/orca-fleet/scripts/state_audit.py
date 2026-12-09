@@ -23,8 +23,9 @@ were really asks as missing.
 Hand-typed times: a row of the state file (outside `<!-- -->` comments) with an approximate clock
 time such as `~10:25` or `~ 18:35` is listed as HAND-TYPED TIME and counts like a missing message
 (exit 1, no --mark). Only rows written after the check first met the file count: its first run
-records the rows already there (`~/.config/orca-strator/hand-typed-baseline/`), so history never
-fails a handover. A decimal or a duration (`~0.07 s`, `~4h45`) is not a clock time. Times come from the clock: `date -u +%FT%TZ`, or a timestamp a tool printed.
+records the rows already there, by their exact text (`~/.config/orca-strator/hand-typed-baseline/`),
+so history as it stands never fails a handover; an old row edited later counts as new, and a new
+state file's rows are judged from its second audit on. A decimal or a duration (`~0.07 s`, `~4h45`, `~1:30 h`) is not a clock time. Times come from the clock: `date -u +%FT%TZ`, or a timestamp a tool printed.
 Why: on 9 Dec 2026 an orchestrator wrote "~10:25" for an event at 09:26:25Z and the Admiral wrote
 "~18:35" for a commit made at 17:35; both were typed from memory. A row that cannot get its real
 time says "time not recorded" instead.
@@ -66,7 +67,7 @@ def windows(rec, since):
     return out
 
 
-APPROX_TIME = re.compile(r"(?<![\w~])~\s?(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])")
+APPROX_TIME = re.compile(r"(?<![\w~])~\s?(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])(?!\s?(?:h|hr|hrs|hours?|min|mins|minutes?)\b)")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 

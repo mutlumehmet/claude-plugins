@@ -272,7 +272,7 @@ class HandTypedTime(unittest.TestCase):
     def test_finds_approx_times_outside_comments(self):
         text = ("# State\n<!-- - row | ~10:25 -->\n- done | 2026-12-09T09:26:25Z\n- event | ~10:25 UTC\n"
                 "- commit at ~ 18:35\n- size ~12 rows\n- took ~0.07 s, ~1.75 MB, ~10.25%\n- ran ~4h45\n"
-                "- not a time ~25:10 or ~10:75\n- at ~9:05\n")
+                "- not a time ~25:10 or ~10:75\n- at ~9:05\n- lasted ~1:30 h, ~0:45 min\n")
         found = [n for n, _ in state_audit.hand_typed_times(text)]
         self.assertEqual(found, [4, 5, 10])
 
