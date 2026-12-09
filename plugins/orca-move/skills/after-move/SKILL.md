@@ -17,9 +17,13 @@ background jobs ended; its message address changed.
    old `sessionId` and name. Read `~/.config/orca-strator/moves/<that id>.md` instead, and use that id
    wherever these steps say the note's session. orca-fleet (0.5.76 and later) carries the fleet name,
    role, state file and reporting line over to the copy at this first prompt and says so in its
-   context; ask the person once to type `/rename <the old name>` in this window (a session cannot
-   rename itself) and say the old session id is closed. No note under either id: say this session
+   context; step 4b restores the name and the Remote Control link by itself; say the old session id is closed. No note under either id: say this session
    has no pending move and stop.
+   When the note has `## Saved before the move`, read it now: it names the state file and its last
+   commit. If it says UNCOMMITTED CHANGES, or no state file was recorded, read the whole state file
+   and then the end of the transcript, and write back into the state file any open ask, waited yes,
+   piece of work in flight, unconfirmed send, lock or background wait it is missing, then commit
+   it, before acting on anything. Take back or release each lock or claim it lists.
 2. **Verify the new seat** before anything else, because a session that arrives without its tools
    fails later in ways that look like other bugs:
    - **Account:** `$CLAUDE_CONFIG_DIR` (unset means `~/.claude`) is the target the note's title
@@ -58,13 +62,16 @@ background jobs ended; its message address changed.
    When the project config has `jobRegistry`, update the registry row of each cron you recreated
    (new cron id, this session's name and seat, last checked), because the old ids died with the
    old process.
-4. **Background work:** start again each command under `## Background work`, in the background,
-   the same way it ran before. Skip anything the note marks as finished.
-4b. **Remote Control:** check that this process was started with it:
-   `ps -o command= -p <this session's pid>` (the pid from step 5's record) must contain
-   `--remote-control`. If not, say so first in the report ("arrived without Remote Control: not in
-   the Remote Control list") and ask the person to type `/remote-control` in this window; the next
-   move adds the flag by itself.
+4. **Background work:** start again each command under `## Background work` and under
+   `## Background work stopped for the move` (written by the Stop hook as the session stopped its
+   tasks before exiting), in the background, the same way it ran before. Skip anything the note
+   marks as finished and anything no longer needed (a CI wait for a run that has ended).
+4b. **Remote Control and name:** run `python3 -I <this plugin>/skills/switch/scripts/move.py relink`.
+   A session resumed through the "Copy to <account> and continue" box comes back with no Remote
+   Control link and a "(Branch N)" name; relink asks the orca-move mod to run `/rename <name>` and
+   `/remote-control <name>` in this session once the turn ends (no prompt). It checks the live link (the pid record's `bridgeSessionId`), not the start flag, so a session started without `--remote-control` is relinked the same way. Put its line in the
+   report only when it asked for something; if the mod is not loaded it prints the one exact
+   command for the person to type.
 5. **New address:** find this session's own address: the `messagingSocketPath` in
    `$CLAUDE_CONFIG_DIR/sessions/<pid>.json` (or `~/.claude/sessions/` when the variable is
    unset) whose `sessionId` is `${CLAUDE_SESSION_ID}`, written as `uds:<path>`. `/orca-peers:peers`
@@ -79,7 +86,7 @@ background jobs ended; its message address changed.
    <this session's title> moved to <account>. New address: uds:/tmp/cc-socks/<pid>.sock
    ```
 7. Rename the note to `<session id>.done.md` (keep it as the record), delete
-   `~/.config/orca-strator/moves/<first 8 of the id>.sh`, `.json` and `.exit` if present.
+   `~/.config/orca-strator/moves/<first 8 of the id>.sh`, `.json`, `.exit`, `.stopblocks`, `.bg` and `.rc` if present (an empty `.rc` means the mod already ran it).
 8. Report in two or three lines: any gap from step 2 first, then the account it now runs in, what
    was restored, who was told, and what it is still waiting on (from `## Waiting on`). For each
    piece of work in `## Waiting on` that was sent to another session with no "taken" reply, ask

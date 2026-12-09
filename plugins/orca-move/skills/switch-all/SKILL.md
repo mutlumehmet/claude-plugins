@@ -1,6 +1,6 @@
 ---
 name: switch-all
-description: Moves every live Claude Code session of this account to a twin account, for example when the whole account nears or hits its limit. It checks the target seat first (preflight: logins, MCP servers, trust, Chrome), shows what `move.py move-all` would do and hands the person one `!` line that ends each session and reopens it in a new Terminal window in seconds, even sessions already out of quota, with waiting sessions asking their question again; asking each session to run `/orca-move:switch` itself stays as the fallback. Use whenever the user says "switch all", "move every session", "move all sessions to <account>", "the account is at the limit, move everyone", or sessions are stuck at a usage limit.
+description: Moves every live Claude Code session of this account to a twin account, for example when the whole account nears or hits its limit. It checks the target seat first (preflight: logins, MCP servers, trust, Chrome), shows what `move.py move-all` would do and, once the person has said to move (or a standing rule says sessions may be moved), runs it itself: it ends each session and reopens it in a new Terminal window in seconds, even sessions already out of quota, with waiting sessions asking their question again; asking each session to run `/orca-move:switch` itself stays as the fallback. Use whenever the user says "switch all", "move every session", "move all sessions to <account>", "the account is at the limit, move everyone", or sessions are stuck at a usage limit.
 argument-hint: "[account]"
 ---
 
@@ -9,13 +9,16 @@ argument-hint: "[account]"
 The fast way is `move-all`: it ends each session's process from outside and opens a new Terminal
 window that resumes it on the target, so a session does not need a model turn to leave. That is
 what makes it work for sessions that are already out of quota, which cannot run
-`/orca-move:switch` themselves. It ends other sessions' processes, so the person runs it, not this
-session.
+`/orca-move:switch` themselves. It ends other sessions' processes, so this session runs it only
+after the person has said to move them, in this session or as a standing rule in the project's
+rules file. Then it runs it itself: never hand the person a `!` line to paste, and never ask
+"move or skip?" window by window. Only what a person alone can do (a sign-in on the target seat, a
+"Copy to <account> and continue" prompt) is left to them.
 
 Script: `python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/switch/scripts/move.py"`
 
 The order matters: a seat that is not ready makes every session arrive without its tools, and a
-move cannot be undone cheaply. So: preflight, dry run, one `!` line, verify, then this session.
+move cannot be undone cheaply. So: preflight, dry run, run it, verify, then this session.
 
 1. **Plan:** run `move.py plan $ARGUMENTS` for the target (the account named, or the twin with most
    room). Stop if it refuses.
@@ -37,14 +40,18 @@ move cannot be undone cheaply. So: preflight, dry run, one `!` line, verify, the
    - waiting on a permission prompt: not ended without `--force`.
 
    Add `--assume-limited` when the account is out of quota but orca-quota has no fresh reading.
-4. **Hand over one line:** give the person the command without `--dry-run`, with `!` in front so
-   it runs in this session's shell, for example:
+4. **Run it:** with the person's say-so to move (their words in this session, or a standing rule
+   in the project's rules file), run the command without `--dry-run` yourself:
 
    ```
-   ! python3 -I "<the resolved CLAUDE_PLUGIN_ROOT>/skills/switch/scripts/move.py" move-all <target>
+   python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/switch/scripts/move.py" move-all <target>
    ```
 
-   Write out the real path, since `${CLAUDE_PLUGIN_ROOT}` is not set in the person's shell.
+   Without that say-so, ask once for the whole move (not per session), then run it. Each moved
+   session saves its state the same way a self move does (`switch`, "Save everything first"):
+   `move-all` writes its note from the transcript, so before running it, message every orchestrator
+   whose sessions move to bring its state file up to date and commit it, and wait for "saved" (at
+   most `--wait` seconds; a session that does not answer is moved anyway and named in the report).
 5. **Verify:** read the output (one line per session, then "running on <target>" or "NOT SEEN"
    for each window it opened). Run `/orca-peers:peers`: every moved session should be on the
    target, and the ones that were waiting should show waiting again once they re-asked. List the

@@ -9,7 +9,7 @@ When one Claude account nears its usage limit, this moves a live session (or all
 | Skill | What it does |
 |---|---|
 | [`switch`](skills/switch) | Checks the target seat, then moves this session to a twin account |
-| [`switch-all`](skills/switch-all) | Preflight, dry run, then moves every session of this account at once with `move-all` (one `!` line), this one last |
+| [`switch-all`](skills/switch-all) | Preflight, dry run, then moves every session of this account at once with `move-all` (run by the session once you have said to move), this one last |
 | [`after-move`](skills/after-move) | Runs in the resumed session: checks its tools arrived, restores crons and background work, announces the new address, asks again a question the move closed |
 
 It also holds one small mod: the part of a move that has to happen inside Claude Code. When `switch` asks for it, the mod runs `/exit` through Claude Code itself once the session is idle, and only while the prompt box is empty. Nothing is ever typed into a Claude prompt.
@@ -21,23 +21,26 @@ It also holds one small mod: the part of a move that has to happen inside Claude
 3. It messages the sessions it works with (the orchestrator, lanes, checkers) that it is moving.
 4. It writes a move note, `~/.config/orca-strator/moves/<session id>.md`: its crons, background work worth restarting, who to tell afterwards and what it is waiting on. Then it deletes its crons.
 5. It writes a resume script, `~/.config/orca-strator/moves/<first 8 of the id>.sh`, and starts a detached helper.
-6. When the turn ends, the mod runs `/exit` (or tells you to clear a draft first; your own `/exit` works too). A message from another session starts a new turn first, so with chatty peers type `/exit` yourself when they pause.
-7. 45 seconds after the old process has ended, unless the session already runs again (you pasted the line yourself), the helper opens a new Terminal window running `sh ~/.config/orca-strator/moves/<id8>.sh`. That runs `claude [--chrome] [-n <name>] [--remote-control <name>] --resume <id> '/orca-move:after-move'` under the twin's config dir, with `--chrome` when the old session had Chrome, `-n` with the session's name when it had one (set by `-n` or `/rename`, read from its pid record or its transcript; an automatic name stays automatic), and `--remote-control <name>` whenever it has that name, else a bare `--remote-control`: every resume line carries Remote Control (config `remote_control: false` leaves it out unless the old process had it), since two sessions resumed without it on 9 Dec dropped out of the Remote Control list. `after-move` checks its own process for the flag and says so first when it is missing. Without the named flag the Remote Control list in the Claude app shows the reopened session under an automatic host name, even with Remote Control on for all sessions by the account setting. Config `remote_control_name: false` leaves the named flag out. A new window, not the old tab: tty numbers get reused, and typing into the old tab missed or hit the wrong one.
-8. `after-move` checks that the account, MCP servers and Chrome tools arrived (gaps first in its report), reads the note, recreates the crons and background work, messages everyone on the list its new `uds:` address, and asks again any question the move closed.
+6. Before the exit, the session stops its background work (shells, watches) and lists it in the note; orca-move's Stop hook blocks the turn's end until it has (twice at most) and writes the tasks in the note; the queued `/exit` runs only after that turn. (Should an exit request ever meet an idle session that still has tasks, the mod first asks it in one prompt to stop them, then exits once they are gone or after 90 seconds.) So Claude Code's "Background work is running" box does not stop the move.
+7. When the turn ends, the mod runs `/exit` (or tells you to clear a draft first; your own `/exit` works too). A message from another session starts a new turn first, so with chatty peers type `/exit` yourself when they pause.
+8. 45 seconds after the old process has ended, unless the session already runs again (you pasted the line yourself), the helper opens a new Terminal window running `sh ~/.config/orca-strator/moves/<id8>.sh`. That runs `claude [--chrome] [-n <name>] [--remote-control <name>] --resume <id> '/orca-move:after-move'` under the twin's config dir, with `--chrome` when the old session had Chrome, `-n` with the session's name when it had one (set by `-n` or `/rename`, read from its pid record or its transcript; an automatic name stays automatic), and `--remote-control <name>` whenever it has that name (or a bare `--remote-control` when an unnamed old session was started with it). Without the named flag the Remote Control list in the Claude app shows the reopened session under an automatic host name, even with Remote Control on for all sessions by the account setting. Config `remote_control_name: false` leaves the named flag out. A new window, not the old tab: tty numbers get reused, and typing into the old tab missed or hit the wrong one.
+9. `after-move` checks that the account, MCP servers and Chrome tools arrived (gaps first in its report), reads the note, recreates the crons and background work, messages everyone on the list its new `uds:` address, and asks again any question the move closed.
 
 A session never runs in two places: the window opens only after the old process is gone.
 
+A session resumed through Claude Code's "Copy to <account> and continue" box comes back with no Remote Control link and a "(Branch N)" name. `after-move` runs `move.py relink`, which asks the mod (file `moves/<id8>.rc`) to run `/rename <name>` and `/remote-control <name>` in that session once the turn ends; both run from a mod with no prompt (measured on 2.1.340: the pid record gets `bridgeSessionId` and the name). The mod reads the session id on every check, since a copy changes it without a new start.
+
 ## Moving a whole account: `move-all`
 
-`switch-all` hands you one line to run with `!`:
+Once you have said to move (or a standing rule allows it), `switch-all` runs it itself:
 
 ```
-! python3 -I <orca-move>/skills/switch/scripts/move.py move-all <twin> [--account <from>] [--wait 60] [--force] [--assume-limited] [--dry-run] [--skip-preflight]
+python3 -I <orca-move>/skills/switch/scripts/move.py move-all <twin> [--account <from>] [--wait 60] [--force] [--assume-limited] [--dry-run] [--skip-preflight]
 ```
 
 It refuses until preflight is clean (`--skip-preflight` overrides). Then it moves every live session of the account from outside, in seconds, without asking each one to take a turn. That is why it also works for sessions already out of quota. For each session:
 
-- **idle**, or **waiting at the usage limit**: it writes the resume script and a short move note (title, reporting line, fleet, the MCP servers it had), ends the process with SIGTERM, waits up to 30 seconds for it to exit, then opens a new Terminal window with the resume script. When Terminal cannot, it prints the line to paste.
+- **idle**, or **waiting at the usage limit**: it writes the resume script and a short move note (title, reporting line, fleet, the MCP servers it had, and `## Saved before the move`: the session's state file, its last commit and whether it had uncommitted changes), ends the process with SIGTERM, waits up to 30 seconds for it to exit, then opens a new Terminal window with the resume script. When Terminal cannot, it prints the line to paste.
 - **waiting on a question**: moved the same way, and its note gets a `## Re-ask on arrival` section: `after-move` asks the same question again (same options and previews), so it comes back waiting.
 - **busy**: it waits up to `--wait` seconds for the session to settle, then skips it.
 - **running a background command** (a CI watch, for example): moved only when the account is at its limit, since moving ends that command.
@@ -45,9 +48,9 @@ It refuses until preflight is clean (`--skip-preflight` overrides). Then it move
 
 "At its limit" means an orca-quota reading of 100% whose reset is still ahead, or `--assume-limited`. It prints one line per session, moved or skipped and why, then checks that each window it opened shows the session running on the target ("running on <twin>" or "NOT SEEN"), and moves the session it runs in last (through `switch`'s own exit). `--dry-run` prints the same lines and changes nothing.
 
-It ends other sessions' processes, so you run it yourself; a Claude session should hand you the line rather than run it. Its move notes list each session's crons, read from the transcript (every CronCreate since the process started, minus CronDelete), and every session it sent a message to, so `after-move` recreates the crons whatever the role and tells all of them the new address. Only when a transcript cannot be read does the note say the crons are unknown, and `after-move` rebuilds them from the project's `.claude/orca-strator.json` by role. `preflight` compares MCP servers both ways: a server working on the source that the target does not list at all (an account connector such as one added in claude.ai) is a to-do, and servers only the target has are noted.
+It ends other sessions' processes, so a Claude session runs it only once you have said to move (in that session, or as a standing rule in the project's rules file), and then runs it itself rather than handing you a line to paste or asking about each window. Its move notes list each session's crons, read from the transcript (every CronCreate since the process started, minus CronDelete), and every session it sent a message to, so `after-move` recreates the crons whatever the role and tells all of them the new address. Only when a transcript cannot be read does the note say the crons are unknown, and `after-move` rebuilds them from the project's `.claude/orca-strator.json` by role. `preflight` compares MCP servers both ways: a server working on the source that the target does not list at all (an account connector such as one added in claude.ai) is a to-do, and servers only the target has are noted.
 
-`move-all` is for you to run. [`orca-quota`](../orca-quota)'s `/quota auto on` never runs it: it uses the five-hour watcher below.
+`move-all` runs only on your say-so (or a standing rule). [`orca-quota`](../orca-quota)'s `/quota auto on` never runs it: it uses the five-hour watcher below.
 
 ## The five-hour watcher: `watch.py`
 
@@ -98,7 +101,7 @@ Install it in every account of the family (twins that share `plugins/` share it 
 - **Reads**: its own pid record and transcript start (for the session id and folder), the Orca Strator config and accounts file, orca-quota's readings, and for preflight each seat's `.claude.json` (only the MCP server, project and Chrome settings it compares) and `claude mcp list`.
 - **Writes**: move notes, resume scripts, a small plan file and a log per move in `~/.config/orca-strator/moves/`. `after-move` keeps the note as `<id>.done.md` and removes the rest. Preflight `--fix` writes the copied settings into the twin's `.claude.json`, and the twins it has seen to `~/.config/orca-strator/seats-seen`.
 - **Opens**: one new Terminal window per moved session, running `sh ~/.config/orca-strator/moves/<id8>.sh`, only after that session's process has ended. Never types into a Claude prompt or an existing tab.
-- **Ends processes**: only `move-all`, run by you: SIGTERM to the Claude processes of the account it moves, by the rules above.
+- **Ends processes**: only `move-all`, run after your say-so (or a standing rule): SIGTERM to the Claude processes of the account it moves, by the rules above.
 - **Mod hooks**: `session.start` (writes where its `move.py` lives to `moves/move-py` for orca-quota, and starts a two second check for a move request addressed to this session); it reads the prompt box only when such a request exists, and runs `/exit` only then.
 - **Never**: reads or copies login tokens (including MCP logins), moves a session between unrelated accounts, or sends anything off the machine.
 - **Privacy**: see [PRIVACY.md](../../PRIVACY.md).

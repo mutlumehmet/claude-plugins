@@ -661,8 +661,12 @@ after it (no grep, cut, head or tail). For every `MOVE`, `PAST WEEKLY STOP` or `
 names one of your own sessions, move that lane off the account in this round: an early handover
 (`/orca-fleet:hand-over start` onto a placeable account) or a seat move (`/orca-move:switch
 <account>`) at its next quiet point, sessions with crons first; you included, when your own name is
-there. An `ORCHESTRATORS` line that names you after "move these" means move yourself at your next quiet point; a name after "stay" stays. Report each
-move, or why it waits, in the status line. Why: until 9 Dec 2026 orchestrators read seats only when
+there. An `ORCHESTRATORS` line that names you after "move these" means move yourself at your next quiet point; a name after "stay" stays. These
+moves are yours to make: never hand the person a move line or ask about each lane (whole-account
+`move-all` is the Admiral's). Before you or a lane moves, its state file is up to date and committed
+(open asks, waited yeses, work in flight, unconfirmed sends, held locks, background waits), and the
+move note lists them (`switch`, "Save everything first"). Report each move, or why it waits, in the
+status line. Why: until 9 Dec 2026 orchestrators read seats only when
 placing a new lane, so four accounts sat past the weekly move line with their lanes still on them.
 
 Run the delivery check (see Status answers the person may act on) when the config has

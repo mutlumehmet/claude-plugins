@@ -1,1 +1,19 @@
-{"description":"orca-move: exits this session when its switch skill asked for it, and only with an empty prompt box","modules":["./register.jsx"]}
+{
+ "description": "orca-move: exits this session when its switch skill asked for it, and only with an empty prompt box",
+ "modules": [
+  "./register.jsx"
+ ],
+ "hooks": {
+  "Stop": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/skills/switch/scripts/move.py\" stop-hook",
+      "timeout": 10
+     }
+    ]
+   }
+  ]
+ }
+}

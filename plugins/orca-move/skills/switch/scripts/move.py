@@ -26,8 +26,9 @@ old tab failed when tty numbers were reused.
                         its move note; one on a permission prompt is skipped unless --force. A busy
                         session gets --wait seconds (default 60) to settle. --assume-limited treats
                         the account as out of quota even when orca-quota has no reading. --dry-run
-                        changes nothing. Run it yourself (`!` in a session, or a terminal): it ends
-                        other processes.
+                        changes nothing. It ends other processes: a Claude session runs it itself
+                        once the person has said to move (or a standing rule allows it), and never
+                        hands the person the line; a terminal works too.
 
 Usage: move.py preflight <account> [--account <from>] [--fix]
        move.py plan [account] [--json] | move.py go <account> [--skip-preflight] | move.py cancel | move.py status
@@ -560,7 +561,9 @@ def helper(sid):
     if alive(p["pid"], p.get("procStart")):
         log(sid, "still running after 30 min, gave up; the exit request is withdrawn")
         (MOVES / f"{sid[:8]}.exit").unlink(missing_ok=True)
+        clear_stop_state(sid[:8])
         return
+    clear_stop_state(sid[:8])
     log(sid, f"exited; giving a hand-typed resume {SELF_GRACE_S}s first")
     end = time.time() + SELF_GRACE_S
     while time.time() < end:
@@ -593,6 +596,7 @@ def go(target, skip_preflight=False):
     MOVES.mkdir(parents=True, exist_ok=True)
     Path(p["script"]).write_text("#!/bin/sh\n# orca-move: resume this session in " + p["to"] + "\n" + p["body"], encoding="utf-8")
     (MOVES / f"{p['session'][:8]}.json").write_text(json.dumps(p, indent=2))
+    clear_stop_state(p["session"][:8])
     (MOVES / f"{p['session'][:8]}.exit").write_text(p["session"] + "\n")
     subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "_helper", p["session"]],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -786,7 +790,7 @@ def preflight(target, account=None, fix=False):
 # Moves every live session of an account from outside, without asking each one to run `go`.
 # It ends each Claude process itself (SIGTERM) and types the resume line into the session's own
 # Terminal tab, so it also works for sessions that are out of quota and can no longer take a turn.
-# Run by the person (for example with `!`): it ends other sessions' processes.
+# It ends other sessions' processes: run only after the person said to move (or a standing rule allows it).
 
 REPORTING = HOME / ".config/orca-strator/reporting"
 TERM_WAIT_S = 30  # how long a session gets to exit after SIGTERM
@@ -975,7 +979,43 @@ def note_text(rec, src, target, src_dir=None):
             f"## Reports to\n{line}\n\n"
             f"## Fleet\n{rep.get('fleet') or 'none recorded'}\n\n"
             f"## Tell after the move\n{chr(10).join(tell) or 'none known'}\n\n"
-            "## Waiting on\nwhatever the transcript says this session was doing.\n")
+            "## Waiting on\nwhatever the transcript says this session was doing.\n\n"
+            "## Saved before the move\n" + saved_text(sid))
+
+
+def saved_text(sid):
+    """What the session's own notes hold at the move: its state file (from its orca-fleet record),
+    the file's last commit and whether it has changes that were never committed. move-all cannot ask
+    the session to save, so after-move reads this to know what to rebuild from the transcript."""
+    try:
+        with open(os.path.join(os.path.expanduser(RECORDS), os.path.basename(sid) + ".json")) as f:
+            path = (json.load(f) or {}).get("stateFile")
+    except (OSError, ValueError, AttributeError):
+        path = None
+    if not path or not os.path.isfile(path):
+        return "no state file recorded: rebuild open asks, waited yeses, work in flight, unconfirmed sends, locks and background waits from the transcript.\n"
+    folder = os.path.dirname(path)
+    def git(*a):
+        """(return code, stdout); (None, "") when git could not run. No optional locks: many
+        sessions commit to the same checkout, and a status must not hold their index lock."""
+        try:
+            r = subprocess.run(["git", "--no-optional-locks", "-C", folder, *a], capture_output=True, text=True, timeout=5)
+            return r.returncode, r.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None, ""
+    inside = git("rev-parse", "--is-inside-work-tree")
+    tracked = git("ls-files", "--error-unmatch", "--", path)
+    status = git("status", "--porcelain", "--", path)
+    log = git("log", "-1", "--format=%h %cI", "--", path)
+    last = log[1] if log[0] == 0 and log[1] else "never committed"
+    if inside != (0, "true") or tracked[0] != 0 or status[0] != 0:
+        state = "UNKNOWN, treat as UNCOMMITTED CHANGES (not in a git repository, untracked, ignored, or git did not answer): read the whole file, then the end of the transcript, before acting.\n"
+    elif status[1]:
+        state = "UNCOMMITTED CHANGES at the move: read the whole file, then the end of the transcript, before acting; commit it.\n"
+    else:
+        state = "no uncommitted changes at the move.\n"
+    return (f"state file: {path}\nlast commit: {last}\n" + state
+            + "locks and claims: check the fleet's lock list for any this session held.\n")
 
 
 def expected_servers(src_dir, cwd):
@@ -1196,7 +1236,7 @@ def cancel():
         print("No move is pending for this session.")
         return 0
     subprocess.run(["pkill", "-f", f"move.py _helper {sid}"], capture_output=True)
-    for ext in (".exit", ".sh", ".json"):
+    for ext in (".exit", ".sh", ".json", ".stopblocks", ".bg", ".rc"):
         (MOVES / f"{short}{ext}").unlink(missing_ok=True)
     note = MOVES / f"{sid}.md"
     if note.exists():
@@ -1210,6 +1250,126 @@ def status():
     for f in sorted(MOVES.glob("*.log")):
         lines = f.read_text().splitlines()
         print(f"{f.stem}: {lines[-1] if lines else ''}")
+    return 0
+
+
+_BRANCH = re.compile(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$")  # a "Copy to <account>" title
+
+
+def kept_name(rec, cfg_dir):
+    """The name a resumed session should carry. A copy made by "Copy to <account> and continue"
+    gets a "(Branch N)" title: its real name is the orca-fleet record's (the copy's own, adopted,
+    or the one it was copied from), else the original's last custom title."""
+    name = clean_name(rec.get("name"))
+    if name and not _BRANCH.search(name) and rec.get("nameSource") == "user":
+        return session_name(rec, cfg_dir)
+    sid = rec.get("sessionId") or ""
+    former = [f.get("sessionId") for f in (rec.get("formerNames") or []) if isinstance(f, dict) and f.get("sessionId")]
+    for cand in [sid] + former[::-1]:
+        n = clean_name(_record(cand).get("name"))
+        if n and not _BRANCH.search(n):  # an older orca-fleet recorded the copy under its Branch title
+            return n
+    for cand in former[::-1]:
+        n = clean_name(custom_title(cfg_dir, cand))
+        if n and not _BRANCH.search(n):
+            return n
+    return None if (name and _BRANCH.search(name)) else session_name(rec, cfg_dir)
+
+
+def relink(cfg_dir=None):
+    """G8 (9 Dec 2026): a session resumed through the account-copy box comes back with no Remote
+    Control link (no bridgeSessionId) and a "(Branch N)" name. Ask the orca-move mod to run
+    `/rename <name>` and `/remote-control <name>` in this session (no prompt either way): it reads
+    moves/<id8>.rc after this turn. Prints what it asked, or that nothing is needed."""
+    cfg_dir = real(cfg_dir or os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
+    rec = this_session(cfg_dir)
+    if not rec or not rec.get("sessionId"):
+        print("Could not find this session's pid record: run this from inside a Claude Code session.")
+        return 1
+    name = kept_name(rec, cfg_dir)
+    cur = clean_name(rec.get("name"))
+    rename = bool(name) and (cur != name or rec.get("nameSource") != "user")
+    rc = not rec.get("bridgeSessionId") and str(read_config().get("remote_control", "true")).lower() not in ("false", "no", "off", "0")
+    if not rename and not rc:
+        print(f"Linked and named: Remote Control on, name {cur!r}. Nothing to do.")
+        return 0
+    sid = rec["sessionId"]
+    MOVES.mkdir(parents=True, exist_ok=True)
+    (MOVES / f"{sid[:8]}.rc").write_text(json.dumps({"sessionId": sid, "name": name, "rename": rename,
+                                                     "remoteControl": rc}) + "\n")
+    did = ([f"/rename {name}"] if rename else []) + ([f"/remote-control {name or ''}".strip()] if rc else [])
+    print("Asked the orca-move mod to run, once this turn ends: " + "; ".join(did) + ". "
+          "If the mod is not loaded (no change within a minute), the person types exactly: " + " then ".join(did))
+    return 0
+
+
+def clear_stop_state(short):
+    """A move's Stop-hook state ends with the move: a retry starts with a fresh block counter."""
+    for ext in (".stopblocks", ".bg"):
+        (MOVES / f"{short}{ext}").unlink(missing_ok=True)
+
+
+def stop_hook(stdin_text):
+    """Stop hook (G7, 9 Dec 2026): a session asked to exit for a move must not leave background
+    work running, or Claude Code's exit shows "Background work is running: Exit and stop tasks /
+    Move to background / Stay" and waits for a click. While an exit request for this session is
+    pending, list its background tasks in the move note (after-move starts the ones still needed)
+    and block the stop once or twice so the session stops them with TaskStop first."""
+    try:
+        e = json.loads(stdin_text or "{}")
+    except ValueError:
+        return 0
+    sid = str(e.get("session_id") or "")
+    if not re.fullmatch(r"[0-9a-f-]{36}", sid):
+        return 0
+    tasks = [t for t in (e.get("background_tasks") or []) if isinstance(t, dict) and t.get("id")]
+    # The orca-move mod reads this before it runs /exit for a move-all: an idle session with
+    # background work is first asked (one prompt) to stop it, so the exit box never shows.
+    bg = MOVES / f"{sid[:8]}.bg"
+    try:
+        if tasks:
+            MOVES.mkdir(parents=True, exist_ok=True)
+            bg.write_text(json.dumps([t["id"] for t in tasks]) + "\n")
+        else:
+            bg.unlink(missing_ok=True)
+    except OSError:
+        pass
+    req = MOVES / f"{sid[:8]}.exit"
+    try:
+        if req.read_text().strip() != sid:
+            return 0
+    except OSError:
+        return 0
+    if not tasks:
+        return 0
+    count = MOVES / f"{sid[:8]}.stopblocks"
+    try:
+        n = int(count.read_text().strip() or 0)
+    except (OSError, ValueError):
+        n = 0
+    if n >= 2:
+        return 0  # never trap the session: after two tries the box is the person's
+    count.write_text(f"{n + 1}\n")
+    def line(t):
+        what = t.get("command") or t.get("description") or ""
+        return f"- {t['id']} ({t.get('type') or 'task'}): {' '.join(str(what).split())[:400]}"
+    lines = [line(t) for t in tasks]
+    note = MOVES / f"{sid}.md"
+    try:
+        text = note.read_text() if note.exists() else f"# Move note: {sid}\n"
+        if "## Background work stopped for the move" not in text:
+            text = text.rstrip("\n") + "\n\n## Background work stopped for the move\n" + \
+                "(start again after the move only what is still needed: a dev server, a CI wait, a watch)\n"
+        known = set(text.splitlines())
+        text = text.rstrip("\n") + "\n" + "".join(l + "\n" for l in lines if l not in known)
+        note.write_text(text)
+    except OSError:
+        pass
+    print(json.dumps({"decision": "block", "reason": (
+        "orca-move is about to exit this session for a seat move, and running background work would stop "
+        "the exit with a question box. Stop each of these with TaskStop now; they are written in the move "
+        "note under \"Background work stopped for the move\", and after-move starts again the ones still "
+        "needed:\n" + "\n".join(lines) + "\nThen end your turn with no other work.")}))
     return 0
 
 
@@ -1260,6 +1420,10 @@ def main():
         return move_all(target, account=opt("--account"), wait=wait, force="--force" in opts,
                         dry="--dry-run" in opts, assume_limited="--assume-limited" in opts,
                         skip_preflight="--skip-preflight" in opts)
+    if cmd == "relink":
+        return relink()
+    if cmd == "stop-hook":
+        return stop_hook(sys.stdin.read())
     if cmd == "cancel":
         return cancel()
     if cmd == "status":
