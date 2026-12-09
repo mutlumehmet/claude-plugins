@@ -20,12 +20,20 @@ this session's start, so messages typed between the last round and the handover 
 with their text. A DIFFERENT session (not the one graded) reads the no-ask list and counts any that
 were really asks as missing.
 
+Hand-typed times: a row of the state file (outside `<!-- -->` comments) with an approximate clock
+time such as `~10:25` or `~ 18:35` is listed as HAND-TYPED TIME and counts like a missing message
+(exit 1, no --mark). Times come from the clock: `date -u +%FT%TZ`, or a timestamp a tool printed.
+Why: on 9 Dec 2026 an orchestrator wrote "~10:25" for an event at 09:26:25Z and the Admiral wrote
+"~18:35" for a commit made at 17:35; both were typed from memory. A row that cannot get its real
+time says "time not recorded" instead.
+
 Exit code: 0 when nothing is missing, 1 when something is, 2 on a usage problem.
 """
 
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -56,6 +64,20 @@ def windows(rec, since):
     return out
 
 
+APPROX_TIME = re.compile(r"(?<![\w~])~\s?\d{1,2}[:.h]\d{2}(?!\d)")
+COMMENT = re.compile(r"<!--.*?-->", re.S)
+
+
+def hand_typed_times(state_text):
+    """[(line number, line)] of rows outside comments that carry an approximate time like ~10:25."""
+    out = []
+    blanked = COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), state_text)
+    for n, line in enumerate(blanked.splitlines(), 1):
+        if APPROX_TIME.search(line):
+            out.append((n, state_text.splitlines()[n - 1].strip()))
+    return out
+
+
 def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_reader=transcript.turns):
     """{messages, cited, missing: [...], no_ask: [...]} for one session record."""
     msgs = []
@@ -77,7 +99,8 @@ def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_read
     no_ask_body = next((b for h, b in state_hook.sections(state_text) if h.lower().startswith("reviewed")), "")
     no_ask = [m for m in msgs if m["id"] in no_ask_body]
     return {"messages": len(msgs), "cited": len(msgs) - len(missing), "missing": missing, "no_ask": no_ask,
-            "offers_unrecorded": offer_miss, "built_after_why": why_built}
+            "offers_unrecorded": offer_miss, "built_after_why": why_built,
+            "hand_typed_times": hand_typed_times(state_text)}
 
 
 def hook_errors(since_epoch):
@@ -112,16 +135,20 @@ def one(a):
     since = transcript.parse_time(a.since).timestamp() if a.since else None
     res = audit(rec, text, since)
     errs = hook_errors(since or rec.get("lastAuditAt"))
-    bad = bool(res["missing"])  # offers and why-builds are listed for fixing, not counted as missing
+    bad = bool(res["missing"] or res["hand_typed_times"])  # offers and why-builds are listed for fixing, not counted as missing
     if a.mark and not bad:  # a miss stays listed until the file cites it
         sr.update(sid, lastAuditAt=int(time.time()))
     if a.json:
         print(json.dumps(dict(res, state_file=path, hook_errors=errs), indent=1))
     else:
         print(f"State audit {sid[:8]} ({path}): {res['messages']} message(s), {res['cited']} cited, "
-              f"{len(res['missing'])} missing.")
+              f"{len(res['missing'])} missing" + (f", {len(res['hand_typed_times'])} hand-typed time(s)."
+                                                    if res["hand_typed_times"] else "."))
         for m in res["missing"]:
             print(f"  MISSING {m['id']} {m['at']} [{m['kind']}] {m['text'][:200]!r}")
+        for n, line in res["hand_typed_times"]:
+            print(f"  HAND-TYPED TIME line {n}: {line[:200]!r}: replace the ~time with one from the clock "
+                  "(date -u +%FT%TZ, or a tool's timestamp), or write 'time not recorded'")
         for o in res["offers_unrecorded"]:
             print(f"  OFFER NOT RECORDED {o['at']} {o['text'][:200]!r}: no row of the file mentions it: record it (Waiting if still open, Decisions if answered)")
         for w in res["built_after_why"]:

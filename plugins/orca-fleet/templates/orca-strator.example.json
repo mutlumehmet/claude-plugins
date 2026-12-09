@@ -98,5 +98,13 @@
   },
   "preview": {
     "open": "cd ~/code/app && npm run local:open"
-  }
+  },
+  "rulesFiles": {
+    "*": ["CLAUDE.md"],
+    "admiral": ["@admiralOrders"],
+    "orchestrator": ["@fleetOrders", "@admiralOrders"],
+    "lane": ["@fleetOrders"],
+    "checker": ["@fleetOrders"]
+  },
+  "freshnessPlugins": ["orca-move", "orca-peers"]
 }
