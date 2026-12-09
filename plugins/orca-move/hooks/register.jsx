@@ -14,9 +14,12 @@ let told = false
 let leaving = false
 let nudgedAt = 0
 let leftChecks = 0
-// /exit ran but this process is still here after this many checks (about a minute: the person
-// chose "Stay", or a box declined it): stop waiting, so the next move request is seen. The old
-// request is not re-armed. Counted in checks, not clock time, so a sleeping Mac does not skip it.
+// /exit was queued but this process is still here after this many checks (about a minute after
+// queueing; a queued /exit waits for a busy turn to end, so it may run later): the person chose
+// "Stay", or a box declined it. Stop waiting, so the next move request is seen, with a fresh nudge
+// and toast. The old request is not re-armed (its .exit was blanked). A second /exit queued behind
+// a first that has not run yet is harmless. Counted in checks, not clock time, so a sleeping Mac
+// does not cut it short.
 const EXIT_GRACE_CHECKS = Math.max(2, Math.ceil(60000 / CHECK_MS))
 // After the nudge, how long to wait for the background work to stop before exiting anyway
 const NUDGE_WAIT_MS = 90000
@@ -42,6 +45,8 @@ async function check($) {
   if (leaving) {
     if (++leftChecks < EXIT_GRACE_CHECKS) return
     leaving = false
+    nudgedAt = 0
+    told = false
   }
   // A "Copy to <account> and continue" switches this same process to a new session id with no
   // session.start: read the id every time, or a copy never sees its own requests.
