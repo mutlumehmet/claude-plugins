@@ -109,3 +109,31 @@ test('follows a new session id without a new start (a copy) and sees its own req
   await tick()
   expect(seen.commands).toEqual(['exit'])
 })
+
+test('a new move request is seen after an /exit that did not end the process', async ($, on) => {
+  const { disk, seen, tick } = engine(on, { files: { [EXIT]: ID + '\n' } })
+  await start($)
+  await tick()
+  expect(seen.commands).toEqual(['exit'])
+  disk[EXIT] = ID + '\n'  // the process stayed; a later move asks again
+  await tick()
+  expect(seen.commands).toEqual(['exit'])  // still inside the grace period
+  for (let i = 0; i < 40 && seen.commands.length < 2; i++) await tick()
+  expect(seen.commands).toEqual(['exit', 'exit'])
+})
+
+test('a second move after a stayed /exit nudges about background work again', async ($, on) => {
+  const { disk, seen, tick } = engine(on, { files: { [EXIT]: ID + '\n', [BG]: '["b1"]\n' } })
+  await start($)
+  await tick()
+  expect(seen.prompts.length).toBe(1)
+  delete disk[BG]
+  await tick()
+  expect(seen.commands).toEqual(['exit'])
+  // the process stayed; background work runs again and a new move asks
+  disk[BG] = '["b2"]\n'
+  disk[EXIT] = ID + '\n'
+  for (let i = 0; i < 40 && seen.prompts.length < 2; i++) await tick()
+  expect(seen.prompts.length).toBe(2)
+  expect(seen.commands).toEqual(['exit'])  // no exit before the work stops
+})
