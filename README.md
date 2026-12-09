@@ -83,7 +83,7 @@ Small mods for long sessions. Install them all with `/plugin install toolkit@meh
 </td>
 <td valign="top" width="50%">
 <a href="plugins/shared-file-guard"><img src="docs/images/shared-file-guard-film.gif" width="360" alt="shared-file-guard: a shell write to a STATUS.md another session changed is stopped"></a><br>
-<b><a href="plugins/shared-file-guard"><code>shared-file-guard</code></a></b>: Refuses shell writes to shared files another session changed
+<b><a href="plugins/shared-file-guard"><code>shared-file-guard</code></a></b>: Refuses shell writes to shared files another session changed, and commits that shrink a listed shared file
 </td>
 </tr>
 <tr>

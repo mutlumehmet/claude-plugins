@@ -43,7 +43,7 @@
     {
       "name": "shared-file-guard",
       "source": "./plugins/shared-file-guard",
-      "description": "Refuses a shell write to a shared file (STATUS.md, CLAUDE.md, MEMORY.md, or the files you name) that this session has not read, or that another session changed since"
+      "description": "Refuses a shell write to a shared file (STATUS.md, CLAUDE.md, MEMORY.md, or the files you name) that this session has not read, or that another session changed since, and a git commit that makes a listed shared file much shorter"
     },
     {
       "name": "arcade",

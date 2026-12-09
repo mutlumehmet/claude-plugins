@@ -1,7 +1,7 @@
 {
   "name": "shared-file-guard",
-  "version": "0.4.1",
-  "description": "Refuses a shell write to a shared file (STATUS.md, CLAUDE.md, MEMORY.md, or the files you name) that this session has not read, or that another session changed since",
+  "version": "0.5.0",
+  "description": "Refuses a shell write to a shared file (STATUS.md, CLAUDE.md, MEMORY.md, or the files you name) that this session has not read, or that another session changed since, and a git commit that makes a listed shared file much shorter",
   "author": {
     "name": "Mehmet Mutlu"
   },
