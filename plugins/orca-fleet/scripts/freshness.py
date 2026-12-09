@@ -30,11 +30,17 @@ Rules files: `rulesFiles` in the project config, a map from role (`*` for every 
 `{"*": ["CLAUDE.md"], "admiral": ["@admiralOrders"], "orchestrator": ["@fleetOrders",
 "@admiralOrders"], "lane": ["@fleetOrders"], "checker": ["@fleetOrders"]}`. The first time a
 session id meets a file, the file is recorded silently. A change this session made itself (an
-Edit or Write of that path in its transcript since the last check) is recorded silently too.
+Edit or Write of that path in its transcript since the last check) is recorded silently too; a
+write through Bash is not seen and is reported back to the session, and a peer's change to a file
+this session also edited in the same interval is not shown (the file is recorded as seen). A
+session whose cwd is outside a project with a fleet config (a worktree of another repo) gets the
+plugin check only. The decisions inbox is not in the default: every session writes it, so it would
+ask for an Ack on most prompts; a project adds it per role (the Admiral, say) in `rulesFiles`.
+Not verified: whether a message from another session fires UserPromptSubmit in the receiver.
 
 On a difference it injects, as hook context:
-  STALE PLUGIN <name> <loaded> < <installed>: run /reload-plugins (or, if that command is not
-    there, resume this session) ...
+  STALE PLUGIN <name> <loaded> < <installed>: the person types /reload-plugins in the window, or
+    the session moves seats (a resume) ...
   RULES CHANGED <file>: then the changed lines (lines added +, removed -), at most DIFF_CAP lines
     in all, with a line saying how many more.
 and writes an Ack marker. The Stop check (`check_reply`, run by stop_checks.py) then needs a line
@@ -194,13 +200,16 @@ def installed_file(env=None):
     return Path(base) / "plugins" / "installed_plugins.json"
 
 
-def installed(names, cwd=None, env=None):
-    """{name: {version, lastUpdated}} for each watched plugin found installed (user scope, or a
-    project scope whose path holds cwd)."""
+def installed(names, cwd=None, env=None, root=None):
+    """{name: {version, lastUpdated}} for each watched plugin found installed: the user scope, or a
+    project scope whose path is exactly this project's root (or cwd). A project entry for a parent
+    folder (a stray install for the home folder, say) is not the one the session loads, so it is
+    ignored: on 9 Dec 2026 every seat carried a home-folder project entry at an old version, and
+    preferring it hid every newer release."""
     data = _read_json(installed_file(env), {})
     plugins = data.get("plugins") or {}
     out = {}
-    real_cwd = os.path.realpath(cwd) if cwd else None
+    exact = {os.path.realpath(p) for p in (cwd, root) if p}
     for key, entries in plugins.items():
         name = key.split("@", 1)[0]
         if name not in names or not isinstance(entries, list):
@@ -212,7 +221,7 @@ def installed(names, cwd=None, env=None):
             scope = e.get("scope")
             if scope == "project":
                 pp = e.get("projectPath")
-                if not (pp and real_cwd and (real_cwd + os.sep).startswith(os.path.realpath(pp) + os.sep)):
+                if not (pp and os.path.realpath(pp) in exact):
                     continue
             elif scope not in (None, "user"):
                 continue
@@ -434,12 +443,18 @@ def run(data, here=None, env=None, now=None):
     cfg = load_config(root)
     role, fleet, started = session_info(sid, env)
     st = _read_json(state_path(sid), {})
-    inst = installed(watched_plugins(cfg), cwd, env)
+    inst = installed(watched_plugins(cfg), cwd, env, root)
     fresh_load = event == "SessionStart" and source in ("startup", "clear", "resume")
     if fresh_load:
         st["plugins"] = {n: i["version"] for n, i in inst.items()}
         st["root"] = str(own_root(here))
         st["told"] = {}
+    if not fresh_load and "root" not in st and own_loaded(here) and SELF in inst \
+            and not older(own_loaded(here), inst[SELF]["version"]):
+        # First run ever for this session id, and it runs the installed orca-fleet: it loaded its
+        # plugins after the last update (a fresh start or a /reload-plugins before this hook
+        # existed), so record every watched plugin as loaded instead of guessing from start times.
+        st["plugins"] = {n: i["version"] for n, i in inst.items()}
     plines = [] if fresh_load else plugin_lines(st, inst, here, started)
     rlines, rchanged = [], []
     if root:
@@ -459,8 +474,11 @@ def run(data, here=None, env=None, now=None):
     parts = ["orca-fleet freshness: something this session runs on changed since it last looked."]
     if plines:
         parts.extend(plines)
-        parts.append("For each STALE PLUGIN: run /reload-plugins (or, if that command is not there, ask to be "
-                     "resumed), then re-read your role skill. Until then your skill text and hooks are the old version.")
+        parts.append("For each STALE PLUGIN: a session cannot type a slash command, so ask the person to type "
+                     "/reload-plugins in this window (or `/reload-plugins --force` if it says the load waits), or move "
+                     "this session to another seat (/orca-move:switch, a resume loads the newest plugins) at your next "
+                     "quiet point; tell your reporter which. Then re-read your role skill. Until then your skill text "
+                     "and hooks are the old version.")
     if rlines:
         parts.extend(rlines)
         parts.append("Act on the changed lines above from now on (read the whole file when it says so).")

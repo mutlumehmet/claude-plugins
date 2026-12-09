@@ -172,18 +172,45 @@ class Plugins(Base):
         self.assertIn("STALE PLUGIN orca-move 0.4.7 < 0.4.8", text)
 
     def test_other_plugin_without_snapshot_uses_start_time(self):
-        self.set_installed({"orca-fleet": "0.5.73", "orca-move": "0.4.8"},
+        self.set_installed({"orca-fleet": "0.5.74", "orca-move": "0.4.8"},
                            updated=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()))
-        text, _ = self.call()
+        text, _ = self.call()  # this session runs 0.5.73: it did not reload, so start time decides
         self.assertIn("STALE PLUGIN orca-move (updated", text)
         self.started = time.time() + 10
-        self.assertEqual(self.call(sid="s9"), (None, []))
+        self.assertEqual(self.call(sid="s9")[1], ["orca-fleet"])  # orca-move loaded after its update
 
     def test_reload_resnapshots(self):
         self.call("SessionStart", "startup")
         self.set_installed({"orca-fleet": "0.5.74", "orca-move": "0.4.8"})
         new = Path(self.tmp.name) / "cache" / "orca-fleet" / "0.5.74" / "scripts" / "freshness.py"
         self.assertEqual(self.call(here=str(new)), (None, []))  # the folder moved: plugins reloaded
+
+    def test_parent_project_entry_ignored(self):
+        plugins = {"orca-fleet@m": [{"scope": "user", "version": "0.5.75", "lastUpdated": "2026-01-01T00:00:00Z"},
+                                    {"scope": "project", "version": "0.5.45", "projectPath": str(self.root.parent)}],
+                   "orca-move@m": [{"scope": "user", "version": "0.4.7"},
+                                   {"scope": "project", "version": "0.4.9", "projectPath": str(self.root)}]}
+        (self.cfgdir / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": plugins}))
+        got = fr.installed(["orca-fleet", "orca-move"], str(self.root / "sub"), self.env, str(self.root))
+        self.assertEqual(got["orca-fleet"]["version"], "0.5.75")
+        self.assertEqual(got["orca-move"]["version"], "0.4.9")  # a project entry for this root wins
+        self.call("SessionStart", "startup")
+        text, _ = self.call()
+        self.assertIn("STALE PLUGIN orca-fleet 0.5.73 < 0.5.75", text)
+
+    def test_first_run_on_current_version_snapshots_others(self):
+        self.set_installed({"orca-fleet": "0.5.73", "orca-move": "0.4.8"},
+                           updated=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()))
+        self.assertEqual(self.call(), (None, []))  # it runs the installed orca-fleet: it just (re)loaded
+        self.set_installed({"orca-fleet": "0.5.73", "orca-move": "0.4.9"})
+        text, _ = self.call()
+        self.assertIn("STALE PLUGIN orca-move 0.4.8 < 0.4.9", text)
+
+    def test_stale_text_says_who_types_it(self):
+        old = Path(self.tmp.name) / "cache" / "orca-fleet" / "0.5.46" / "scripts" / "freshness.py"
+        text, _ = self.call(here=str(old))
+        self.assertIn("ask the person to type /reload-plugins", text)
+        self.assertIn("/orca-move:switch", text)
 
     def test_older(self):
         self.assertTrue(fr.older("0.5.9", "0.5.10"))
@@ -244,9 +271,20 @@ class Timing(Base):
 class HandTypedTime(unittest.TestCase):
     def test_finds_approx_times_outside_comments(self):
         text = ("# State\n<!-- - row | ~10:25 -->\n- done | 2026-12-09T09:26:25Z\n- event | ~10:25 UTC\n"
-                "- commit at ~ 18:35\n- size ~12 rows\n")
+                "- commit at ~ 18:35\n- size ~12 rows\n- took ~0.07 s, ~1.75 MB, ~10.25%\n- ran ~4h45\n"
+                "- not a time ~25:10 or ~10:75\n- at ~9:05\n")
         found = [n for n, _ in state_audit.hand_typed_times(text)]
-        self.assertEqual(found, [4, 5])
+        self.assertEqual(found, [4, 5, 10])
+
+    def test_baseline_spares_old_rows(self):
+        with tempfile.TemporaryDirectory() as t:
+            path = os.path.join(t, "state.md")
+            old = "- old row | ~10:25\n"
+            base = state_audit.time_baseline(path, old, base_dir=t)
+            self.assertEqual(state_audit.hand_typed_times(old, base), [])
+            new = old + "- new row | ~11:40\n"
+            base = state_audit.time_baseline(path, new, base_dir=t)  # the first call's record stands
+            self.assertEqual([n for n, _ in state_audit.hand_typed_times(new, base)], [2])
 
     def test_audit_counts_them(self):
         rec = {"sessionId": "s1", "role": "lane"}
