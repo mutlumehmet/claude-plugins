@@ -1320,10 +1320,12 @@ def relink(cfg_dir=None):
         return 0
     sid = rec["sessionId"]
     if (MOVES / f"{sid}.md").exists() or (MOVES / f"{sid}.done.md").exists():
-        # The move kept this session's id (no copy: CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG), so the resume
-        # line's -n and --remote-control already named and linked it.
-        print(f"Same session id as the move note: not a copy, nothing to relink (name {cur!r}).")
-        return 0
+        # The move kept this session's id (no copy: CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG): the resume
+        # line's -n named it, so no rename; Remote Control is still asked for if it is not linked.
+        rename = False
+        if not rc:
+            print(f"Same session id as the move note (not a copy), linked, name {cur!r}. Nothing to do.")
+            return 0
     MOVES.mkdir(parents=True, exist_ok=True)
     (MOVES / f"{sid[:8]}.rc").write_text(json.dumps({"sessionId": sid, "name": name, "rename": rename,
                                                      "remoteControl": rc}) + "\n")

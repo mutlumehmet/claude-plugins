@@ -197,9 +197,12 @@ class Relink(unittest.TestCase):
     def test_same_id_move_is_not_relinked(self):
         move.MOVES.mkdir(parents=True, exist_ok=True)
         (move.MOVES / f"{self.SID}.md").write_text("# move note\n")
-        out, ask = self.run_it({"sessionId": self.SID, "name": "Lane v1 3 #2 \u00b7 x", "nameSource": "user"})
+        out, ask = self.run_it({"sessionId": self.SID, "name": "Lane v1 3 #2 \u00b7 x", "nameSource": "user",
+                                "bridgeSessionId": "session_1"})
         self.assertIsNone(ask)
-        self.assertIn("not a copy", out)
+        # same id but not linked: Remote Control is still asked for, never a rename
+        _, ask = self.run_it({"sessionId": self.SID, "name": "something else", "nameSource": "auto"})
+        self.assertEqual((ask["rename"], ask["remoteControl"]), (False, True))
 
     def test_named_but_unlinked_only_relinks(self):
         _, ask = self.run_it({"sessionId": self.SID, "name": "Lane v1 3 #2 \u00b7 x", "nameSource": "user"})
@@ -515,6 +518,7 @@ class Resume(unittest.TestCase):
             self.assertNotIn("DISABLE_ACCOUNT_DIALOG", move.resume_body("/p", "/seat", "abc"))
         finally:
             move.read_config = saved
+
     def test_chrome_follows_the_old_process_or_the_source_seat(self):
         move.read_seat = lambda d: {}
         move.ps = lambda pid, f: "claude --chrome --resume x"
