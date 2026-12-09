@@ -164,6 +164,22 @@ def still_running(session_id, me=None):
     return False
 
 
+def other_copy_running(origin, me=None):
+    """True when another live process was copied from the same original (its pid record's last
+    `formerNames` entry names it): a retried move or the original opened again on another seat."""
+    for d in reporting.config_dirs():
+        for p in glob.glob(os.path.join(d, "sessions", "*.json")):
+            try:
+                r = json.loads(Path(p).read_text())
+            except (OSError, ValueError):
+                continue
+            former = [f for f in (r.get("formerNames") or []) if isinstance(f, dict) and f.get("sessionId")] \
+                if isinstance(r, dict) else []
+            if former and former[-1]["sessionId"] == origin and r.get("pid") != me and live_pid(r.get("pid")):
+                return True
+    return False
+
+
 def copy_origin(sid, pid_rec, transcript):
     """The session id this interactive session was copied from by a seat move, or None.
 
@@ -192,7 +208,7 @@ def copy_origin(sid, pid_rec, transcript):
         theirs = sr.owner_of(os.path.join(os.path.dirname(transcript), f"{os.path.basename(origin)}.jsonl"), origin)
         if not mine or not theirs or mine == theirs:
             return None
-    if still_running(origin, me=pid_rec.get("pid")):
+    if still_running(origin, me=pid_rec.get("pid")) or other_copy_running(origin, me=pid_rec.get("pid")):
         return None
     for p in sr.RECORDS_DIR.glob("*.json"):
         try:
@@ -201,19 +217,30 @@ def copy_origin(sid, pid_rec, transcript):
             continue
         if r.get("sessionId") in (sid, origin):
             continue
-        if r.get("copiedFrom") == origin and live_pid(r.get("pid")):
+        if r.get("copiedFrom") == origin and r.get("pid") != pid_rec.get("pid") and live_pid(r.get("pid")):
             return None  # another live copy already carries it
         if r.get("previousSessionId") == origin and not r.get("copiedFrom"):
             return None  # a handover successor took over; this is an old session opened again
     return origin
 
 
-def adopt(sid, origin):
-    """Carry the original's fleet identity to this copy; returns the note for the session."""
+def adopt(sid, origin, pid_rec=None, cwd=None):
+    """Carry the original's fleet identity to this copy; returns the note for the session. The copy
+    takes the process's pid; the original's record drops it (the process is the copy's now), so a
+    /clear inside the copy finds the copy's record, not the original's."""
     orig = sr.load(origin)
     rec = sr.load(sid)
+    now = int(time.time())
     rec.update({k: orig[k] for k in ADOPT if orig.get(k)})
-    rec.update(sessionId=sid, copiedFrom=origin, previousSessionId=origin)
+    rec.update(sessionId=sid, copiedFrom=origin, previousSessionId=origin,
+               cwd=rec.get("cwd") or cwd or orig.get("cwd"), device=sr.device(), seat=sr.seat(accounts()))
+    rec.setdefault("startedAt", now)
+    rec.setdefault("lastFreshStartAt", now)
+    if (pid_rec or {}).get("pid"):
+        rec["pid"] = pid_rec["pid"]
+        if orig.get("pid") == pid_rec["pid"]:
+            orig.pop("pid", None)
+            sr.save(orig)
     rec = sr.save(rec)
     copy_reporting(origin, sid)
     return (f"This session is a copy of {rec['name']} (session {origin[:8]}), made when it moved seats "
@@ -223,12 +250,12 @@ def adopt(sid, origin):
             f"address (the old session id is closed).")
 
 
-def maybe_adopt(sid, pid_rec, transcript):
+def maybe_adopt(sid, pid_rec, transcript, cwd=None):
     rec = sr.load(sid)
     if rec.get("copiedFrom") or rec.get("role") not in (None, "", "solo"):
         return None
     origin = copy_origin(sid, pid_rec, transcript)
-    return adopt(sid, origin) if origin else None
+    return adopt(sid, origin, pid_rec, cwd) if origin else None
 
 
 def run_prompt_hook(stdin_text):
@@ -240,7 +267,7 @@ def run_prompt_hook(stdin_text):
     me = reporting.this_session()
     if not me or not sr.is_branch_title(me.get("name")):
         return None  # the common case: one pid record read, no transcript read
-    note = maybe_adopt(sid, me, data.get("transcript_path"))
+    note = maybe_adopt(sid, me, data.get("transcript_path"), data.get("cwd"))
     if not note:
         return None
     rec = sr.load(sid)
@@ -506,7 +533,7 @@ def run_hook(stdin_text, env=None):
     old = sr.load(sid)
     fresh_before = old.get("lastFreshStartAt")
     me = reporting.this_session()
-    note = maybe_adopt(sid, me, data.get("transcript_path"))
+    note = maybe_adopt(sid, me, data.get("transcript_path"), data.get("cwd"))
     note = note + "\n\n" if note else ""
     rec = sr.save(build_record(sid, source, data.get("cwd") or os.getcwd(), me, env))
     if not rec.get("stateFile"):

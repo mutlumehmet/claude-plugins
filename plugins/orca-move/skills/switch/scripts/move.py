@@ -204,7 +204,17 @@ def session_name(rec, cfg_dir):
     """The session's real name, to pass with -n so the reopened session keeps it (Remote Control
     takes its title from -n first). The pid record's name counts only when a person or a flag set it
     (`nameSource` "user"); otherwise the transcript's last custom title. None for a session that only
-    ever had an automatic name, so it keeps getting one."""
+    ever had an automatic name, so it keeps getting one. A seat-move copy titled "(Branch)" or
+    "(Branch N)" whose orca-fleet record carries the name it took over (`copiedFrom`) moves under
+    that name."""
+    if _BRANCH_TAIL.search(rec.get("name") or ""):
+        try:
+            with open(os.path.join(os.path.expanduser(RECORDS), os.path.basename(rec.get("sessionId") or "") + ".json")) as f:
+                orca = json.load(f)
+            if isinstance(orca, dict) and orca.get("copiedFrom") and clean_name(orca.get("name")):
+                return clean_name(orca["name"])
+        except (OSError, ValueError):
+            pass
     if rec.get("nameSource") == "user" and clean_name(rec.get("name")):
         custom = clean_name(custom_title(cfg_dir, rec.get("sessionId") or ""))
         # A sleeping orchestrator's mark lives only in the transcript: keep it across the move
@@ -221,6 +231,7 @@ RECORDS = "~/.config/orca-strator/records"
 _NAME = re.compile(r"^\s*(?P<base>[^#\u00b7]*?)\s*(?:#\s*(?P<n>\d+)\s*)?(?:\u00b7\s*(?P<label>.*?))?\s*$")
 _ORCH = re.compile(r"^Orchestrator\s+(?P<fleet>[a-z][a-z0-9-]*)$")
 _SLEEP_TAIL = re.compile(r"(\s*\U0001F4A4)+\s*$")  # orca-fleet's sleep mark at the end of a title
+_BRANCH_TAIL = re.compile(r"\s\(Branch(?: \d+)?\)$")  # Claude Code's title for a copied session
 
 
 def _record(sid):

@@ -681,6 +681,8 @@ def live_by_account(accounts=None, records_dir=None, freshness_dir=None):
             except (OSError, ValueError):
                 orca = {}
             name = rec.get("name") or orca.get("name") or rec["sessionId"][:8]
+            if orca.get("copiedFrom") and orca.get("name") and session_record.is_branch_title(name):
+                name = orca["name"]  # a seat-move copy: the fleet name it took over, not "(Branch)"
             try:
                 fr = json.loads((freshness_dir / f"{os.path.basename(rec['sessionId'])}.json").read_text())
                 version = Path(fr.get("root") or "").name or None

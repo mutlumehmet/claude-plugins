@@ -692,6 +692,21 @@ class CopiedSession(Tmp):
         sr.update("bbbbbbbb-0000-0000-0000-000000000000", previousSessionId=OTHER, name="Orchestrator structure #8")
         self.assertIsNone(self.prompt())
 
+    def test_copy_takes_the_pid_and_a_second_copy_is_refused(self):
+        sr.update(OTHER, pid=4242)
+        self.prompt()
+        self.assertEqual(sr.load(SID)["pid"], 4242)
+        self.assertNotIn("pid", sr.load(OTHER))
+        self.assertEqual(sr.load(SID)["cwd"], sr.load(OTHER).get("cwd"))
+        # a second live process copied from the same original, whose record has not adopted yet
+        two = "cccccccc-0000-0000-0000-000000000000"
+        sr.update(SID, pid=os.getpid())
+        pid2 = dict(self.pid(), sessionId=two, pid=99999999)
+        self.assertIsNone(state_hook.copy_origin(two, pid2, None))
+        with mock.patch.object(state_hook, "other_copy_running", return_value=True):
+            sr.update(SID, copiedFrom=None, pid=None)
+            self.assertIsNone(state_hook.copy_origin(SID, self.pid(), str(self.tr)))
+
     def test_copied_from_skips_rows_naming_itself(self):
         tr = self.dir / "c.jsonl"
         tr.write_text(line(type="derived-from", sessionId=SID, sessions=[

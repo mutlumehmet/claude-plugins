@@ -455,6 +455,23 @@ class Resume(unittest.TestCase):
         move.ps = lambda pid, f: "claude --resume x --remote-control-session-name-prefix h"
         self.assertFalse(move.wants_remote_control(1))
 
+    def test_session_name_of_a_seat_move_copy_is_its_kept_name(self):
+        d = Path(tempfile.mkdtemp())
+        sid = "33333333-0000-4000-8000-000000000000"
+        (d / "records").mkdir()
+        (d / "records" / f"{sid}.json").write_text(json.dumps(
+            {"sessionId": sid, "copiedFrom": "x", "name": "Orchestrator structure #7"}))
+        old = move.RECORDS
+        move.RECORDS = str(d / "records")
+        try:
+            r = {"sessionId": sid, "name": "/orca-fleet:conduct (Branch 4)", "nameSource": "user"}
+            self.assertEqual(move.session_name(r, str(d)), "Orchestrator structure #7")
+            r = {"sessionId": "44444444-0000-4000-8000-000000000000", "name": "Branched session (Branch)",
+                 "nameSource": "user"}
+            self.assertEqual(move.session_name(r, str(d)), "Branched session (Branch)")  # no record: unchanged
+        finally:
+            move.RECORDS = old
+
     def test_session_name_prefers_a_set_name_then_the_transcript(self):
         d = Path(tempfile.mkdtemp())
         sid = "11111111-0000-4000-8000-000000000000"
