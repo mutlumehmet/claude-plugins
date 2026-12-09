@@ -276,6 +276,40 @@ class Fleets(unittest.TestCase):
         self.assertEqual(self.run_it("next", "migration", "--floor", "197", "--by", "y", "--width", "4")[1], "0199")
         self.assertEqual(self.run_it("next", "migration", "--floor", "250", "--by", "z", "--width", "4")[1], "0251")
 
+    def test_unclaim_by_claimant_orchestrator_or_admiral_only(self):
+        self.run_it("register", "orchestrator", "--fleet", "v1", session="o1")
+        self.run_it("register", "admiral", session="adm")
+        self.assertEqual(self.run_it("next", "migration", "--floor", "197", "--by", "Lane 3", "--fleet", "v1",
+                                     "--width", "4", session="lane3")[1], "0198")
+        self.run_it("next", "migration", "--floor", "197", "--by", "Lane 4", "--fleet", "v1", "--width", "4", session="lane4")
+        self.run_it("next", "migration", "--floor", "197", "--by", "Lane 5", "--fleet", "v1", "--width", "4", session="lane5")
+        # another lane, even typing the claimant's name, may not
+        code, out = self.run_it("unclaim", "migration", "0198", "--by", "Lane 3", session="lane9")
+        self.assertEqual(code, 1)
+        self.assertIn("claimed by Lane 3", out)
+        self.assertEqual(self.run_it("unclaim", "migration", "198", "--by", "Lane 3", session="lane3")[0], 0)
+        self.assertEqual(self.run_it("unclaim", "migration", "0199", "--by", "v1 orchestrator", session="o1")[0], 0)
+        self.assertEqual(self.run_it("unclaim", "migration", "0200", "--by", "Admiral", session="adm")[0], 0)
+        self.assertIn("No open claim", self.run_it("unclaim", "migration", "0200", "--by", "Admiral", session="adm")[1])
+        # claims ignores released ones; --all shows them; the record keeps releasedAt
+        self.assertEqual(self.run_it("claims", "migration")[1], "No claims.")
+        self.assertIn("released", self.run_it("claims", "--all")[1])
+        data = json.loads(self.run_it("claims", "--json", "--all")[1])
+        self.assertTrue(data["migration"]["0198"]["releasedAt"])
+        # next never hands out a released (merged) number again; only an explicit claim retakes one
+        self.assertEqual(self.run_it("next", "migration", "--floor", "197", "--by", "Lane 6", "--width", "4",
+                                     session="lane6")[1], "0201")
+        self.assertEqual(self.run_it("next", "migration", "--floor", "197", "--by", "Lane 8", "--width", "4",
+                                     session="lane8")[1], "0202")
+        self.assertEqual(self.run_it("claim", "migration", "0199", "--by", "Lane 7", session="lane7")[0], 0)
+        # retaking a released number warns and keeps who released it
+        code, out = self.run_it("claim", "migration", "0198", "--by", "Lane 9", session="lane9")
+        self.assertEqual(code, 0)
+        self.assertIn("was released by Lane 3", out)
+        data = json.loads(self.run_it("claims", "--json", "--all")[1])
+        self.assertEqual(data["migration"]["0198"]["by"], "Lane 9")
+        self.assertEqual(data["migration"]["0198"]["previous"][0]["by"], "Lane 3")
+
     def test_list_empty_and_retire_unknown(self):
         self.assertIn("Admiral: none", self.run_it("list")[1])
         self.assertEqual(self.run_it("retire", "--fleet", "nope")[0], 1)

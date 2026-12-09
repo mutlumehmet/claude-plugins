@@ -26,6 +26,17 @@ Usage:
     item_backlinks.py [--since <YYYY-MM-DD|48h>]   PRs merged since then (default 48h; the roll-up)
     --prs-json <file>   PRs as JSON (a list of {number, title, body, mergeCommit:{oid}}) instead of gh
     --log <file>        the item log to read instead of the config's (for a history run)
+Receipts: the same hook (and the Stop check `receipts` on replies) also holds a lane's message that
+reports its own build started, in first person or as a status line ("I'm building IT-14",
+"Started IT-14", "building IT-14 now", "IT-14: building", "Starting PR"), with no receipt in it: a
+7+ character hex sha, a `.md` path, or a branch-like `a/b` token (with a digit or a hyphen, or a
+known prefix such as fix/, feat/, lane/, orca-). Only sessions whose own role is lane are read;
+quoted text ("Stage 3 Building", `Working on it`, code, `>` lines) is not. Item ids are the config's
+`itemLog.idPattern` plus the generic `<letters>-<digits>` form. At most RECEIPT_MAX_HOLDS holds per
+message text (a counter keyed by a hash of the text), so the check can never loop. Why: a lane
+reported builds as started that had no branch, and the orchestrator could not tell a stalled order
+from a running one (orca-fleet conduct, "Started means a receipt").
+
 Output: `MISSING <id> #<N> <title>` per item row with no line about the PR, `NO ROW <id> #<N>` per id
 with no row in the log (a warning). Exit 1 when anything is MISSING, 0 when nothing is, 2 on a
 config or gh error, or when gh returned as many PRs as the limit (the window was cut short).
@@ -33,11 +44,13 @@ config or gh error, or when gh returned as many PRs as the limit (the window was
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -201,6 +214,139 @@ def merge_gaps(msg, cwd=None, session_id=None):
     return gaps, log_cfg["file"]
 
 
+# ---------- receipts on "started" reports ----------
+
+START_VERB = r"(?:started|starting|building|begun|began)"
+GENERIC_ID = r"[A-Z][A-Za-z0-9]*-[0-9]+[a-z]?"
+TOKEN = re.compile(r"(?<![\w/])[A-Za-z][\w.-]*/[\w./-]*[A-Za-z0-9]")
+SHA = re.compile(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])")
+MD_PATH = re.compile(r"[\w./~-]+\.md\b")
+BRANCH_PREFIXES = ("fix/", "feat/", "feature/", "lane/", "hotfix/", "chore/", "docs/", "refactor/", "test/",
+                   "release/", "orca-")
+RECEIPT_REASON = ("Start report held: {items} reported started with no receipt. Add the pushed branch and its sha "
+                  "(or, for plan-first work, the plan file path or the validator run), then send again; if it is "
+                  "not started yet, say so instead. (Receipt hold {n} of {max}.)")
+RECEIPT_MAX_HOLDS = 2
+RECEIPT_DIR = Path(os.environ.get("ORCA_RECEIPT_HOLDS_DIR") or "~/.config/orca-strator/receipt-holds").expanduser()
+
+
+def _id_pattern(cwd=None, session_id=None):
+    try:
+        _, cfg = load_config(cwd, session_id)
+    except (OSError, ValueError):
+        cfg = {}
+    own = ((cfg or {}).get("itemLog") or {}).get("idPattern")
+    return f"(?:{own})|(?:{GENERIC_ID})" if own else GENERIC_ID
+
+
+def _strip_quoted(text):
+    """Code blocks, inline code, quoted strings and `>` lines are quotes (a relayed message, a draft,
+    a stage or column name such as "Stage 3 Building"), not claims."""
+    text = re.sub(r"```.*?```", " ", text or "", flags=re.S)
+    text = re.sub(r"`[^`\n]*`|\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d", " ", text)
+    return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(">"))
+
+
+def has_receipt(text):
+    """A 7+ hex sha, a `.md` path, or a token that looks like a branch: `a/b` with a digit or a hyphen
+    in it, or a known prefix (fix/, feat/, lane/, orca-...). Not and/or, CI/CD."""
+    if SHA.search(text or "") and any(re.search(r"\d", m) for m in SHA.findall(text)):
+        return True
+    if MD_PATH.search(text or ""):
+        return True
+    for tok in TOKEN.findall(text or ""):
+        if re.search(r"[\d-]", tok) or tok.startswith(BRANCH_PREFIXES):
+            return True
+    return False
+
+
+def _start_patterns(pattern):
+    item = rf"(?<![A-Za-z0-9_])(?P<id>{pattern})(?![A-Za-z0-9_])"
+    return [
+        # first person: "I'm building P142", "I've started IT-14", "I am now starting on IT-7"
+        re.compile(rf"(?i:\bI(?:'m|\s+am|'ve|\s+have)?\s+(?:now\s+|just\s+)?{START_VERB}\s+(?:on\s+|work\s+on\s+)?){item}"),
+        # a status at the start of a line or clause: "Started IT-14", "label: building P73", "Starting on IT-7"
+        re.compile(rf"(?m:(?:^[^\w\n]*|[.!?;:]\s+))(?i:{START_VERB}\s+(?:on\s+|work\s+on\s+)?){item}"),
+        # "<item> ... building now" in one sentence: "GO on P142 noted; building now", "IT-9, which is building now"
+        re.compile(rf"{item}[^.!?\n]{{0,80}}?(?<!not )(?<!n't )(?i:\b(?:building|started|starting)\s+now\b)"),
+        # "plan started (IT-14)", "build started: IT-14"
+        re.compile(rf"(?i:\b(?:plan|build|work)\s+started\s*[(:]?\s*){item}"),
+        # "building IT-14 now"
+        re.compile(rf"(?i:\bbuilding\s+){item}(?i:\s+now\b)"),
+        # "IT-14: building", "IT-14 started" at the start of a line
+        re.compile(rf"(?m:^[^\w\n]*){item}(?i:\s*[:,-]?\s*(?:started|building|in progress)\b(?!\s+control))"),
+        # "Starting PR", "I'm opening the PR"
+        re.compile(r"(?im:(?:^[^\w\n]*|\bI(?:'m|\s+am)\s+(?:now\s+)?)(?:starting|opening)\s+(?:the\s+)?(?P<id>PR)\b)"),
+    ]
+
+
+def started_without_receipt(text, pattern):
+    """Item ids the text reports as its own build started (first person or a status line), when the
+    text carries no receipt."""
+    body = _strip_quoted(text)
+    found = []
+    for rx in _start_patterns(pattern):
+        for m in rx.finditer(body):
+            if m.group("id") not in found:
+                found.append(m.group("id"))
+    if not found or has_receipt(text):
+        return []
+    return found
+
+
+def _role(data):
+    import session_record as sr
+    sid = data.get("session_id")
+    try:
+        rec = (sr.load(sid) or {}) if sid else {}
+    except Exception:
+        rec = {}
+    return rec.get("role") or sr.role_of(rec.get("name") or "")
+
+
+def _hold_count(text, bump=False):
+    key = hashlib.sha1((text or "").strip().encode()).hexdigest()[:16]
+    path = RECEIPT_DIR / f"{key}.json"
+    try:
+        n = int(json.loads(path.read_text()).get("holds") or 0)
+    except (OSError, ValueError, AttributeError):
+        n = 0
+    if bump:
+        try:
+            RECEIPT_DIR.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"holds": n + 1, "at": int(time.time())}))
+            for old in RECEIPT_DIR.glob("*.json"):  # keep the folder small
+                if time.time() - old.stat().st_mtime > 2 * 86400:
+                    old.unlink()
+        except OSError:
+            pass
+    return n
+
+
+def receipt_reason(text, cwd=None, session_id=None):
+    """The hold reason for a start report with no receipt, or None (also once the holds are spent)."""
+    if not re.search(r"(?i)\b(?:started|starting|building|begun|began|opening)\b", text or ""):
+        return None
+    items = started_without_receipt(text, _id_pattern(cwd, session_id))
+    if not items:
+        return None
+    n = _hold_count(text)
+    if n >= RECEIPT_MAX_HOLDS:
+        return None
+    _hold_count(text, bump=True)
+    return RECEIPT_REASON.format(items=", ".join(items[:5]), n=n + 1, max=RECEIPT_MAX_HOLDS)
+
+
+def check_reply_receipt(data, ctx):
+    """For stop_checks.CHECKS: a lane's own reply that reports its build started with no receipt is
+    held like the SendMessage report. Other roles relay, order or check; they are not read."""
+    import session_record as sr
+    rec = ctx["record"]
+    if (rec.get("role") or sr.role_of(rec.get("name") or "")) != "lane":
+        return None
+    return receipt_reason(ctx["reply"](), data.get("cwd"), data.get("session_id"))
+
+
 def check_reply(data, ctx):
     """For stop_checks.CHECKS: a final reply of a session that talks to the person and reports
     `merged #N` is held like a SendMessage merge report."""
@@ -218,7 +364,8 @@ def check_reply(data, ctx):
 
 def hook_main(stdin_text):
     """PreToolUse on SendMessage: exit 2 with a reason when the message reports `merged #N` and an
-    item #N names has no line about it. Anything unexpected (no config, gh down) lets it through."""
+    item #N names has no line about it, or reports an item started with no receipt. Anything
+    unexpected (no config, gh down) lets it through."""
     data = json.loads(stdin_text or "{}")
     if not isinstance(data, dict) or data.get("tool_name") not in (None, "SendMessage"):
         return 0, None
@@ -226,9 +373,12 @@ def hook_main(stdin_text):
     if not isinstance(msg, str):
         return 0, None
     gaps, log = merge_gaps(msg, data.get("cwd"), data.get("session_id"))
-    if not gaps:
+    if gaps:
+        return 2, HOOK_REASON.format(gaps="; ".join(gaps[:6]), log=log)
+    if _role(data) != "lane":  # only a lane reports its own build started
         return 0, None
-    return 2, HOOK_REASON.format(gaps="; ".join(gaps[:6]), log=log)
+    why = receipt_reason(msg, data.get("cwd"), data.get("session_id"))
+    return (2, why) if why else (0, None)
 
 
 def main(argv=None):

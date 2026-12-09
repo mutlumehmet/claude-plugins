@@ -53,6 +53,14 @@ read that file now and follow it. The plugin never decides merge rights.
 If an orders, ledger or open-items path in the config does not exist, create it from the template
 of the same name.
 
+**`maxQueuedBuildsPerLane`** (optional, top level or per fleet, default 1): how many builds may
+queue behind a lane's current build (see Parallel by default). **`singleWriter`** (optional, top
+level or per fleet): a list of `{"name": "<resource>", "why": "<one line>"}` for resources only one
+stream may use at a time in this project (a local database stack, a deploy step, a file with one
+owner lane). Their names are the project's allowed `waits: single-writer: <name>` values; the
+generic ones (the merge lock, a shared fixture record, a production step) need no entry. Example:
+`"singleWriter": [{"name": "local-db", "why": "one lane runs the local stack at a time"}]`.
+
 **`deliveries`** (optional) names the channels each kind of item must be answered on before it
 counts as told, and where that is recorded:
 `"deliveries": {"tracker": "notes/issues.md", "section": "Issues", "column": "State",
@@ -223,6 +231,84 @@ refuses one whose label breaks the rule.
 You start any lane or checker the work needs, and close one when its work is done or it is
 stuck. There is no lane limit in the plugin; the person says when the machine slows.
 
+**Parallel by default, no lane limit.** Two pieces of work that can run at the same time run at the
+same time, in separate lanes. Work waits only for a named reason, written on its order as
+`waits: <reason>`, where the reason is one of the five below or a name from the config's
+`singleWriter` list. "The lane is busy" is never a reason. `lane_load.py` flags any other `waits:`
+value. Why: the person asked on 9 Dec 2026 for "a rule in our skills or project to run things in
+parallel if there is no conflict danger or if there are no issues with the sorting and the
+sequencing", after work had queued behind busy lanes with no reason written anywhere.
+
+**Overlap comes in two kinds.**
+- *Rebase-settled overlap* runs in parallel: screenshot baselines, generated files, lockfiles, and
+  a file many PRs need that has ONE owner lane batching its edits (the "one owner" rule below); the
+  other PRs do not queue behind it.
+- *Behaviour overlap*: both change what the same code does. Mechanical first pass: every order
+  carries a `files:` line (the paths or folders it expects to change); `lane_load.py` compares it
+  with `git diff --name-only origin/main...<branch>` of every open remote branch and lists the
+  overlaps. You decide each overlap and write the outcome on the order: `stack on <branch>` or
+  `waits: overlap with <branch>`. Stacking: the second build starts on the first branch; after the
+  first squash-merges, the second is rebased onto main and pushed, and that new head needs green CI
+  and a fresh SAFE verdict before it merges, like any changed head. A migration rebased this way
+  also gets its journal `when` re-stamped above main's last entry and the dev high-water mark
+  before it merges (otherwise the migration tool reports success and applies nothing; the
+  project's rules file says how). Wait only when stacking is impossible, for example when both
+  rewrite the same function in different ways.
+
+**The five wait reasons.**
+1. `overlap`: behaviour overlap that cannot be stacked. Check every remote branch, and other
+   fleets' work through the Admiral (admiral, Clashes).
+2. `single-writer: <name>`: a resource only one stream may use at a time. Generic ones: the merge
+   lock (`merge-lock`), a shared fixture record (`fixture <record>`, see fixtures_check.py), a
+   production step (`production <step>`). Project ones come from config `singleWriter`.
+   Migrations are NOT a single writer for building: each stream claims its number with
+   `fleets.py next migration` and builds in parallel; schema overlap between two migrations is
+   behaviour overlap (stack or wait). Merges go in claimed-number order, skipping a claimed number
+   with no open remote branch; before each merge the branch is rebased on main and its journal
+   `when` re-stamped above main's last entry and the dev high-water mark. Any project rule on
+   migration merges is a `singleWriter` entry. A claim is closed with `fleets.py unclaim <kind>
+   <number> --by "<name>"` on merge, or when the lane drops the item; `lane_load.py` flags an open
+   claim older than 24 hours with no remote branch as abandoned, and you unclaim it.
+3. `hold: <rule>`: a dated hold from the project rules, with the rule cited.
+4. `budget`: a CI minutes or spend cap the Admiral tracks.
+5. `seat`: no seat with room. First move sessions yourself (`successor.py --seats`, orca-move);
+   ask the person only when every seat is at its limit, in one line naming the seats and their
+   numbers. Starting a lane stays your own decision (below).
+
+**One queued build per lane** (config `maxQueuedBuildsPerLane`, default 1). The backlog stays per
+fleet, in the orders file; a lane holds its current build plus at most the cap queued behind it.
+Over the cap, the next build goes to a new or idle lane in the same turn. Why: a build queued three
+deep behind one lane waits for nothing but that lane.
+
+**Started means a receipt.** Every lane branch carries its item id (`<prefix>/<item id>-<slug>`,
+join-lane). A lane reports a build started only with a receipt: a pushed branch and sha, or for
+plan-first work a plan file path or a validator run. A lane's message or reply that reports its
+own build started ("I'm building IT-14", "Started IT-14", "IT-14: building", "building now") with
+none of these is held by a hook (at most twice per text). No receipt by
+the next status round: you move the order in that same round and tell the lane afterwards (as for a
+waiting lane, below). Before moving, `lane_load.py` checks the remote for a branch with the item
+id in its name, or the branch or sha quoted in the lane's last receipt; an item with either is not
+moved. A lane that finds its order moved stops that item and reports what it had. A long build
+with a receipt is never reassigned; a seat move of that lane (see `status` round, Seats) still
+happens as usual, and the lane resumes the same build.
+
+**Split by area.** Route each item to the lane that owns its area. A shared file outside an owner
+rule is agreed lane to lane (one line each) before either edits it, and the agreement goes on both
+orders.
+
+**Everywhere work is scheduled.**
+- The Admiral: cross-fleet overlaps and the CI budget.
+- You: everything above, every status round.
+- Lanes: receipts, `files:` lines, over-cap refusals ("over cap, ask my orchestrator").
+- Checkers: different items are checked in parallel by different checkers; two checks of the same
+  record wait on fixtures_check.py; the queue order (oldest first) picks what is next, not whether
+  two run at once.
+- Hand-overs: the cap and each queued item's `files:` and `waits:` are copied with it (lane and
+  orchestrator handoff templates).
+- Subagents inside one session: independent reads, searches and validations run in parallel; two
+  subagents never edit the same files at once.
+- Seat moves: a move keeps every order and its receipt; the moved session reports them unchanged.
+
 **Starting a lane is your decision, never a question for the person.** Do not write "a go to open
 the lanes" in a reply, an ask list or the state file's open asks. When a plan needs new lanes, start
 them in the same turn and report "started: <lane>, on <work>". If part of a lane's work waits on a
@@ -327,15 +413,19 @@ turn (a new lane or a read-only subagent) and tell the person in one line which 
 word an order for read-only work as "after" a step that needs the person's yes. In every status
 round, for each read-only order sent and not acknowledged: if the receiver still shows `waiting`,
 move the work to another route that round and tell the first session the order is withdrawn, and
-report "started by <route>" or "not started", never "waiting" alone.
+report "started by <route>" or "not started", never "waiting" alone. The same holds for a build
+order with no receipt by the next round (see Started means a receipt): move it that round, then
+tell the lane.
 Why: a read-only compare the person asked for was sent to a lane that had a question box open and
 was worded "after" a write that needed their yes; the lane read it nearly three hours later, while
 three status rounds reported "waiting", and the person had to ask why nothing was checked.
 
 **A file many PRs need gets one owner.** When three or more PRs wait on the same file (a guide, a
 shared list), give that file to one lane and take it out of the other PRs; do not queue them. The
-other PRs leave a note naming the owning lane. Why: one fleet merged five PRs one at a time for
-two days because each edited the same guide, and every merge meant a re-merge and a full CI rerun.
+other PRs leave a note naming the owning lane. This is rebase-settled overlap (see Parallel by
+default): the other PRs run and merge in parallel, they do not queue behind the owner. Why: one
+fleet merged five PRs one at a time for two days because each edited the same guide, and every
+merge meant a re-merge and a full CI rerun.
 
 ## Session rehearsal
 
@@ -666,8 +756,17 @@ moves are yours to make: never hand the person a move line or ask about each lan
 `move-all` is the Admiral's). Before you or a lane moves, its state file is up to date and committed
 (open asks, waited yeses, work in flight, unconfirmed sends, held locks, background waits), and the
 move note lists them (`switch`, "Save everything first"). Report each move, or why it waits, in the
-status line. Why: until 9 Dec 2026 orchestrators read seats only when
+status line. A lane moved mid-build keeps its order and receipt and resumes the same build; a
+move is never a reason to reassign it. Why: until 9 Dec 2026 orchestrators read seats only when
 placing a new lane, so four accounts sat past the weekly move line with their lanes still on them.
+
+**Lane load, every round:** run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/lane_load.py" [--fleet <id>]
+[--checkout <code repo checkout>]` (exit 1 when something needs action). In the same round: move
+each OVER CAP build to a new or idle lane; move each NO RECEIPT order and tell its lane after; write
+`stack on <branch>` or `waits: overlap with <branch>` on each OVERLAP order; fix each UNKNOWN WAIT
+to one of the five reasons or start the work; unclaim each ABANDONED CLAIM (`fleets.py unclaim`).
+Each waiting item in your status carries its `waits:` value; an item with none is not waiting, it
+is started or moved.
 
 Run the delivery check (see Status answers the person may act on) when the config has
 `deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines.
@@ -736,7 +835,9 @@ a compaction or a handover. If it does not exist yet:
 Runs at the end of every status round, and alone when the person types `conduct nudge` (or a
 nudge cron sends it, in a config that still sets `crons.nudge`). For each lane that peers shows `idle` with work left in its queue (from its last report or the
 orders), send: "Nudge from <your name>: carry on with <its next item>, or tell me what blocks
-you." Never nudge a session that is `waiting` (it is blocked on the person) or a checker with an
+you." A lane over its cap (`maxQueuedBuildsPerLane`, see `lane_load.py`) is not told to carry on
+with the next: move its extra builds to a new or idle lane instead, and nudge it on its current
+one. Never nudge a session that is `waiting` (it is blocked on the person) or a checker with an
 empty queue. Say nothing to the person unless a lane is blocked.
 
 ## `sleep` and `wake`

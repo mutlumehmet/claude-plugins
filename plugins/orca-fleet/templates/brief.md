@@ -19,6 +19,10 @@ the diff keeps a limit the promise drops.
 
 ## The job
 <what to build or run, in two or three lines, with its open-items id>
+Branch: `<prefix>/<item id>-<slug>`. Report it started only with a receipt (pushed branch and sha,
+or the plan file path or validator run for plan-first work).
+files: <the paths or folders this work expects to change>
+waits: <only if it waits: overlap with <branch> | single-writer: <name> | hold: <rule> | budget | seat>
 
 ## Done when
 Agreed with the person on <date> (<where: window, decision channel row>). Written from the primary

@@ -145,5 +145,103 @@ class Hook(unittest.TestCase):
             self.assertEqual(self.run_hook(d, "merged #5129 as ab12cd3"), (0, None))
 
 
+class Receipts(unittest.TestCase):
+    def setUp(self):
+        import session_record
+        self.holds = tempfile.mkdtemp()
+        self.role = {"role": "lane"}
+        self.patches = [mock.patch.object(ib, "RECEIPT_DIR", Path(self.holds)),
+                        mock.patch.object(session_record, "load", side_effect=lambda sid: self.role)]
+        for p in self.patches:
+            p.start()
+        self.proj = tempfile.mkdtemp()
+        (Path(self.proj) / ".claude").mkdir()
+        (Path(self.proj) / ".claude" / "orca-strator.json").write_text(json.dumps(
+            {"repo": "o/r", "itemLog": {"file": "items.md", "idPattern": "P[0-9]+"}}))
+        (Path(self.proj) / "items.md").write_text(LOG)
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def hook(self, message):
+        data = {"tool_name": "SendMessage", "cwd": self.proj, "session_id": "lane1",
+                "tool_input": {"message": message}}
+        return ib.hook_main(json.dumps(data))
+
+    def test_started_without_receipt_held_twice_then_passes(self):
+        msg = "IT-14 started, wiring the export now"
+        code, why = self.hook(msg)
+        self.assertEqual(code, 2)
+        self.assertIn("IT-14 reported started with no receipt", why)
+        self.assertIn("hold 1 of 2", why)
+        self.assertEqual(self.hook(msg)[0], 2)
+        self.assertEqual(self.hook(msg), (0, None))  # at most two holds per text
+
+    def test_start_report_forms_are_held(self):
+        for msg in ("I'm building P142 next", "I've started IT-7.", "Started IT-14 at 10:00",
+                    "building IT-14 now", "Lane 38 here.\nIT-14: building", "Starting PR for the export",
+                    "I am now starting on P3", "GO on P142 PR A noted; building now (owner later).",
+                    "Not needed for IT-9e (wording only), which is building now.",
+                    "plan started (IT-18), ETA 45 min", "Lane 720 · timelines: building P73 (no push yet)"):
+            self.assertEqual(self.hook(msg)[0], 2, msg)
+
+    def test_receipts_let_it_through(self):
+        for msg in ("IT-14 started, pushed lane/IT-14-export at 4a66b56b4",
+                    "IT-14 started, head 4a66b56",
+                    "P142 started: plan at engagement/lane-712/p142-plan.md",
+                    "Building IT-14 now on branch feature/export",
+                    "I'm building IT-14 on fix2/x"):
+            self.assertEqual(self.hook(msg), (0, None), msg)
+
+    def test_and_or_is_not_a_branch(self):
+        self.assertTrue(ib.started_without_receipt("Started IT-14 and/or IT-15, CI/CD next", ib.GENERIC_ID))
+        self.assertFalse(ib.has_receipt("and/or CI/CD"))
+        self.assertTrue(ib.has_receipt("orca-fleet/parallel"))
+
+    def test_no_false_positives(self):
+        for msg in ("IT-14 not started yet, waiting on the person",
+                    "I haven't started IT-14",
+                    "The release started at 10:00",
+                    "ready to merge #5129, head ab12cd3, SAFE",
+                    "Quoting the lane:\n> IT-14 started\nnothing else",
+                    "P73 moved to \"Stage 3 Building\" on the problems log",
+                    "P73: Stage 3 Building",
+                    "Monday shows `Working on it` for IT-14",
+                    "IT-14 building control column renamed",
+                    "from now on IT-14 goes to Lane 40",
+                    "nothing more for you on it, IT-14 is done",
+                    "check IT-14 before building the deck",
+                    "IT-14 is for the building lane",
+                    "Starting #2020 next",
+                    "I'm now on P73",
+                    "Lane 711: your brief says plan first, so I am NOT building yet. IT-91 waits.",
+                    "P99 question (building the rest meanwhile)",
+                    "IT-14 is not building now",
+                    "IT-14 is queued behind IT-12"):
+            self.assertEqual(self.hook(msg), (0, None), msg)
+
+    def test_only_lanes_are_read(self):
+        for role in ({"role": "orchestrator"}, {"role": "checker"}, {"role": "admiral"}, {}):
+            self.role = role
+            self.assertEqual(self.hook("Started IT-14"), (0, None), role)
+
+    def test_stop_check_holds_a_lane_reply_without_receipt(self):
+        import stop_checks
+        with tempfile.TemporaryDirectory() as b:
+            rec = {"role": "lane", "stateFile": "/tmp/x.md"}
+            with mock.patch.object(stop_checks, "BUDGET_DIR", Path(b)), \
+                    mock.patch.object(stop_checks, "_record", return_value=rec), \
+                    mock.patch.object(stop_checks, "CHECKS", (("receipts", stop_checks.check_receipts),)):
+                out = stop_checks.run({"session_id": "s1", "cwd": self.proj,
+                                       "last_assistant_message": "Started IT-20."})
+                self.assertIn("IT-20 reported started with no receipt", out or "")
+                self.assertIsNone(stop_checks.run({"session_id": "s2", "cwd": self.proj,
+                                                   "last_assistant_message": "Started IT-21, branch lane/IT-21-x"}))
+                rec["role"] = "orchestrator"
+                self.assertIsNone(stop_checks.run({"session_id": "s3", "cwd": self.proj,
+                                                   "last_assistant_message": "Started IT-22."}))
+
+
 if __name__ == "__main__":
     unittest.main()

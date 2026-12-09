@@ -17,7 +17,14 @@ Written at <percent>% context. Start with `/orca-fleet:conduct <this file>`.
 ## Sessions
 | Session | Address | Context | Doing now | Next |
 |---|---|---|---|---|
-| <Lane 1 #2 · label> | uds:... | <n>% | <PR, branch, sha> | <next item> |
+| <Lane 1 #2 · label> | uds:... | <n>% | <PR, branch, sha (the receipt)> | <next item> |
+
+Queued builds (the backlog, per fleet): each with its lane, `files:` and `waits:` as written on
+the order; the cap is `maxQueuedBuildsPerLane` (default 1). Last `lane_load.py` result: <exit code,
+and each line that needed action>.
+| Item | Lane | files: | waits: (only if it waits) |
+|---|---|---|---|
+| <IT-14 export button> | <Lane 38> | <app/export/, lib/csv.ts> | <overlap with lane/IT-9-ledger> |
 
 ## Parked lanes
 From `fleets.py parked --fleet <id>`: each lane, its handoff note and what wakes it.
