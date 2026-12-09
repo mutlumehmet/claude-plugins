@@ -925,6 +925,13 @@ expires with the session like any standing yes.
 
 ## Rules
 
+- **Local pages go through the preview command.** A page on this machine (a local run of the
+  app) reaches the person only through the config's `preview.open` command (`<preview.open> <path>`):
+  run it, then give only the link it prints, which lands signed in. Never a bare `localhost` or
+  `127.0.0.1` address, and never sign in by hand in a browser. With no `preview.open` key, say "no
+  signed-in local tool yet" and point to staging or a preview link instead. A Stop check and a
+  SendMessage hook refuse a local address unless the command ran in the last hour (`local_link.py`).
+  Why: bare local addresses ended on the sign-in page and left the person signing in by hand.
 - **Ledger rows carry their Source.** Every ledger row you or a lane add names its Source (the
   design from `designSources` or any design file or link the person gave, the person's own words with where they said them, or a ticket's original report and
   screenshot; never the PR text) and leaves Compared for the checker. Each status round runs

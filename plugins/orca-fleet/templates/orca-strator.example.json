@@ -95,5 +95,8 @@
     "checkers": {
       "min": 1
     }
+  },
+  "preview": {
+    "open": "cd ~/code/app && npm run local:open"
   }
 }
