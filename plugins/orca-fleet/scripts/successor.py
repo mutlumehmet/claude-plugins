@@ -35,6 +35,12 @@ a seat where Remote Control is not allowed. (--remote-control is still accepted,
 continues its line (a handover) keeps the same model unless --model says otherwise. Without --model
 and with no inherited ORCA_MODEL, the account's default model is used, as before.
 
+Lane number: before anything opens, a lane name (`Lane [<fleet>] <N> ...`) claims lane <N> in the
+project's fleets claims (the same store as `fleets.py claim lane <N>`). A new lane (no #n, or #1)
+is refused with exit 4 when another lane holds that number; a successor (#2 and up) keeps its own
+number, and a claim made by a non-lane session (the orchestrator or Admiral that starts the lane)
+counts as the lane's. --dry-run checks without writing.
+
 Seat check: before anything opens, the target account (--account, else this session's own) is
 checked with orca-move's `watch.py seats --json`, the same reading the five-hour watcher uses. An
 account that is not placeable (its 5-hour use at or over place_stop_percent, its 7-day use at or
@@ -90,6 +96,7 @@ and copies it to the clipboard, for the person to paste in a new terminal tab.
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
@@ -618,6 +625,65 @@ def seats_main(argv):
     return code
 
 
+def lane_claim(name, cwd, fleet=None, dry=False, fleets_mod=None):
+    """Claim the lane number of `name` before its session opens. None when it is ours, or the name
+    is not a lane; else the reason it is refused. Ours: the number is free; or held by this same
+    lane (same number and label, in the same fleet or one of the two without a fleet, so a re-run or
+    a move to the fleet pattern passes); or held by a successor chain (#2 and up keeps its own
+    number, any label, any fleet: a lane can move fleets at a handover); or claimed in advance by a non-lane session (the orchestrator or Admiral
+    starting it) for the same fleet (or with no fleet named). A claim that passes is rewritten to
+    this lane's name, so the next lane with the number is refused. `dry` reads only. Why: lane
+    numbers are unique across a project's fleets, and the claim step lived only in skill text."""
+    num = names.lane_number(name)
+    if num is None:
+        return None
+    fl = fleets_mod
+    if fl is None:
+        import fleets as fl
+    try:
+        root = fl.project_root(cwd)
+        if not isinstance(root, str) or not root:
+            return None
+        d = fl.ROOT / f"{re.sub(r'[^a-z0-9]+', '-', os.path.basename(root).lower()).strip('-') or 'project'}-" \
+            f"{hashlib.sha1(root.encode()).hexdigest()[:8]}"
+    except Exception as e:  # no project: nothing to claim against
+        print(f"Note: lane number not claimed ({e}).", file=sys.stderr)
+        return None
+    base, n, label = names.parse(name)
+    mine = fleet or names.fleet_of(name)
+
+    def ours(entry):
+        by = entry.get("by") or ""
+        theirs = entry.get("fleet") or names.fleet_of(by)
+        same_fleet = not theirs or not mine or theirs == mine
+        if by == name:
+            return same_fleet
+        if names.lane_number(by) is None:  # claimed in advance by an orchestrator or the Admiral
+            return same_fleet
+        if (n or 1) >= 2:  # a successor keeps its own number, also when it moves to another fleet
+            return True
+        return same_fleet and names.parse(by)[2] == label and (names.parse(by)[1] or 1) == 1
+
+    def decide(data, write):
+        bucket = data.setdefault("lane", {})
+        held = [v for v in bucket if v.isdigit() and int(v) == int(num)]
+        for v in held:
+            if not ours(bucket[v] or {}):
+                return f"lane {num} is taken by {bucket[v].get('by')} (fleets.py claims lane); pick the next free number"
+        if write:
+            for v in held:
+                del bucket[v]
+            bucket[str(int(num))] = {"by": name, "fleet": mine, "at": fl.now()}
+            fl.write(d / "claims.json", data)
+        return None
+
+    if dry:
+        return decide(fl.read(d / "claims.json", {}), False) if d.exists() else None
+    d = fl.project_dir(root)
+    with fl.locked(d):
+        return decide(fl.read(d / "claims.json", {}), True)
+
+
 def main():
     reexec_newest()
     if sys.argv[1:2] == ["--seats"]:
@@ -675,6 +741,10 @@ def main():
         return 3
     if ok is None:
         print(f"Note: {reason}.", file=sys.stderr)
+    taken = lane_claim(a.name, os.path.abspath(os.path.expanduser(a.cwd)), a.fleet, a.dry_run)
+    if taken:
+        print(f"Not started: {taken}.", file=sys.stderr)
+        return 4
     cwd = os.path.abspath(os.path.expanduser(a.cwd))
     model = model_for(a.name, a.model)
     env = state_env(a.name, a.state_file, a.fleet, cwd)

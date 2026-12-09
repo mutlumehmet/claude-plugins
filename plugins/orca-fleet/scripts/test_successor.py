@@ -12,6 +12,7 @@ import json
 import os
 import shlex
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -52,7 +53,7 @@ class Command(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    PATCHED = ("account_env", "open_tab", "seat_check", "log_place")
+    PATCHED = ("account_env", "open_tab", "seat_check", "log_place", "lane_claim")
 
     def setUp(self):
         self.saved = {k: getattr(successor, k) for k in self.PATCHED}
@@ -62,6 +63,7 @@ class Main(unittest.TestCase):
         successor.account_env = lambda acc: "export CLAUDE_CONFIG_DIR=/seat && "
         successor.seat_check = lambda acc: (True, "room", {}, [])
         successor.log_place = lambda entry: None
+        successor.lane_claim = lambda *a, **k: None
 
     def tearDown(self):
         for k, v in self.saved.items():
@@ -93,6 +95,64 @@ class Main(unittest.TestCase):
         line = self.run_it("--name", "Lane 6", "--prompt", "go", "--account", "twin", "--no-remote-control")
         self.assertEqual(words(line)[:2], ["-n", "Lane 6"])
         self.assertNotIn("--remote-control", line)
+
+
+class LaneClaim(unittest.TestCase):
+    def setUp(self):
+        import fleets
+        self.fleets = fleets
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = fleets.ROOT
+        fleets.ROOT = Path(self.tmp.name)
+        self.proj = Path(self.tmp.name, "proj")
+        self.proj.mkdir()
+
+    def tearDown(self):
+        self.fleets.ROOT = self.saved
+        self.tmp.cleanup()
+
+    def claim(self, name, dry=False):
+        return successor.lane_claim(name, str(self.proj), dry=dry, fleets_mod=self.fleets)
+
+    def test_new_lane_claims_and_a_second_new_lane_is_refused(self):
+        self.assertIsNone(self.claim("Lane v1 38 \u00b7 page access"))
+        self.assertIsNone(self.claim("Lane v1 38 \u00b7 page access"))  # the same session again
+        self.assertIn("taken by Lane v1 38", self.claim("Lane agentic 38 \u00b7 bot tools"))
+        self.assertIn("taken", self.claim("Lane 38"))
+
+    def test_successor_keeps_its_number(self):
+        self.assertIsNone(self.claim("Lane v1 38 \u00b7 page access"))
+        self.assertIsNone(self.claim("Lane v1 38 #2 \u00b7 page access"))
+        self.assertIsNone(self.claim("Lane structure 38 #3 \u00b7 new job"))
+
+    def test_orchestrator_claim_is_for_the_lane_and_dry_run_writes_nothing(self):
+        d = self.fleets.project_dir(self.fleets.project_root(str(self.proj)))
+        self.fleets.write(d / "claims.json", {"lane": {"40": {"by": "Orchestrator v1 #3", "at": 0}}})
+        self.fleets.write(d / "claims.json", {"lane": {"40": {"by": "Orchestrator v1 #3", "fleet": "v1", "at": 0}}})
+        self.assertIn("taken", self.claim("Lane agentic 40 \u00b7 other"))  # another fleet
+        self.assertIsNone(self.claim("Lane v1 40 \u00b7 import"))
+        self.assertEqual(self.fleets.read(d / "claims.json", {})["lane"]["40"]["by"], "Lane v1 40 \u00b7 import")
+        self.assertIn("taken", self.claim("Lane v1 40 \u00b7 another job"))  # a second lane, same fleet
+        self.assertIsNone(self.claim("Lane v1 41 \u00b7 export", dry=True))
+        self.assertNotIn("41", self.fleets.read(d / "claims.json", {})["lane"])
+
+    def test_dry_run_on_a_new_project_creates_nothing(self):
+        before = sorted(p.name for p in Path(self.tmp.name).iterdir())
+        self.assertIsNone(self.claim("Lane v1 7 \u00b7 x", dry=True))
+        self.assertEqual(sorted(p.name for p in Path(self.tmp.name).iterdir()), before)
+
+    def test_same_name_in_another_fleet_is_refused(self):
+        self.assertIsNone(successor.lane_claim("Lane 70 \u00b7 same", str(self.proj), fleet="agentic", fleets_mod=self.fleets))
+        self.assertIn("taken", successor.lane_claim("Lane 70 \u00b7 same", str(self.proj), fleet="v1", fleets_mod=self.fleets))
+
+    def test_rerun_moved_to_fleet_pattern_passes(self):
+        self.assertIsNone(self.claim("Lane 38 \u00b7 page access"))
+        self.assertIsNone(self.claim("Lane v1 38 \u00b7 page access"))
+        self.assertIn("taken", self.claim("Lane agentic 38 \u00b7 page access"))
+
+    def test_non_lane_names_are_not_claimed(self):
+        self.assertIsNone(self.claim("Orchestrator v1 #4"))
+        self.assertIsNone(self.claim("Checker A #2"))
 
 
 class Seats(unittest.TestCase):
@@ -284,6 +344,7 @@ class StateEnv(unittest.TestCase):
                 mock.patch.object(successor.subprocess, "run") as run, \
                 mock.patch.object(successor.reporting, "this_session", return_value=None), \
                 mock.patch.object(successor, "seat_check", return_value=(None, "no reading", None, [])), \
+                mock.patch.object(successor, "lane_claim", return_value=None), \
                 mock.patch.object(sys, "argv", ["successor.py", "--name", "Lane 40 · new work", "--prompt", "p",
                                                 "--cwd", "/tmp", "--state-file", f.name, "--dry-run"]), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
