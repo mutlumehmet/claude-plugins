@@ -14,8 +14,11 @@ Checks, in order (the first that fails blocks the stop):
    line or a line starting "Not checked live" (live_claim.py); same roles as offers.
 6. back-links: a reply that reports `merged #N` is held while an item that PR names has no line
    about it in the project's item log (item_backlinks.py); same roles as offers.
+7. local link: a reply with a local address (localhost or 127.0.0.1 with a port) needs the project's
+   `preview.open` command run in the last hour (local_link.py); every role, only in a project with
+   a fleet config.
 More checks are added to CHECKS; they share the budget. Order: state, offers, waiting list, system
-first, not live, back-links.
+first, not live, back-links, local link.
 
 Budget: at most MAX_BLOCKS blocks in a row. Claude Code sets `stop_hook_active` on a stop that
 follows a block; a stop without it starts the count again. When the budget is spent the stop goes
@@ -134,8 +137,14 @@ def check_backlinks(data, ctx):
     return item_backlinks.check_reply(data, ctx)
 
 
+def check_local_link(data, ctx):
+    import local_link
+    return local_link.check_reply(data, ctx)
+
+
 CHECKS = (("state", check_state), ("offers", check_offers), ("waiting list", check_waiting_list),
-          ("system first", check_system_first), ("not live", check_not_live), ("back-links", check_backlinks))
+          ("system first", check_system_first), ("not live", check_not_live), ("back-links", check_backlinks),
+          ("local link", check_local_link))
 
 
 def run(data):

@@ -325,6 +325,14 @@ email and access yeses still follow the rules file, and a yes relayed by another
 never counts (an outward send follows Outward sends below). On the `independent` line your reporter is the person: record the question and keep
 working the same way, and say "waiting on you: <question>" in this window when you must stop.
 
+- **Local pages go through the preview command.** A page on this machine (a local run of the
+  app) reaches the person only through the config's `preview.open` command (`<preview.open> <path>`):
+  run it, then give only the link it prints, which lands signed in. Never a bare `localhost` or
+  `127.0.0.1` address, and never sign in by hand in a browser. With no `preview.open` key, say "no
+  signed-in local tool yet" and point to staging or a preview link instead. A Stop check and a
+  SendMessage hook refuse a local address unless the command ran in the last hour (`local_link.py`).
+  Why: bare local addresses ended on the sign-in page and left the person signing in by hand.
+
 ## Outward sends
 
 An outward send reaches a person outside the fleet (a ticket reply, a chat message, an email, a
