@@ -610,8 +610,10 @@ def seats_main(argv):
         rows = None
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         if rollup:
-            print(f"{ROLLUP_HEAD} 0 unread\nACTION SEATS UNREAD: watch.py seats gave no readings: fix orca-quota "
-                  f"before any placement or roll-up\n{ROLLUP_END} unread")
+            body = ["ACTION SEATS UNREAD: watch.py seats gave no readings: fix orca-quota before any placement",
+                    "SEAT none: no readings"]
+            digest = hashlib.sha1("\n".join(body).encode()).hexdigest()[:8]
+            print("\n".join([f"{ROLLUP_HEAD} 0 {digest}"] + body + [f"{ROLLUP_END} {digest}"]))
             return 1
         return subprocess.run([sys.executable, "-I", script, "seats", *args]).returncode  # the table as before
     notes = seat_forecasts(rows, time.time())
@@ -730,8 +732,15 @@ def rollup_block(rows, notes, live, weekly_stop, move_at, max_orch, stale=None, 
             actions.append(f"ACTION FILLING {shown}: {notes[acct].split(': ', 1)[-1]}")
         orch = [s for s in sessions if s.get("role") == "orchestrator"]
         if len(orch) > max_orch:
-            actions.append(f"ACTION ORCHESTRATORS {shown}: {len(orch)} live, limit {max_orch}: move "
-                           f"{len(orch) - max_orch} of them: {_names(orch)}")
+            # Which ones move is decided here, so each orchestrator can tell whether it is named:
+            # sleeping ones first (marked with the sleep sign), then the newest by name order.
+            asleep = [s for s in orch if names.SLEEP in s["name"]]
+            awake = [s for s in orch if s not in asleep]
+            stay = sorted(awake, key=lambda s: s["name"])[:max_orch] if len(awake) >= max_orch else \
+                awake + sorted(asleep, key=lambda s: s["name"])[:max_orch - len(awake)]
+            go = [s for s in orch if s not in stay]
+            actions.append(f"ACTION ORCHESTRATORS {shown}: {len(orch)} live, limit {max_orch}: move these "
+                           f"{len(go)}: {_names(go)}; stay: {_names(stay)}")
     if installed:
         behind = [s for ss in live.values() for s in ss
                   if s.get("version") and s["version"] != installed and (not fleet or s.get("fleet") == fleet)

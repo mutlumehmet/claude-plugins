@@ -51,7 +51,7 @@ class Block(unittest.TestCase):
         self.assertIn("Orchestrator x #1, Lane x 1 · build", text)
         self.assertIn("ACTION PAST WEEKLY STOP b: 7d 75% at or over 70%", text)
         self.assertIn("ACTION FILLING b: 5h 70%", text)
-        self.assertIn("ACTION ORCHESTRATORS b: 4 live, limit 3: move 1 of them", text)
+        self.assertIn("ACTION ORCHESTRATORS b: 4 live, limit 3: move these 1: Orchestrator f3 #1; stay: Orchestrator f0 #1", text)
         self.assertIn("ACTION STALE PLUGIN Lane x 1 · build: orca-fleet 0.5.46 < 0.5.74", text)
         self.assertIn("ACTION STALE PLUGIN unknown for 4 fleet session(s)", text)
         self.assertNotIn("SEAT c", [l[:6] for l in self.block() if l.startswith("ACTION")])
@@ -162,10 +162,48 @@ class Check(unittest.TestCase):
             self.assertEqual(len(runs), 1)
             self.assertIn("--skill-version", runs[-1][0])
             self.assertEqual(rc.block_of(runs[-1][1]), self.block)
-            self.assertEqual(prompt, "/orca-fleet:admiral rollup")
+            self.assertTrue(rc.is_rollup("", prompt))
             self.assertEqual(rc.read_turn(str(tr), now + 3600)[0], [])
             ctx = {"record": {"role": "admiral"}, "reply": lambda: "Fleets: all quiet."}
             self.assertIn("not whole", rc.check_reply({"transcript_path": str(tr)}, ctx))  # no block in a roll-up turn
+
+    def test_real_cron_shape_and_peer_message(self):
+        with tempfile.TemporaryDirectory() as t:
+            tr = Path(t) / "t.jsonl"
+            at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+            lines = [
+                {"type": "user", "timestamp": at, "message": {"content":
+                    "<command-message>orca-fleet:admiral</command-message>\n<command-name>/orca-fleet:admiral"
+                    "</command-name>\n<command-args>rollup (also compare the runbook)</command-args>"}},
+                {"type": "user", "isMeta": True, "timestamp": at, "message": {"content": [
+                    {"type": "text", "text": "Base directory for this skill: x\n# Admiral\n...\nARGUMENTS: rollup (also)"}]}},
+                {"type": "user", "timestamp": at, "message": {"content":
+                    "<cross-session-message from=\"uds:x\">status</cross-session-message>"}},
+                {"type": "user", "isCompactSummary": True, "timestamp": at, "message": {"content": "summary"}}]
+            tr.write_text("\n".join(json.dumps(l) for l in lines) + "\n")
+            runs, prompt = rc.read_turn(str(tr))
+            self.assertTrue(rc.is_rollup("Fleets quiet.", prompt))
+            ctx = {"record": {"role": "admiral"}, "reply": lambda: "Fleets quiet. Seats fine."}
+            self.assertIn("without a fresh seat block", rc.check_reply({"transcript_path": str(tr)}, ctx))
+            with open(tr, "a") as f:
+                f.write(json.dumps({"type": "user", "timestamp": at, "message": {"content": "what about P12?"}}) + "\n")
+            self.assertIsNone(rc.check_reply({"transcript_path": str(tr)}, ctx))  # a new typed prompt ends it
+
+    def test_fleet_flag_refused_for_admiral(self):
+        self.assertIn("filtered", rc.check(self.reply(), self.run_("python3 successor.py --seats --rollup --fleet x")))
+
+    def test_unread_block_is_a_block(self):
+        import io
+        import contextlib
+        import unittest.mock as um
+        out = io.StringIO()
+        with um.patch.object(successor, "watch_script", return_value="/nonexistent/watch.py"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            successor.seats_main(["--rollup"])
+        block = rc.block_of(out.getvalue())
+        self.assertTrue(block and block[1].startswith("ACTION SEATS UNREAD"), out.getvalue())
+        reply = "\n".join(block) + "\nReason quota: orca-quota readings fixed next.\n"
+        self.assertIsNone(rc.check(reply, ("python3 successor.py --seats --rollup", out.getvalue(), time.time())))
 
     def test_is_rollup(self):
         self.assertTrue(rc.is_rollup("Fleets quiet.", "/orca-fleet:admiral rollup"))

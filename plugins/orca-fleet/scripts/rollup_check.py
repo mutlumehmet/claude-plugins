@@ -2,12 +2,14 @@
 """Stop check for the Admiral's roll-up: the seat block must be fresh, whole and acted on.
 
 Run by stop_checks.py (check "seats") for a session whose role is `admiral`. A reply is a roll-up
-when the turn was started by the roll-up prompt (`admiral rollup`, as the cron sends it) or the
-reply carries a `SEATS <n> <hash>` line. It blocks unless:
+when the turn was started by the roll-up prompt (the cron's `/orca-fleet:admiral rollup`, stored
+as a command message followed by the skill body ending `ARGUMENTS: rollup`, or the words "admiral
+rollup") or the reply carries a `SEATS <n> <hash>` line. A peer message, task notification or
+compaction summary arriving mid-turn does not end the turn. It blocks unless:
 
 1. Fresh and unfiltered: this session ran `successor.py --seats --rollup` in the last
    FRESH_SECONDS (by the tool call's own timestamp) as a plain command: an optional `cd <dir> &&`
-   in front, nothing after it but its own flags (no `|`, `;`, `&&`, `>` or `<(`). The block is taken
+   in front, nothing after it but its own flags (no `|`, `;`, `&&`, `>` or `<(`, and no `--fleet`). The block is taken
    from that call's output, and its header hash must match the sha1 of the lines under it, so a
    block cut down by any route fails.
 2. Whole: the reply holds every line of that block, from `SEATS <n> <hash>` to `END SEATS <hash>`,
@@ -36,11 +38,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 FRESH_SECONDS = 15 * 60
 TAIL_BYTES = 8 * 1024 * 1024
-HEAD = re.compile(r"^SEATS (\d+) ([0-9a-f]{8})\b", re.M)
+HEAD = re.compile(r"^SEATS (\d+) ([0-9a-f]{8})\b", re.M)  # an unread block hashes its lines too
 INVOKE = re.compile(r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S*python3?\S*\s+(?:-I\s+)?)?\S*successor\.py[\"']?\s+--seats\b(?P<rest>.*)$",
                     re.S)
 ORDER_LINE = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?(order|reason)\b", re.I)
-ROLLUP_PROMPT = re.compile(r"admiral\s+rollup\b", re.I)
+ROLLUP_PROMPT = re.compile(
+    r"admiral\s+rollup\b"  # typed or relayed as plain text
+    r"|<command-name>/?(?:[\w-]+:)?admiral</command-name>\s*<command-args>\s*rollup\b"  # the cron's slash command
+    r"|^ARGUMENTS:\s*rollup\b",  # the skill body Claude Code adds after it
+    re.I | re.M)
+NOT_A_PROMPT = ("<cross-session-message", "<task-notification", "<system-reminder", "[SYSTEM NOTIFICATION")
 
 
 def _epoch(iso):
@@ -59,12 +66,13 @@ def _text(content):
 
 
 def plain_run(command):
-    """True for a plain `successor.py --seats ... --rollup` call: nothing chained, piped or redirected."""
+    """True for a plain `successor.py --seats ... --rollup` call: nothing chained, piped or redirected,
+    and no `--fleet` (it narrows the sessions named, which is for an orchestrator's own round)."""
     m = INVOKE.match(command or "")
     if not m:
         return False
     rest = m.group("rest")
-    if "--rollup" not in rest.split():
+    if "--rollup" not in rest.split() or "--fleet" in rest:
         return False
     return not re.search(r"[|;&<>`$]|\n", rest)
 
@@ -88,7 +96,7 @@ def read_turn(transcript_path, now=None, fresh=FRESH_SECONDS):
         raw = _tail(transcript_path)
     except OSError:
         return None
-    calls, results, prompt = {}, {}, ""
+    calls, results, prompt, rollup = {}, {}, "", False
     for line in raw.splitlines():
         try:
             d = json.loads(line)
@@ -97,12 +105,15 @@ def read_turn(transcript_path, now=None, fresh=FRESH_SECONDS):
         if not isinstance(d, dict) or d.get("isSidechain"):
             continue
         content = (d.get("message") or {}).get("content")
-        if d.get("type") == "user":
-            if isinstance(content, str):
-                prompt = content
-            elif isinstance(content, list) and not any(isinstance(c, dict) and c.get("type") == "tool_result"
-                                                       for c in content):
-                prompt = _text(content)
+        if d.get("type") == "user" and not d.get("isCompactSummary"):
+            text = content if isinstance(content, str) else (
+                _text(content) if isinstance(content, list) and not any(
+                    isinstance(c, dict) and c.get("type") == "tool_result" for c in content) else None)
+            if text is not None:
+                if d.get("isMeta"):  # the skill body after a slash command belongs to that prompt
+                    rollup = rollup or bool(ROLLUP_PROMPT.search(text))
+                elif not text.lstrip().startswith(NOT_A_PROMPT):  # a peer message mid-turn starts no turn
+                    prompt, rollup = text, bool(ROLLUP_PROMPT.search(text))
         for c in content if isinstance(content, list) else []:
             if not isinstance(c, dict):
                 continue
@@ -115,7 +126,7 @@ def read_turn(transcript_path, now=None, fresh=FRESH_SECONDS):
     now = now or time.time()
     runs = sorted(((cmd, results.get(tid, ""), at) for tid, (cmd, at) in calls.items()
                    if at is not None and now - at <= fresh), key=lambda r: r[2])
-    return runs, prompt
+    return runs, ("admiral rollup" if rollup else prompt)
 
 
 def block_of(output):
