@@ -77,10 +77,24 @@ def accounts():
         return {}
 
 
-def build_record(sid, source, cwd, pid_rec, env, now=None):
-    """The record after this start. Pure apart from reading the existing record."""
+ADOPT = ("stateFile", "role", "fleet", "name", "worktree", "branch")
+
+
+def build_record(sid, source, cwd, pid_rec, env, now=None, transcript=None):
+    """The record after this start. Pure apart from reading the existing record (and, for a session
+    copied from another under a new account, the original's record)."""
     now = int(now or time.time())
     old = sr.load(sid)
+    origin = sr.copied_from(transcript) if transcript and not old.get("copiedFrom") and not old.get("role") else None
+    origin_rec = sr.load(origin) if origin and origin != sid and not still_running(origin) else {}
+    if origin_rec.get("name"):
+        # A seat move that went through "Copy to <account> and continue": a new id with an automatic
+        # "(Branch N)" title. Carry the original's name, role, fleet and state file, so peers, fleets.py
+        # and the state file still know it (Addendum F, 9 Dec 2026).
+        old = dict(old, **{k: origin_rec[k] for k in ADOPT if origin_rec.get(k)},
+                   copiedFrom=origin, previousSessionId=origin)
+    if pid_rec and old.get("name") and is_auto_title(pid_rec.get("name"), old):
+        pid_rec = dict(pid_rec, name=old["name"])  # the copy title never replaces the fleet name
     own = bool(pid_rec) and pid_rec.get("sessionId") == sid
     pid = (pid_rec or {}).get("pid") if (own or source == "clear") else None  # never a parent's pid
     if pid_rec and pid_rec.get("sessionId") != sid and source != "clear":
@@ -136,6 +150,39 @@ def build_record(sid, source, cwd, pid_rec, env, now=None):
         if guess and guess.is_file():
             rec["stateFile"] = str(guess)
     return rec
+
+
+def still_running(session_id):
+    """True when a live claude process still holds that session id: then this copy is a branch the
+    person made on purpose (/branch, --fork-session beside it), not a seat move, and keeps its own
+    identity. A seat move closes the original before the copy starts."""
+    for d in reporting.config_dirs():
+        for p in glob.glob(os.path.join(d, "sessions", "*.json")):
+            try:
+                r = json.loads(Path(p).read_text())
+                if r.get("sessionId") == session_id and r.get("pid"):
+                    os.kill(int(r["pid"]), 0)
+                    return True
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
+    return False
+
+
+def is_auto_title(name, old):
+    """True when the pid record's name is Claude Code's automatic copy title for this session."""
+    return bool(old.get("copiedFrom")) and sr.is_branch_title(name)
+
+
+def copy_reporting(origin, sid):
+    """A copied session keeps the original's reporting line (who it reports to)."""
+    src = reporting.REPORTING_DIR / f"{os.path.basename(origin)}.json"
+    dst = reporting.REPORTING_DIR / f"{os.path.basename(sid)}.json"
+    try:
+        if src.is_file() and not dst.exists():
+            line = json.loads(src.read_text())
+            reporting.record({"sessionId": sid}, line)
+    except (OSError, ValueError):
+        pass
 
 
 def autocompact_of(pid):
@@ -377,11 +424,22 @@ def run_hook(stdin_text, env=None):
     source = data.get("source") if data.get("source") in SOURCES else "startup"
     old = sr.load(sid)
     fresh_before = old.get("lastFreshStartAt")
-    rec = sr.save(build_record(sid, source, data.get("cwd") or os.getcwd(), reporting.this_session(), env))
+    rec = sr.save(build_record(sid, source, data.get("cwd") or os.getcwd(), reporting.this_session(), env,
+                               transcript=data.get("transcript_path")))
+    note = ""
+    if rec.get("copiedFrom") and not old.get("copiedFrom"):
+        copy_reporting(rec["copiedFrom"], sid)
+        note = (f"This session is a copy of {rec['name']} (session {rec['copiedFrom'][:8]}), made when it "
+                f"moved seats through \"Copy to <account> and continue\". It keeps that name, role, fleet, "
+                f"state file and reporting line. Its window title is now an automatic \"(Branch N)\" title: "
+                f"ask the person once to type /rename {rec['name']} in this window. Tell the sessions you "
+                f"work with your new address (the old session id is closed).\n\n")
     if not rec.get("stateFile"):
+        if note:
+            return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note.strip()}}
         return None
     fresh = fresh_before if source == "compact" and fresh_before else rec["lastFreshStartAt"]
-    body = render(rec["stateFile"], sid, source, fresh, kinds=sr.standing_yes_kinds(data.get("cwd") or os.getcwd()))
+    body = note + render(rec["stateFile"], sid, source, fresh, kinds=sr.standing_yes_kinds(data.get("cwd") or os.getcwd()))
     return {
         "systemMessage": f"State file loaded: {rec['stateFile']}",
         "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": body},

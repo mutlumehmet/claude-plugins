@@ -8,8 +8,17 @@ description: Finishes a move to another account after `/orca-move:switch` or `mo
 This session was just resumed in another account by `orca-move`. Its old process, crons and
 background jobs ended; its message address changed.
 
-1. Read `~/.config/orca-strator/moves/${CLAUDE_SESSION_ID}.md`. If there is no note, say this
-   session has no pending move and stop.
+1. Read `~/.config/orca-strator/moves/${CLAUDE_SESSION_ID}.md`. If there is no note, this session
+   may be a **copy**: when every seat is its own organization, Claude Code asks "This session belongs
+   to another account" on resume, and "Copy to <account> and continue" starts a NEW session id
+   titled "<first prompt> (Branch N)". Find the original id from the newest `derived-from` row of
+   this session's transcript whose entry has `"via": "branch"` or `"fork"`
+   (`grep -o '"type":"derived-from"[^}]*}[^]]*' <transcript> | tail -1`), and read
+   `~/.config/orca-strator/moves/<that id>.md` instead; use that id wherever these steps say the
+   note's session. Ask the person once to type `/rename <the note's title>` in this window (the
+   copy dropped the name; a session cannot rename itself), and say the old session id is closed.
+   orca-fleet's session-start hook already carries the fleet name, role, state file and reporting
+   line over to the copy. No note under either id: say this session has no pending move and stop.
 2. **Verify the new seat** before anything else, because a session that arrives without its tools
    fails later in ways that look like other bugs:
    - **Account:** `$CLAUDE_CONFIG_DIR` (unset means `~/.claude`) is the target the note's title
