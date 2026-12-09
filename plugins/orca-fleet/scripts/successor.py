@@ -9,6 +9,7 @@ Usage: successor.py --name "<Lane 4 #4 · page access>" --prompt "<first prompt>
                     [--account <id>] [--reports-to orchestrator|parent|independent|admiral] [--fleet <id>]
                     [--no-remote-control] [--any-seat] [--model <name>]
        successor.py --seats [--json] [--skill-version <x>] [--skill <name>]
+       successor.py --seats --rollup [--fleet <id>] [--skill-version <x>]   the fixed roll-up block
 
 --account takes an id from `accounts_file:` in ~/.config/orca-strator/config.yaml (the same lookup
 as orca-peers), or that account's `label` (a display name, matched ignoring case and spaces), so
@@ -729,8 +730,8 @@ def rollup_block(rows, notes, live, weekly_stop, move_at, max_orch, stale=None, 
             actions.append(f"ACTION FILLING {shown}: {notes[acct].split(': ', 1)[-1]}")
         orch = [s for s in sessions if s.get("role") == "orchestrator"]
         if len(orch) > max_orch:
-            actions.append(f"ACTION ORCHESTRATORS {shown}: {len(orch)} over the limit of {max_orch}: move "
-                           f"{len(orch) - max_orch}: {_names(orch)}")
+            actions.append(f"ACTION ORCHESTRATORS {shown}: {len(orch)} live, limit {max_orch}: move "
+                           f"{len(orch) - max_orch} of them: {_names(orch)}")
     if installed:
         behind = [s for ss in live.values() for s in ss
                   if s.get("version") and s["version"] != installed and (not fleet or s.get("fleet") == fleet)
@@ -748,8 +749,11 @@ def rollup_block(rows, notes, live, weekly_stop, move_at, max_orch, stale=None, 
         sessions = live.get(r.get("account"), [])
         orch = sum(1 for s in sessions if s.get("role") == "orchestrator")
         state = "placeable" if r.get("placeable") else f"NOT placeable ({r.get('note') or 'full'})"
+        age = r.get("age")
+        old = (f", reading {int(age // 60)} min old" if isinstance(age, (int, float)) and r.get("fresh") is False
+               else "")
         seats.append(f"SEAT {shown_name(r)}: 7d {_pct(r.get('seven'))}, 5h {_pct(r.get('five'))}, {state}, "
-                     f"{len(sessions)} live ({orch} orchestrator{'s' if orch != 1 else ''})")
+                     f"{len(sessions)} live ({orch} orchestrator{'s' if orch != 1 else ''}){old}")
     body = (actions or ["ACTION none"]) + seats
     digest = hashlib.sha1("\n".join(body).encode()).hexdigest()[:8]
     return [f"{ROLLUP_HEAD} {len(rows)} {digest}" + (f" fleet {fleet}" if fleet else "")] + body + [f"{ROLLUP_END} {digest}"]

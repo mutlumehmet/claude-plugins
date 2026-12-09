@@ -51,7 +51,7 @@ class Block(unittest.TestCase):
         self.assertIn("Orchestrator x #1, Lane x 1 · build", text)
         self.assertIn("ACTION PAST WEEKLY STOP b: 7d 75% at or over 70%", text)
         self.assertIn("ACTION FILLING b: 5h 70%", text)
-        self.assertIn("ACTION ORCHESTRATORS b: 4 over the limit of 3: move 1", text)
+        self.assertIn("ACTION ORCHESTRATORS b: 4 live, limit 3: move 1 of them", text)
         self.assertIn("ACTION STALE PLUGIN Lane x 1 · build: orca-fleet 0.5.46 < 0.5.74", text)
         self.assertIn("ACTION STALE PLUGIN unknown for 4 fleet session(s)", text)
         self.assertNotIn("SEAT c", [l[:6] for l in self.block() if l.startswith("ACTION")])
@@ -84,31 +84,44 @@ class Block(unittest.TestCase):
 
 class Check(unittest.TestCase):
     def setUp(self):
-        self.block = successor.rollup_block(ROWS, {}, LIVE, 70, 92, 3, None, "0.5.74")
+        self.rows = ROWS + [row("work", 5, 74, False, note="7d at 74%")]
+        self.live = dict(LIVE, work=[{"name": "Lane w 3", "role": "lane", "fleet": "w", "version": "0.5.75"}])
+        self.block = successor.rollup_block(self.rows, {}, self.live, 70, 92, 3, None, "0.5.74")
         self.output = "\n".join(self.block) + "\n"
         self.orders = ("Order alex: moved Orchestrator x #1 and Lane x 1 to c.\n"
                        "Reason b: past the weekly stop, sessions idle, move at handover.\n"
                        "Order b: Orchestrator f3 #1 moves to c.\n"
+                       "Order work: Lane w 3 moves to c at its next quiet point.\n"
                        "Reason Lane x 1 · build: reload asked.\n"
                        "Order stale: reload asked of every session.\n")
 
     def reply(self, block=None, orders=None):
         return "Roll-up 11:28\n\n" + "\n".join(block or self.block) + "\n\n" + (self.orders if orders is None else orders)
 
-    def run_(self, cmd="python3 -I successor.py --seats --rollup"):
-        return (cmd, self.output, time.time())
+    def run_(self, cmd='python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --rollup --skill-version 0.5.75',
+             output=None):
+        return (cmd, self.output if output is None else output, time.time())
 
     def test_pass(self):
         self.assertIsNone(rc.check(self.reply(), self.run_()))
+        self.assertIsNone(rc.check(self.reply(), self.run_("cd /p && python3 successor.py --seats --rollup")))
 
     def test_no_run(self):
         self.assertIn("without a fresh seat block", rc.check(self.reply(), None))
 
-    def test_piped(self):
+    def test_filtered_any_route(self):
         for cmd in ("python3 successor.py --seats --rollup | grep MOVE",
-                    "python3 successor.py --seats --rollup 2>&1 | head -20"):
-            self.assertIn("filtered", rc.check(self.reply(), self.run_(cmd)), cmd)
-        self.assertIsNone(rc.check(self.reply(), self.run_("cd /p && python3 successor.py --seats --rollup || true")))
+                    "python3 successor.py --seats --rollup 2>&1 | head -20",
+                    "python3 successor.py --seats --rollup > /tmp/s; grep -v 'ACTION MOVE' /tmp/s",
+                    "grep -v 'ACTION MOVE' <(python3 successor.py --seats --rollup)",
+                    "python3 successor.py --seats --rollup && cut -c1-80 /tmp/s",
+                    "echo successor.py --seats --rollup",
+                    "python3 successor.py --seats"):
+            self.assertIsNotNone(rc.check(self.reply(), self.run_(cmd)), cmd)
+
+    def test_cut_output_fails_hash(self):
+        cut = "\n".join(l for l in self.block if not l.startswith("ACTION MOVE"))
+        self.assertIn("no complete block", rc.check(self.reply(), self.run_(output=cut)))
 
     def test_line_missing(self):
         cut = [l for l in self.block if not l.startswith("ACTION MOVE")]
@@ -122,13 +135,21 @@ class Check(unittest.TestCase):
         r = rc.check(self.reply(orders="Order alex: moved.\n"), self.run_())
         self.assertIn("no order or reason", r)
 
-    def test_last_run_from_transcript(self):
+    def test_whole_words_and_one_line_each(self):
+        orders = self.orders.replace("Order work: Lane w 3 moves to c at its next quiet point.\n",
+                                     "Order workb: nothing on it.\n")
+        self.assertIn("ACTION PAST WEEKLY STOP work", rc.check(self.reply(orders=orders), self.run_()))
+        orders = self.orders.replace("Order b: Orchestrator f3 #1 moves to c.\n", "")
+        self.assertIn("no order or reason", rc.check(self.reply(orders=orders), self.run_()))
+
+    def test_read_turn_from_transcript(self):
         with tempfile.TemporaryDirectory() as t:
             tr = Path(t) / "t.jsonl"
             now = time.time()
             at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 60))
             old = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 3600))
             lines = [
+                {"type": "user", "timestamp": at, "message": {"content": "/orca-fleet:admiral rollup"}},
                 {"type": "assistant", "timestamp": old, "message": {"content": [
                     {"type": "tool_use", "id": "t0", "name": "Bash", "input": {"command": "successor.py --seats --rollup"}}]}},
                 {"type": "assistant", "timestamp": at, "message": {"content": [
@@ -137,21 +158,25 @@ class Check(unittest.TestCase):
                 {"type": "user", "timestamp": at, "message": {"content": [
                     {"type": "tool_result", "tool_use_id": "t1", "content": self.output}]}}]
             tr.write_text("\n".join(json.dumps(l) for l in lines) + "\n")
-            got = rc.last_run(str(tr), now)
-            self.assertIn("--skill-version", got[0])
-            self.assertEqual(rc.block_of(got[1]), self.block)
-            self.assertIsNone(rc.last_run(str(tr), now + 3600))
+            runs, prompt = rc.read_turn(str(tr), now)
+            self.assertEqual(len(runs), 1)
+            self.assertIn("--skill-version", runs[-1][0])
+            self.assertEqual(rc.block_of(runs[-1][1]), self.block)
+            self.assertEqual(prompt, "/orca-fleet:admiral rollup")
+            self.assertEqual(rc.read_turn(str(tr), now + 3600)[0], [])
+            ctx = {"record": {"role": "admiral"}, "reply": lambda: "Fleets: all quiet."}
+            self.assertIn("not whole", rc.check_reply({"transcript_path": str(tr)}, ctx))  # no block in a roll-up turn
 
     def test_is_rollup(self):
-        self.assertTrue(rc.is_rollup("Roll-up 10:28: three fleets"))
-        self.assertTrue(rc.is_rollup("x\n" * 200 + "SEATS 3 abcd1234"))
-        self.assertFalse(rc.is_rollup("Merged #12." + " " * 400 + "I will check it in the next roll-up."))
+        self.assertTrue(rc.is_rollup("Fleets quiet.", "/orca-fleet:admiral rollup"))
+        self.assertTrue(rc.is_rollup("x\n" * 200 + "SEATS 3 abcd1234", "hi"))
+        self.assertFalse(rc.is_rollup("I will fold that into the next roll-up at 11:28.", "what about P12?"))
 
-    def test_only_admiral(self):
-        ctx = {"record": {"role": "orchestrator"}, "reply": lambda: "Roll-up now"}
+    def test_only_admiral_and_fail_open(self):
+        ctx = {"record": {"role": "orchestrator"}, "reply": lambda: "SEATS 3 abcd1234"}
         self.assertIsNone(rc.check_reply({}, ctx))
-        ctx = {"record": {"role": "admiral"}, "reply": lambda: "Roll-up now"}
-        self.assertIn("without a fresh seat block", rc.check_reply({"transcript_path": "/nonexistent"}, ctx))
+        ctx = {"record": {"role": "admiral"}, "reply": lambda: "SEATS 3 abcd1234"}
+        self.assertIsNone(rc.check_reply({"transcript_path": "/nonexistent"}, ctx))
 
 
 if __name__ == "__main__":

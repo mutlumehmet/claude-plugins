@@ -147,8 +147,9 @@ Run `fleets.py list` and `peers --json`. Then:
   FILLING and MOVE line, and on every account past the weekly stop: below the block, give each
   ACTION line its own line starting `Order` (the move you sent, to which orchestrator) or `Reason`
   (why not now), naming its account or session. A Stop check (`rollup_check.py`) refuses a roll-up
-  without a block from a fresh, unpiped run in the last 15 minutes, with a line of it missing or
-  changed, or with an ACTION line that has no Order or Reason. `STALE SKILL` means this session still runs
+  turn without a block from a fresh, plain run in the last 15 minutes (nothing piped, chained or
+  redirected; the header hash must match), with a line of it missing or changed, or with an ACTION
+  line that has no Order or Reason line of its own naming its account. `STALE SKILL` means this session still runs
   older skill text than the installed plugin (a running session keeps the text it loaded, while the
   script is always the newest copy): read the SKILL.md it names before acting on anything else. Account names are the ids the seat table prints (from the accounts file; a labelled
   account shows as `label (id)`, and either works with `--account`), never ones you assume.
