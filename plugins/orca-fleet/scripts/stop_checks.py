@@ -17,8 +17,10 @@ Checks, in order (the first that fails blocks the stop):
 7. local link: a reply with a local address (localhost or 127.0.0.1 with a port) needs the project's
    `preview.open` command run in the last hour (local_link.py); every role, only in a project with
    a fleet config.
+8. freshness Ack: after the freshness hook told the session that a plugin or a rules file changed,
+   the reply carries a line starting "Ack:" naming it (freshness.py); every role.
 More checks are added to CHECKS; they share the budget. Order: state, offers, waiting list, system
-first, not live, back-links, local link.
+first, not live, back-links, local link, freshness Ack.
 
 Budget: at most MAX_BLOCKS blocks in a row. Claude Code sets `stop_hook_active` on a stop that
 follows a block; a stop without it starts the count again. When the budget is spent the stop goes
@@ -142,9 +144,14 @@ def check_local_link(data, ctx):
     return local_link.check_reply(data, ctx)
 
 
+def check_freshness(data, ctx):
+    import freshness
+    return freshness.check_reply(data, ctx)
+
+
 CHECKS = (("state", check_state), ("offers", check_offers), ("waiting list", check_waiting_list),
           ("system first", check_system_first), ("not live", check_not_live), ("back-links", check_backlinks),
-          ("local link", check_local_link))
+          ("local link", check_local_link), ("freshness Ack", check_freshness))
 
 
 def run(data):

@@ -20,12 +20,23 @@ this session's start, so messages typed between the last round and the handover 
 with their text. A DIFFERENT session (not the one graded) reads the no-ask list and counts any that
 were really asks as missing.
 
+Hand-typed times: a row of the state file (outside `<!-- -->` comments) with an approximate clock
+time such as `~10:25` or `~ 18:35` is listed as HAND-TYPED TIME and counts like a missing message
+(exit 1, no --mark). Only rows written after the check first met the file count: its first run
+records the rows already there, by their exact text (`~/.config/orca-strator/hand-typed-baseline/`),
+so history as it stands never fails a handover; an old row edited later counts as new, and a new
+state file's rows are judged from its second audit on. A decimal or a duration (`~0.07 s`, `~4h45`, `~1:30 h`) is not a clock time. Times come from the clock: `date -u +%FT%TZ`, or a timestamp a tool printed.
+Why: on 9 Dec 2026 an orchestrator wrote "~10:25" for an event at 09:26:25Z and the Admiral wrote
+"~18:35" for a commit made at 17:35; both were typed from memory. A row that cannot get its real
+time says "time not recorded" instead.
+
 Exit code: 0 when nothing is missing, 1 when something is, 2 on a usage problem.
 """
 
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -56,7 +67,50 @@ def windows(rec, since):
     return out
 
 
-def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_reader=transcript.turns):
+APPROX_TIME = re.compile(r"(?<![\w~])~\s?(?:[01]?\d|2[0-3]):[0-5]\d(?![\d:])(?!\s?(?:h|hr|hrs|hours?|min|mins|minutes?)\b)")
+COMMENT = re.compile(r"<!--.*?-->", re.S)
+
+
+BASELINE_DIR = Path("~/.config/orca-strator/hand-typed-baseline").expanduser()
+
+
+def _line_key(line):
+    import hashlib
+    return hashlib.sha1(line.strip().encode()).hexdigest()[:16]
+
+
+def hand_typed_times(state_text, baseline=None):
+    """[(line number, line)] of rows outside comments that carry an approximate clock time like
+    ~10:25 (a ':' between an hour 0 to 23 and minutes; '~0.07 s' or '~4h45' are not times). Rows
+    whose text is in `baseline` (a set of line keys) are left out: they were there before the check."""
+    out = []
+    blanked = COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), state_text)
+    raw = state_text.splitlines()
+    for n, line in enumerate(blanked.splitlines(), 1):
+        if APPROX_TIME.search(line) and not (baseline and _line_key(raw[n - 1]) in baseline):
+            out.append((n, raw[n - 1].strip()))
+    return out
+
+
+def time_baseline(path, state_text, base_dir=None):
+    """The line keys of rows with an approximate time that the file held when this check first met
+    it. The first call records every such row (old history is never failed); later rows are judged."""
+    d = Path(base_dir) if base_dir else BASELINE_DIR
+    f = d / (re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.realpath(path)) + ".json")
+    try:
+        return set(json.loads(f.read_text()))
+    except (OSError, ValueError, TypeError):
+        pass
+    keys = sorted({_line_key(l) for _, l in hand_typed_times(state_text)})
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(keys))
+    except OSError:
+        pass
+    return set(keys)
+
+
+def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_reader=transcript.turns, baseline=None):
     """{messages, cited, missing: [...], no_ask: [...]} for one session record."""
     msgs = []
     for sid, frm, until in windows(rec, since):
@@ -77,7 +131,8 @@ def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_read
     no_ask_body = next((b for h, b in state_hook.sections(state_text) if h.lower().startswith("reviewed")), "")
     no_ask = [m for m in msgs if m["id"] in no_ask_body]
     return {"messages": len(msgs), "cited": len(msgs) - len(missing), "missing": missing, "no_ask": no_ask,
-            "offers_unrecorded": offer_miss, "built_after_why": why_built}
+            "offers_unrecorded": offer_miss, "built_after_why": why_built,
+            "hand_typed_times": hand_typed_times(state_text, baseline)}
 
 
 def hook_errors(since_epoch):
@@ -110,18 +165,22 @@ def one(a):
         print(f"Cannot read {path}: {e.strerror}", file=sys.stderr)
         return 2
     since = transcript.parse_time(a.since).timestamp() if a.since else None
-    res = audit(rec, text, since)
+    res = audit(rec, text, since, baseline=time_baseline(path, text))
     errs = hook_errors(since or rec.get("lastAuditAt"))
-    bad = bool(res["missing"])  # offers and why-builds are listed for fixing, not counted as missing
+    bad = bool(res["missing"] or res["hand_typed_times"])  # offers and why-builds are listed for fixing, not counted as missing
     if a.mark and not bad:  # a miss stays listed until the file cites it
         sr.update(sid, lastAuditAt=int(time.time()))
     if a.json:
         print(json.dumps(dict(res, state_file=path, hook_errors=errs), indent=1))
     else:
         print(f"State audit {sid[:8]} ({path}): {res['messages']} message(s), {res['cited']} cited, "
-              f"{len(res['missing'])} missing.")
+              f"{len(res['missing'])} missing" + (f", {len(res['hand_typed_times'])} hand-typed time(s)."
+                                                    if res["hand_typed_times"] else "."))
         for m in res["missing"]:
             print(f"  MISSING {m['id']} {m['at']} [{m['kind']}] {m['text'][:200]!r}")
+        for n, line in res["hand_typed_times"]:
+            print(f"  HAND-TYPED TIME line {n}: {line[:200]!r}: replace the ~time with one from the clock "
+                  "(date -u +%FT%TZ, or a tool's timestamp), or write 'time not recorded'")
         for o in res["offers_unrecorded"]:
             print(f"  OFFER NOT RECORDED {o['at']} {o['text'][:200]!r}: no row of the file mentions it: record it (Waiting if still open, Decisions if answered)")
         for w in res["built_after_why"]:
