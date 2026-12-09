@@ -194,6 +194,13 @@ class Relink(unittest.TestCase):
         self.assertIsNone(ask)
         self.assertIn("Nothing to do", out)
 
+    def test_same_id_move_is_not_relinked(self):
+        move.MOVES.mkdir(parents=True, exist_ok=True)
+        (move.MOVES / f"{self.SID}.md").write_text("# move note\n")
+        out, ask = self.run_it({"sessionId": self.SID, "name": "Lane v1 3 #2 \u00b7 x", "nameSource": "user"})
+        self.assertIsNone(ask)
+        self.assertIn("not a copy", out)
+
     def test_named_but_unlinked_only_relinks(self):
         _, ask = self.run_it({"sessionId": self.SID, "name": "Lane v1 3 #2 \u00b7 x", "nameSource": "user"})
         self.assertEqual((ask["rename"], ask["remoteControl"]), (False, True))
@@ -498,8 +505,16 @@ class Resume(unittest.TestCase):
     def test_body_without_config_is_plain(self):
         move.read_config = lambda: {}
         body = move.resume_body("/p", "/seat", "abc")
-        self.assertRegex(body, r"^cd /p && export CLAUDE_CONFIG_DIR=/seat && exec python3 -I \S+/autocopy\.py claude --remote-control --resume abc '/orca-move:after-move'\n$")
+        self.assertRegex(body, r"^cd /p && export CLAUDE_CONFIG_DIR=/seat && export CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 && exec python3 -I \S+/autocopy\.py claude --remote-control --resume abc '/orca-move:after-move'\n$")
 
+
+    def test_account_dialog_true_leaves_the_box_on(self):
+        saved = move.read_config
+        move.read_config = lambda: {"account_dialog": "true"}
+        try:
+            self.assertNotIn("DISABLE_ACCOUNT_DIALOG", move.resume_body("/p", "/seat", "abc"))
+        finally:
+            move.read_config = saved
     def test_chrome_follows_the_old_process_or_the_source_seat(self):
         move.read_seat = lambda d: {}
         move.ps = lambda pid, f: "claude --chrome --resume x"
