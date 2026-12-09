@@ -224,7 +224,7 @@ def copy_origin(sid, pid_rec, transcript):
     return origin
 
 
-def adopt(sid, origin, pid_rec=None, cwd=None):
+def adopt(sid, origin, pid_rec=None, cwd=None, transcript_path=None):
     """Carry the original's fleet identity to this copy; returns the note for the session. The copy
     takes the process's pid; the original's record drops it (the process is the copy's now), so a
     /clear inside the copy finds the copy's record, not the original's."""
@@ -243,11 +243,127 @@ def adopt(sid, origin, pid_rec=None, cwd=None):
             sr.save(orig)
     rec = sr.save(rec)
     copy_reporting(origin, sid)
+    address = address_of(pid_rec)
+    done = [restore_title(sid, rec["name"], transcript_path)]
+    if rec.get("role") in ("orchestrator", "admiral"):
+        done.append(reregister(rec, cwd))
+    told = repoint_lanes(origin, sid, address, rec["name"])
+    if rec.get("role") in ("lane", "checker"):
+        done.append(repoint_reporter(sid))
+    done = [d for d in done if d]
+    lanes = (" Your lanes' reporting records now point at your new session and address; message each "
+             "of them your new address so they stop writing to the old one: " + ", ".join(told) + ".") if told else ""
     return (f"This session is a copy of {rec['name']} (session {origin[:8]}), made when it moved seats "
             f"through \"Copy to <account> and continue\". It keeps that name, role, fleet, state file and "
-            f"reporting line. Its window title is now an automatic \"(Branch)\" title: ask the person once "
-            f"to type /rename {rec['name']} in this window. Tell the sessions you work with your new "
-            f"address (the old session id is closed).")
+            f"reporting line. " + " ".join(done) + lanes + " Tell the sessions you work with your new "
+            f"address{(' ' + address) if address else ''} (the old session id is closed). The prompt bar "
+            f"and the window title still show \"(Branch)\" until the next resume, or until the person "
+            f"types /rename {rec['name']}; the fleet tools already show the real name.")
+
+
+def address_of(pid_rec):
+    sock = (pid_rec or {}).get("messagingSocketPath")
+    return f"uds:{sock}" if sock else None
+
+
+def restore_title(sid, name, transcript_path):
+    """Append the custom-title rows `/rename` writes (rename_self.py), so peers, Flamerock and the
+    resume picker show the real name. Claude Code's pid-record name cannot be set from inside."""
+    if not transcript_path:
+        return ""
+    try:
+        import rename_self
+        rename_self.append_title(transcript_path, sid, name)
+        return f"Title restored to \"{name}\" in the transcript."
+    except Exception as e:  # never fail the session over a title
+        log(f"restore_title {sid}: {e}")
+        return ""
+
+
+def reregister(rec, cwd):
+    """An orchestrator or Admiral copy takes over its own registry entry (fleets.py register
+    --takeover); the fleet keeps its asleep state, since the same session only moved seats."""
+    import subprocess
+    args = [sys.executable, "-I", os.path.join(HERE, "fleets.py")]
+    if rec.get("role") == "admiral":
+        args += ["register", "admiral", "--takeover"]
+    elif rec.get("fleet"):
+        args += ["register", "orchestrator", "--fleet", rec["fleet"], "--takeover"]
+    else:
+        return ""
+    try:
+        r = subprocess.run(args, cwd=cwd or rec.get("cwd") or None, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError) as e:
+        log(f"reregister {rec.get('sessionId')}: {e}")
+        return "Re-register by hand: " + " ".join(args[2:]) + "."
+    if r.returncode == 0:
+        return (r.stdout.strip() or "Re-registered in the fleet directory.")
+    log(f"reregister {rec.get('sessionId')}: {r.stderr.strip()}")
+    return "Re-register by hand (it failed: " + (r.stderr.strip()[:200] or "no message") + "): " + " ".join(args[2:]) + "."
+
+
+def repoint_lanes(origin, sid, address, name):
+    """Every reporting record that names the original as its reporter now names the copy."""
+    told = []
+    try:
+        files = list(reporting.REPORTING_DIR.glob("*.json"))
+    except OSError:
+        return told
+    for p in files:
+        try:
+            line = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(line, dict) or p.stem in (sid, origin) or line.get("session") != origin:
+            continue
+        line["session"] = sid
+        if address:
+            line["address"] = address
+        line["updatedAt"] = int(time.time())
+        try:
+            reporting.record({"sessionId": p.stem}, line)
+        except OSError:
+            continue
+        lane = sr.load(p.stem).get("name") or p.stem[:8]
+        told.append(lane)
+    return told
+
+
+def repoint_reporter(sid):
+    """A lane or checker copy: point its reporting line at the reporter's CURRENT session and
+    address (the reporter may have moved too: a live copy of it, or the live session with its name)."""
+    path = reporting.REPORTING_DIR / f"{os.path.basename(sid)}.json"
+    try:
+        line = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return ""
+    want_sid, want_name = line.get("session"), names.awake(line.get("name") or "")
+    best = None
+    for d in reporting.config_dirs():
+        for p in glob.glob(os.path.join(d, "sessions", "*.json")):
+            try:
+                r = json.loads(Path(p).read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(r, dict) or not r.get("sessionId") or not live_pid(r.get("pid")):
+                continue
+            kept = sr.load(r["sessionId"])
+            if r["sessionId"] == want_sid or (want_sid and kept.get("copiedFrom") == want_sid) \
+                    or (want_name and names.awake(reporting.identity(r)["name"]) == want_name):
+                best = r
+                break
+        if best:
+            break
+    if not best:
+        return f"Your reporter {line.get('name')} is not live now: find its address with peers before reporting."
+    new_addr = address_of(best)
+    if best["sessionId"] == want_sid and new_addr == line.get("address"):
+        return ""
+    line.update(session=best["sessionId"], updatedAt=int(time.time()))
+    if new_addr:
+        line["address"] = new_addr
+    reporting.record({"sessionId": sid}, line)
+    return f"Your reporting line now points at {line.get('name')} at {line.get('address')}."
 
 
 def maybe_adopt(sid, pid_rec, transcript, cwd=None):
@@ -255,7 +371,7 @@ def maybe_adopt(sid, pid_rec, transcript, cwd=None):
     if rec.get("copiedFrom") or rec.get("role") not in (None, "", "solo"):
         return None
     origin = copy_origin(sid, pid_rec, transcript)
-    return adopt(sid, origin, pid_rec, cwd) if origin else None
+    return adopt(sid, origin, pid_rec, cwd, transcript) if origin else None
 
 
 def run_prompt_hook(stdin_text):

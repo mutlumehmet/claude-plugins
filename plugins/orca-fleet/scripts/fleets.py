@@ -180,6 +180,14 @@ def project_config(root):
 
 # ---------- directory ----------
 
+def copied_from(sid):
+    try:
+        base = Path(os.environ.get("ORCA_RECORDS_DIR") or "~/.config/orca-strator/records").expanduser()
+        return json.loads((base / f"{os.path.basename(sid)}.json").read_text()).get("copiedFrom")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def cmd_register(d, a):
     ident = me()
     if not ident:
@@ -209,7 +217,9 @@ def cmd_register(d, a):
             fleet["orchestrator"] = entry
             fleet["status"] = "running"
             # A successor runs the fleet awake; the same session re-registering after a seat move stays as it was
-            woke = fleet.pop("asleep", None) if (old or {}).get("sessionId") != ident["sessionId"] else None
+            # A seat-move copy (a new id recorded as copiedFrom the registered one) is the same session too
+            same = (old or {}).get("sessionId") in (ident["sessionId"], copied_from(ident["sessionId"]))
+            woke = fleet.pop("asleep", None) if not same else None
             if a.label:
                 fleet["label"] = a.label
             fleet.setdefault("startedAt", now())

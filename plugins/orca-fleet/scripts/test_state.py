@@ -600,7 +600,11 @@ class CopiedSession(Tmp):
         root = Path(self.tmp.name)
         self.patch2 = [mock.patch.object(state_hook.reporting, "REPORTING_DIR", root / "reporting"),
                        mock.patch.object(state_hook.reporting, "RECORDS_DIR", root / "records"),
-                       mock.patch.object(state_hook, "still_running", return_value=False)]
+                       mock.patch.object(state_hook, "still_running", return_value=False),
+                       mock.patch.object(state_hook, "other_copy_running", return_value=False),
+                       mock.patch.object(state_hook.reporting, "config_dirs", return_value=[]),
+                       mock.patch.object(state_hook, "reregister", return_value="Registered (test).")]
+        self.rereg = self.patch2[-1]
         for p_ in self.patch2:
             p_.start()
         self.sf = self.project / "orch.md"
@@ -706,6 +710,38 @@ class CopiedSession(Tmp):
         with mock.patch.object(state_hook, "other_copy_running", return_value=True):
             sr.update(SID, copiedFrom=None, pid=None)
             self.assertIsNone(state_hook.copy_origin(SID, self.pid(), str(self.tr)))
+
+    def test_title_restored_lanes_repointed_orchestrator_reregistered(self):
+        lane = "dddddddd-0000-0000-0000-000000000000"
+        sr.update(lane, name="Lane structure 9 · thing", role="lane")
+        state_hook.reporting.record({"sessionId": lane}, {"kind": "orchestrator", "name": "Orchestrator structure #7",
+                                                          "address": "uds:/old.sock", "session": OTHER, "fleet": "structure"})
+        pid = dict(self.pid(), messagingSocketPath="/tmp/cc-socks/4242.sock")
+        out = self.prompt(pid)["hookSpecificOutput"]["additionalContext"]
+        rows = [json.loads(l) for l in self.tr.read_text().splitlines()]
+        self.assertIn({"type": "custom-title", "customTitle": "Orchestrator structure #7", "sessionId": SID}, rows)
+        moved = json.loads((state_hook.reporting.REPORTING_DIR / f"{lane}.json").read_text())
+        self.assertEqual((moved["session"], moved["address"]), (SID, "uds:/tmp/cc-socks/4242.sock"))
+        self.assertIn("Lane structure 9", out)
+        self.assertIn("Registered (test).", out)
+        self.assertIn("uds:/tmp/cc-socks/4242.sock", out)
+
+    def test_lane_copy_finds_its_reporter_current_address(self):
+        sr.update(OTHER, name="Lane structure 9 · thing", role="lane", fleet="structure", stateFile=str(self.sf))
+        orch_old, orch_new = "eeeeeeee-0000-0000-0000-000000000000", "ffffffff-0000-0000-0000-000000000000"
+        state_hook.reporting.record({"sessionId": OTHER}, {"kind": "orchestrator", "name": "Orchestrator structure #7",
+                                                           "address": "uds:/dead.sock", "session": orch_old, "fleet": "structure"})
+        sr.update(orch_new, copiedFrom=orch_old, name="Orchestrator structure #7")
+        sess = Path(self.tmp.name) / "cfg" / "sessions"
+        sess.mkdir(parents=True)
+        (sess / "1.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": orch_new,
+                                                 "name": "/orca-fleet:conduct (Branch)", "messagingSocketPath": "/tmp/cc-socks/77.sock"}))
+        with mock.patch.object(state_hook.reporting, "config_dirs", return_value=[str(sess.parent)]):
+            out = self.prompt(self.pid(name="Branched session (Branch 2)"))["hookSpecificOutput"]["additionalContext"]
+        line_ = json.loads((state_hook.reporting.REPORTING_DIR / f"{SID}.json").read_text())
+        self.assertEqual((line_["session"], line_["address"]), (orch_new, "uds:/tmp/cc-socks/77.sock"))
+        self.assertIn("uds:/tmp/cc-socks/77.sock", out)
+        self.assertNotIn("Registered (test).", out)  # a lane is not registered
 
     def test_copied_from_skips_rows_naming_itself(self):
         tr = self.dir / "c.jsonl"
