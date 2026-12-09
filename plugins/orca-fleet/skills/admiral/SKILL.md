@@ -87,8 +87,8 @@ needs no Admiral: say so and stop, unless the person is setting up the first two
    report to the Admiral). Compare them with the note's `## Parked lanes`: a lane in the note but
    not in the list is parked again (`fleets.py park`) before you report.
 
-**Placing a session.** Before any `successor.py` start, read `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --skill-version <v>`
-(`<v>` as in the roll-up's Seats line) and pass a placeable account that has no `FILLING` line as `--account <id>` (busy fleets and light sessions by the project's
+**Placing a session.** Before any `successor.py` start, read `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --rollup --skill-version <v>`
+(`<v>` as in the roll-up's Seats line) and pass a placeable account that has no `FILLING` line and is not over its orchestrator limit (for an orchestrator) as `--account <id>` (busy fleets and light sessions by the project's
 seat rules). `successor.py` refuses a full or unread account itself with exit 3 and names the
 accounts with room; when no account has room, stop and ask the person (`--any-seat` only on their
 say-so). Every placement is logged in `~/.config/orca-strator/moves/place.log`.
@@ -136,19 +136,28 @@ Run `fleets.py list` and `peers --json`. Then:
   "compacting". The same holds for the Admiral itself when `compactTrial.roles` lists `admiral`.
   For the trial's checks, `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py"` prints compactions, audit misses and carried yeses, and a last line saying whether the trial is running or ENDED (`compactTrial.maxCompactions` in total across all trial sessions, default 8, or `compactTrial.days` from the first trial launch, default 7, whichever first). Run it in each roll-up while a trial runs, since nothing else watches the limits; on ENDED, run the end-of-trial check with the person.
   Never nudge its lanes yourself; that is its job.
-- **Seats:** one line per account from `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py"
-  --seats --skill-version <v>`, where `<v>` is the version folder in this skill's own "Base
-  directory for this skill" path (for `.../orca-fleet/0.5.30/skills/admiral`, pass `0.5.30`): its
-  weekly (7-day) use, its 5-hour use and when that window resets, and whether it is placeable. Act
-  on every `STALE SKILL` and `FILLING` line it prints. `STALE SKILL` means this session still runs
+- **Seats:** run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --rollup
+  --skill-version <v>`, where `<v>` is the version folder in this skill's own "Base directory for
+  this skill" path (for `.../orca-fleet/0.5.30/skills/admiral`, pass `0.5.30`), with nothing after
+  it: never pipe it into grep, cut, head, tail or anything else. It prints one fixed block: `SEATS
+  <n> <hash>`, then the ACTION lines (`STALE` skill, `MOVE`, `PAST WEEKLY STOP` with its live
+  sessions named, `FILLING`, `ORCHESTRATORS` over `seats.maxOrchestratorsPerAccount`, `STALE
+  PLUGIN`), then one `SEAT` line per account with its weekly (7-day) and 5-hour use, then `END
+  SEATS <hash>`. Paste the block whole into the roll-up, never filtered. Act on every STALE SKILL,
+  FILLING and MOVE line, and on every account past the weekly stop: below the block, give each
+  ACTION line its own line starting `Order` (the move you sent, to which orchestrator) or `Reason`
+  (why not now), naming its account or session. A Stop check (`rollup_check.py`) refuses a roll-up
+  turn without a block from a fresh, plain run in the last 15 minutes (nothing piped, chained or
+  redirected, no `--fleet`; the header hash must match), with a line of it missing or changed, or with an ACTION
+  line that has no Order or Reason line of its own naming its account. `STALE SKILL` means this session still runs
   older skill text than the installed plugin (a running session keeps the text it loaded, while the
   script is always the newest copy): read the SKILL.md it names before acting on anything else. Account names are the ids the seat table prints (from the accounts file; a labelled
   account shows as `label (id)`, and either works with `--account`), never ones you assume.
   Place no new session on an account at or over the weekly stop (orca-move's
   `place_weekly_stop_percent`, 70% by default; `successor.py` refuses it too). For an account at or
-  over it, or within 5 points under it, name its idle or small sessions (light work, low context) to
-  move to an account with room at their next handover, and say so to their orchestrator; never move
-  a busy session for the weekly stop (a `FILLING` line is the 5-hour rule below, and it does move
+  over it, or within 5 points under it, name its sessions to move to an account with room at their
+  next handover or quiet point, and say so to their orchestrator; never move
+  a busy session mid-step for the weekly stop (a `FILLING` line is the 5-hour rule below, and it does move
   busy sessions). From `move_weekly_percent` up, the weekly move rule below replaces this
   one.
 - **Weekly move at 92%.** When an account's weekly (7-day) use reaches orca-move's
@@ -156,8 +165,12 @@ Run `fleets.py list` and `peers --json`. Then:
   still-useful sessions to a placeable account (under the weekly stop, with 5-hour room), through
   their orchestrators, each at its next quiet point; never wait for 95% or for a session to get
   stuck. Order: sessions that spend quota while idle (sweep or loop crons) first, then busy ones at
-  a quiet point; idle sessions with nothing to do may stay or sleep instead (a whole idle fleet: its
-  orchestrator runs `conduct sleep`). Check it in every roll-up and tell the person after each move.
+  a quiet point. An idle session moves too when it has crons or loops (they keep spending on the
+  full account); only an idle session with no crons may stay, and only by sleeping (a whole idle
+  fleet: its orchestrator runs `conduct sleep`). Check it in every roll-up and tell the person after each move.
+- **Orchestrators per account:** at most `seats.maxOrchestratorsPerAccount` (default 3) on one
+  account; the block's `ORCHESTRATORS` line names which ones move (sleeping ones first) and which stay. Move the extra ones (sleeping
+  ones first, through a seat move or their next handover) to a placeable account with room.
   Why: a session that hits the weekly limit mid-work cannot move itself.
 - **5-hour window filling.** `successor.py --seats` forecasts this for you: it keeps each account's
   5-hour readings, works out when its use reaches 100% at the rate over about the last hour, and

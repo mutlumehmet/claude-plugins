@@ -9,6 +9,7 @@ Usage: successor.py --name "<Lane 4 #4 · page access>" --prompt "<first prompt>
                     [--account <id>] [--reports-to orchestrator|parent|independent|admiral] [--fleet <id>]
                     [--no-remote-control] [--any-seat] [--model <name>]
        successor.py --seats [--json] [--skill-version <x>] [--skill <name>]
+       successor.py --seats --rollup [--fleet <id>] [--skill-version <x>]   the fixed roll-up block
 
 --account takes an id from `accounts_file:` in ~/.config/orca-strator/config.yaml (the same lookup
 as orca-peers), or that account's `label` (a display name, matched ignoring case and spaces), so
@@ -416,13 +417,18 @@ def trial_line(line, name, cwd, prompt, fleet=None):
 
 def place_stop_percent():
     """orca-move's place_stop_percent from the shared config, read the way watch.py reads it."""
-    n = 75
+    return orca_move_percent("place_stop_percent", 75)
+
+
+def orca_move_percent(key, default):
+    """A percent setting of orca-move's from the shared config (1 to 100), else the default."""
+    n = default
     try:
         for line in CONFIG.read_text().splitlines():
             if line.lstrip().startswith("#") or ":" not in line:
                 continue
             k, v = line.split(":", 1)
-            if k.strip() == "place_stop_percent":
+            if k.strip() == key:
                 v = re.split(r"\s+#", v, maxsplit=1)[0].strip().strip("'\"")
                 try:
                     got = int(float(v))
@@ -580,14 +586,16 @@ def seats_main(argv):
     args, opts = [], {}
     i = 0
     while i < len(argv):
-        if argv[i] in ("--skill-version", "--skill"):
+        if argv[i] in ("--skill-version", "--skill", "--fleet"):
             opts[argv[i]] = argv[i + 1] if i + 1 < len(argv) else None
             i += 2
             continue
         args.append(argv[i])
         i += 1
     as_json = "--json" in args
-    stale = stale_skill_line(opts.get("--skill-version"), opts.get("--skill"))
+    rollup = "--rollup" in args
+    args = [a for a in args if a != "--rollup"]
+    stale = None if rollup else stale_skill_line(opts.get("--skill-version"), opts.get("--skill"))
     if stale:
         print(stale, file=sys.stderr if as_json else sys.stdout)
     script = watch_script()
@@ -601,8 +609,16 @@ def seats_main(argv):
     except (OSError, subprocess.SubprocessError, ValueError):
         rows = None
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        if rollup:
+            body = ["ACTION SEATS UNREAD: watch.py seats gave no readings: fix orca-quota before any placement",
+                    "SEAT none: no readings"]
+            digest = hashlib.sha1("\n".join(body).encode()).hexdigest()[:8]
+            print("\n".join([f"{ROLLUP_HEAD} 0 {digest}"] + body + [f"{ROLLUP_END} {digest}"]))
+            return 1
         return subprocess.run([sys.executable, "-I", script, "seats", *args]).returncode  # the table as before
     notes = seat_forecasts(rows, time.time())
+    if rollup:
+        return rollup_main(rows, notes, opts)
     if as_json:
         print(json.dumps(rows, indent=2))
         return 0
@@ -623,6 +639,143 @@ def seats_main(argv):
             if r.get("account") in notes:
                 print(f"  {r['account']}: {notes[r['account']]}")
     return code
+
+
+# ---------- the roll-up block (--seats --rollup) ----------
+
+ROLLUP_HEAD = "SEATS"
+ROLLUP_END = "END SEATS"
+DEFAULT_MAX_ORCH = 3
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def live_by_account(accounts=None, records_dir=None, freshness_dir=None):
+    """{account: [{name, role, fleet, sessionId, version}]} of live sessions, from each config
+    dir's sessions/*.json (the pid record Claude Code keeps), one entry per process. `version` is
+    the orca-fleet version the session loaded, from the freshness hook's state (None before 0.5.74)."""
+    accounts = known_accounts() if accounts is None else accounts
+    records_dir = Path(records_dir) if records_dir else session_record.RECORDS_DIR
+    freshness_dir = Path(freshness_dir or Path("~/.config/orca-strator/freshness").expanduser())
+    out, seen = {}, set()
+    for acct, cfg in sorted(accounts.items()):
+        for f in sorted(glob.glob(os.path.join(cfg, "sessions", "*.json"))):
+            try:
+                rec = json.loads(Path(f).read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(rec, dict) or not rec.get("sessionId") or not _pid_alive(rec.get("pid")):
+                continue
+            key = (rec["sessionId"], rec.get("pid"))
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                orca = json.loads((records_dir / f"{os.path.basename(rec['sessionId'])}.json").read_text())
+            except (OSError, ValueError):
+                orca = {}
+            name = rec.get("name") or orca.get("name") or rec["sessionId"][:8]
+            try:
+                fr = json.loads((freshness_dir / f"{os.path.basename(rec['sessionId'])}.json").read_text())
+                version = Path(fr.get("root") or "").name or None
+            except (OSError, ValueError, AttributeError):
+                version = None
+            out.setdefault(acct, []).append({
+                "name": name, "sessionId": rec["sessionId"], "fleet": orca.get("fleet") or names.fleet_of(name),
+                "role": orca.get("role") or session_record.role_of(name), "version": version})
+    return out
+
+
+def max_orchestrators(cwd=None):
+    root = session_record.project_root(cwd or os.getcwd())
+    try:
+        cfg = json.loads((root / session_record.CONFIG_NAME).read_text()) if root else {}
+        n = int(((cfg.get("seats") or {}).get("maxOrchestratorsPerAccount")) or DEFAULT_MAX_ORCH)
+    except (OSError, ValueError, TypeError, AttributeError):
+        n = DEFAULT_MAX_ORCH
+    return n if n > 0 else DEFAULT_MAX_ORCH
+
+
+def _pct(v):
+    return f"{int(v)}%" if isinstance(v, (int, float)) else "unread"
+
+
+def _names(sessions, fleet=None):
+    pick = [s for s in sessions if not fleet or s.get("fleet") == fleet]
+    return ", ".join(s["name"] for s in pick) or "none"
+
+
+def rollup_block(rows, notes, live, weekly_stop, move_at, max_orch, stale=None, installed=None, fleet=None):
+    """The fixed roll-up block: header, ACTION lines first, one SEAT line per account, end line.
+    The header carries the account count and a hash of the lines under it, so a pasted block can be
+    checked whole."""
+    actions = []
+    if stale:
+        actions.append(f"ACTION STALE: {stale}")
+    for r in rows:
+        acct, shown = r.get("account"), shown_name(r)
+        sessions = live.get(acct, [])
+        seven = r.get("seven")
+        past = isinstance(seven, (int, float)) and seven >= weekly_stop
+        if r.get("move") and sessions:
+            actions.append(f"ACTION MOVE {shown}: 7d {_pct(seven)} at or over {move_at}%: move every live session "
+                           f"off it, sessions with crons first: {_names(sessions, fleet)}")
+        elif past and sessions:
+            actions.append(f"ACTION PAST WEEKLY STOP {shown}: 7d {_pct(seven)} at or over {weekly_stop}%: start "
+                           f"nothing here; move these at their next quiet point or say why not: {_names(sessions, fleet)}")
+        if acct in notes:
+            actions.append(f"ACTION FILLING {shown}: {notes[acct].split(': ', 1)[-1]}")
+        orch = [s for s in sessions if s.get("role") == "orchestrator"]
+        if len(orch) > max_orch and not past and not r.get("move"):  # past the stop, every session moves anyway
+            # Which ones move is decided here, so each orchestrator can tell whether it is named:
+            # sleeping ones move first (marked with the sleep sign); the first awake ones by name stay.
+            asleep = [s for s in orch if names.SLEEP in s["name"]]
+            awake = [s for s in orch if s not in asleep]
+            stay = sorted(awake, key=lambda s: s["name"])[:max_orch] if len(awake) >= max_orch else \
+                awake + sorted(asleep, key=lambda s: s["name"])[:max_orch - len(awake)]
+            go = [s for s in orch if s not in stay]
+            actions.append(f"ACTION ORCHESTRATORS {shown}: {len(orch)} live, limit {max_orch}: move these "
+                           f"{len(go)}: {_names(go)}; stay: {_names(stay)}")
+    if installed:
+        behind = [s for ss in live.values() for s in ss
+                  if s.get("version") and s["version"] != installed and (not fleet or s.get("fleet") == fleet)
+                  and (_version(s["version"]) or ()) < (_version(installed) or ())]
+        unknown = [s for ss in live.values() for s in ss if not s.get("version") and s.get("role") != "solo"
+                   and (not fleet or s.get("fleet") == fleet)]
+        for s in behind:
+            actions.append(f"ACTION STALE PLUGIN {s['name']}: orca-fleet {s['version']} < {installed}: "
+                           "/reload-plugins or a seat move")
+        if unknown:
+            actions.append(f"ACTION STALE PLUGIN unknown for {len(unknown)} fleet session(s) without the freshness "
+                           f"hook (before 0.5.74): reload each once: {_names(unknown)}")
+    seats = []
+    for r in rows:
+        sessions = live.get(r.get("account"), [])
+        orch = sum(1 for s in sessions if s.get("role") == "orchestrator")
+        state = "placeable" if r.get("placeable") else f"NOT placeable ({r.get('note') or 'full'})"
+        age = r.get("age")
+        old = (f", reading {int(age // 60)} min old" if isinstance(age, (int, float)) and r.get("fresh") is False
+               else "")
+        seats.append(f"SEAT {shown_name(r)}: 7d {_pct(r.get('seven'))}, 5h {_pct(r.get('five'))}, {state}, "
+                     f"{len(sessions)} live ({orch} orchestrator{'s' if orch != 1 else ''}){old}")
+    body = (actions or ["ACTION none"]) + seats
+    digest = hashlib.sha1("\n".join(body).encode()).hexdigest()[:8]
+    return [f"{ROLLUP_HEAD} {len(rows)} {digest}" + (f" fleet {fleet}" if fleet else "")] + body + [f"{ROLLUP_END} {digest}"]
+
+
+def rollup_main(rows, notes, opts):
+    stale = stale_skill_line(opts.get("--skill-version"), opts.get("--skill"))
+    lines = rollup_block(rows, notes, live_by_account(), orca_move_percent("place_weekly_stop_percent", 70),
+                         orca_move_percent("move_weekly_percent", 92), max_orchestrators(), stale,
+                         plugin_version(), opts.get("--fleet"))
+    print("\n".join(lines))
+    return 0
 
 
 def lane_claim(name, cwd, fleet=None, dry=False, fleets_mod=None):

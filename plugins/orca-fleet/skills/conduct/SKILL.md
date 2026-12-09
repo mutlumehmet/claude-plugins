@@ -244,9 +244,10 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --name "Lane [<fleet> ]<
   --prompt "/orca-fleet:join-lane <brief or handoff note>"
 ```
 
-**Pick the seat first** when the project has several accounts: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats`
-lists each account's 5-hour and 7-day use and whether it is placeable; pass a placeable one as
-`--account <id>`. Add `--skill-version <v>` (the version folder in this skill's "Base directory for
+**Pick the seat first** when the project has several accounts: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --rollup --fleet <id>`
+prints the seat block: ACTION lines first, then each account's 7-day and 5-hour use and whether it
+is placeable; pass a placeable one as `--account <id>`. Seats are not only read when placing: every
+status round reads them too (see `status` round). Add `--skill-version <v>` (the version folder in this skill's "Base directory for
 this skill" path): a `STALE SKILL` line means read the SKILL.md it names first. Never place on an
 account with a `FILLING` line under it (its 5-hour window caps before it resets); the line names
 where to go instead. `successor.py` checks the same reading itself and refuses a full account with
@@ -653,6 +654,16 @@ every commit after the yes only adds or fixes tests or resolves a merge conflict
 run on the new head says SAFE, and the new commits add none of the kinds the rules file says to ask
 about first. Anything else stops and asks the person again, and red CI always stops. This is about
 when a yes already given still holds; the rules file still decides who may merge what.
+
+**Seats, every round** (projects with several accounts): run `python3 -I
+"${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --rollup --fleet <your fleet id>` with nothing
+after it (no grep, cut, head or tail). For every `MOVE`, `PAST WEEKLY STOP` or `FILLING` line that
+names one of your own sessions, move that lane off the account in this round: an early handover
+(`/orca-fleet:hand-over start` onto a placeable account) or a seat move (`/orca-move:switch
+<account>`) at its next quiet point, sessions with crons first; you included, when your own name is
+there. An `ORCHESTRATORS` line that names you after "move these" means move yourself at your next quiet point; a name after "stay" stays. Report each
+move, or why it waits, in the status line. Why: until 9 Dec 2026 orchestrators read seats only when
+placing a new lane, so four accounts sat past the weekly move line with their lanes still on them.
 
 Run the delivery check (see Status answers the person may act on) when the config has
 `deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines.

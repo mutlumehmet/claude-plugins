@@ -106,5 +106,6 @@
     "lane": ["@fleetOrders"],
     "checker": ["@fleetOrders"]
   },
-  "freshnessPlugins": ["orca-move", "orca-peers"]
+  "freshnessPlugins": ["orca-move", "orca-peers"],
+  "seats": {"maxOrchestratorsPerAccount": 3}
 }
