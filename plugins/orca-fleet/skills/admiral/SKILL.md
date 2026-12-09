@@ -168,6 +168,14 @@ Run `fleets.py list` and `peers --json`. Then:
   a quiet point. An idle session moves too when it has crons or loops (they keep spending on the
   full account); only an idle session with no crons may stay, and only by sleeping (a whole idle
   fleet: its orchestrator runs `conduct sleep`). Check it in every roll-up and tell the person after each move.
+- **Moves are run, not handed over:** once the person has said to move sessions (in this window,
+  or a standing rule in the project's rules file), the Admiral runs orca-move's `move-all` itself
+  (it ends every session on the account, whatever its fleet, so only the Admiral runs it; an
+  orchestrator moves its own lanes by handover or `/orca-move:switch`, as conduct says): never hand the person a `!` move line and never ask
+  "skip?" per window. Before any session moves, its state file is fully up to date and committed
+  (open asks, yeses waited on, work in flight, messages sent and not confirmed, locks held,
+  background waits), and the move note lists them. Only a sign-in on the target seat or the
+  "Copy to <account> and continue" prompt is left to the person.
 - **Orchestrators per account:** at most `seats.maxOrchestratorsPerAccount` (default 3) on one
   account; the block's `ORCHESTRATORS` line names which ones move (sleeping ones first) and which stay. Move the extra ones (sleeping
   ones first, through a seat move or their next handover) to a placeable account with room.

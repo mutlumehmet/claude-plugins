@@ -3,19 +3,22 @@ import { expect, test } from 'claude-code/testing'
 const HOME = '/home/u'
 const ID = '1a2b3c4d-0000-4000-8000-000000000000'
 const EXIT = HOME + '/.config/orca-strator/moves/1a2b3c4d.exit'
+const BG = HOME + '/.config/orca-strator/moves/1a2b3c4d.bg'
+const RC = HOME + '/.config/orca-strator/moves/1a2b3c4d.rc'
 
 // Stands for Claude Code: a disk, the prompt box, the timer (released by hand), commands and toasts
 function engine(on, { files = {}, draft = '' } = {}) {
   const disk: Record<string, string> = { ...files }
-  const seen = { commands: [] as string[], toasts: [] as string[], draft }
+  const seen = { commands: [] as string[], toasts: [] as string[], prompts: [] as string[], draft, sid: ID }
   let release: (() => void) | null = null
   on('env.get', ($, e) => ({ value: ({ HOME })[e.name] }))
-  on('session.id', () => ({ value: ID }))
+  on('session.id', () => ({ value: seen.sid }))
   on('fs.exists', ($, e) => ({ value: e.path in disk }))
   on('fs.read', ($, e) => (e.path in disk ? { value: disk[e.path] } : { deny: 'ENOENT' }) as never)
   on('fs.write', ($, e) => { disk[e.path] = e.text; return { value: undefined } })
   on('prompt.read', () => ({ value: { text: seen.draft, cursor: seen.draft.length } }))
-  on('command.run', ($, e) => { seen.commands.push(e.command); return { value: { text: '' } } })
+  on('command.run', ($, e) => { seen.commands.push(e.args ? e.command + ' ' + e.args : e.command); return { value: { text: '' } } })
+  on('prompt.submit', ($, e) => { seen.prompts.push(e.text); return { drop: 'test' } as never })
   on('ui.toast', ($, e) => { seen.toasts.push(e.text); return { value: undefined } })
   on('clock.every', () => new Promise(r => { release = () => r({ value: undefined } as never) }) as never)
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -70,4 +73,39 @@ test('tells orca-quota where move.py lives', async ($, on) => {
   const { disk } = engine(on)
   await start($)
   expect(disk[HOME + '/.config/orca-strator/moves/move-py']).toMatch(/\/skills\/switch\/scripts\/move\.py\n$/)
+})
+
+test('asks the session once to stop its background work, then exits when it has', async ($, on) => {
+  const { disk, seen, tick } = engine(on, { files: { [EXIT]: ID + '\n', [BG]: '["b1"]\n' } })
+  await start($)
+  await tick()
+  await tick()
+  expect(seen.commands).toEqual([])
+  expect(seen.prompts.length).toBe(1)
+  expect(seen.prompts[0]).toContain('TaskStop')
+  delete disk[BG]
+  await tick()
+  expect(seen.commands).toEqual(['exit'])
+})
+
+test('relinks a copied session: /rename and /remote-control with its kept name, once', async ($, on) => {
+  const ask = JSON.stringify({ sessionId: ID, name: 'Lane v1 3 #2 \u00b7 x', rename: true, remoteControl: true })
+  const { disk, seen, tick } = engine(on, { files: { [RC]: ask + '\n' } })
+  await start($)
+  await tick()
+  await tick()
+  expect(seen.commands).toEqual(['rename Lane v1 3 #2 \u00b7 x', 'remote-control Lane v1 3 #2 \u00b7 x'])
+  expect(disk[RC]).toBe('')
+})
+
+test('follows a new session id without a new start (a copy) and sees its own requests', async ($, on) => {
+  const NEW = '5e6f7a8b-0000-4000-8000-000000000000'
+  const NEW_EXIT = HOME + '/.config/orca-strator/moves/5e6f7a8b.exit'
+  const { seen, tick } = engine(on, { files: { [NEW_EXIT]: NEW + '\n' } })
+  await start($)
+  await tick()
+  expect(seen.commands).toEqual([])
+  seen.sid = NEW
+  await tick()
+  expect(seen.commands).toEqual(['exit'])
 })

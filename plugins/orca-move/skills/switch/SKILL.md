@@ -68,9 +68,26 @@ to start it again; finished or obsolete ones are left out>
 when it comes. Include every piece of work this session or its subagents sent to another session
 with no "taken" reply yet: what, to whom, and its open item id; after-move asks each receiver
 again>
+
+## Saved before the move
+<the state file (or handoff file) this session keeps, and the commit that saved it; then, one line
+each: open asks from the person, yeses it waits on, work in flight, messages sent and not yet
+confirmed, locks it holds (a merge lock, a claim), background waits. "none" for an empty kind>
 ```
 
+**Save everything first.** Before step 4, a session that keeps a state file (orca-fleet) brings it
+fully up to date and commits it: open asks from the person, yeses it waits on, work in flight,
+messages sent and not yet confirmed, locks it holds and background waits. The note's
+`## Saved before the move` section lists them, so nothing lives only in the chat that the move
+closes. A session with nothing to save writes "none" under each kind.
+
 Then delete every cron with CronDelete. They would fire into a session that is about to exit.
+
+**Stop your background work** (shells, watches, monitors) with TaskStop, after writing each one that
+is still needed under `## Background work`. Running background work makes Claude Code's exit ask
+"Exit and stop tasks / Move to background / Stay", and the move waits for a click. If any is left,
+orca-move's Stop hook blocks the end of the turn once or twice, lists the tasks in the note under
+`## Background work stopped for the move`, and asks you to stop them.
 
 ## 4. Go
 

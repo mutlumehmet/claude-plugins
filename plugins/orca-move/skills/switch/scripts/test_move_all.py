@@ -104,6 +104,101 @@ class Decide(unittest.TestCase):
         self.assertEqual(move.decide(rec(1, "shell"), True)[0], "move")
 
 
+class StopHook(unittest.TestCase):
+    """G7: a session asked to exit for a move stops its background work first."""
+    SID = "1a2b3c4d-0000-4000-8000-000000000000"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = move.MOVES
+        move.MOVES = Path(self.tmp.name)
+
+    def tearDown(self):
+        move.MOVES = self.old
+        self.tmp.cleanup()
+
+    def run_hook(self, tasks):
+        import io, contextlib
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            move.stop_hook(json.dumps({"session_id": self.SID, "background_tasks": tasks}))
+        return out.getvalue()
+
+    def test_no_move_pending_only_records_the_task_list(self):
+        self.assertEqual(self.run_hook([{"id": "b1", "type": "shell", "command": "pnpm dev"}]), "")
+        self.assertTrue((move.MOVES / "1a2b3c4d.bg").exists())
+        self.run_hook([])
+        self.assertFalse((move.MOVES / "1a2b3c4d.bg").exists())
+
+    def test_move_pending_blocks_twice_and_writes_the_note(self):
+        (move.MOVES / "1a2b3c4d.exit").write_text(self.SID + "\n")
+        tasks = [{"id": "b1", "type": "shell", "command": "pnpm dev"}, {"id": "b2", "type": "monitor", "description": "CI wait"}]
+        out = json.loads(self.run_hook(tasks))
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("TaskStop", out["reason"])
+        note = (move.MOVES / f"{self.SID}.md").read_text()
+        self.assertIn("## Background work stopped for the move", note)
+        self.assertIn("- b1 (shell): pnpm dev", note)
+        self.assertIn("- b2 (monitor): CI wait", note)
+        self.assertTrue(self.run_hook(tasks))
+        self.assertEqual(note.count("- b1 (shell)"), (move.MOVES / f"{self.SID}.md").read_text().count("- b1 (shell)"))
+        self.assertEqual(self.run_hook(tasks), "")  # never traps the session: the third time it lets go
+        self.assertEqual(self.run_hook([]), "")
+        move.clear_stop_state(self.SID[:8])  # a retried move (go, or the helper's end) starts afresh
+        self.assertTrue(self.run_hook(tasks))
+
+
+class Relink(unittest.TestCase):
+    """G8: a copied session asks the mod for /rename and /remote-control with its kept name."""
+    SID = "1a2b3c4d-0000-4000-8000-000000000000"
+    OLD = "9f9f9f9f-0000-4000-8000-000000000000"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.saved = (move.MOVES, move.RECORDS, move.this_session, move.read_config)
+        move.MOVES = root / "moves"
+        move.RECORDS = str(root / "records")
+        (root / "records").mkdir()
+        (root / "records" / f"{self.OLD}.json").write_text(json.dumps({"name": "Lane v1 3 #2 \u00b7 x"}))
+        move.read_config = lambda: {}
+
+    def tearDown(self):
+        move.MOVES, move.RECORDS, move.this_session, move.read_config = self.saved
+        self.tmp.cleanup()
+
+    def run_it(self, rec):
+        import io, contextlib
+        move.this_session = lambda cfg: rec
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            move.relink(self.tmp.name)
+        f = move.MOVES / f"{self.SID[:8]}.rc"
+        return out.getvalue(), (json.loads(f.read_text()) if f.exists() else None)
+
+    def test_copy_gets_rename_and_remote_control(self):
+        out, ask = self.run_it({"sessionId": self.SID, "name": "/orca-fleet:conduct (Branch 4)", "nameSource": "user",
+                                "formerNames": [{"name": "x", "sessionId": self.OLD}]})
+        self.assertEqual(ask, {"sessionId": self.SID, "name": "Lane v1 3 #2 \u00b7 x", "rename": True, "remoteControl": True})
+        self.assertIn("/remote-control Lane v1 3 #2", out)
+
+    def test_a_branch_name_in_the_copys_own_record_is_skipped(self):
+        (Path(move.RECORDS) / f"{self.SID}.json").write_text(json.dumps({"name": "/orca-fleet:conduct (Branch 4)"}))
+        _, ask = self.run_it({"sessionId": self.SID, "name": "/orca-fleet:conduct (Branch 4)", "nameSource": "user",
+                              "formerNames": [{"name": "x", "sessionId": self.OLD}]})
+        self.assertEqual((ask["name"], ask["rename"]), ("Lane v1 3 #2 \u00b7 x", True))
+
+    def test_linked_and_named_does_nothing(self):
+        out, ask = self.run_it({"sessionId": self.SID, "name": "Lane v1 3 #2 \u00b7 x", "nameSource": "user",
+                                "bridgeSessionId": "session_1"})
+        self.assertIsNone(ask)
+        self.assertIn("Nothing to do", out)
+
+    def test_named_but_unlinked_only_relinks(self):
+        _, ask = self.run_it({"sessionId": self.SID, "name": "Lane v1 3 #2 \u00b7 x", "nameSource": "user"})
+        self.assertEqual((ask["rename"], ask["remoteControl"]), (False, True))
+
+
 class Limited(unittest.TestCase):
     def setUp(self):
         self.q = Path(tempfile.mkdtemp())
@@ -485,6 +580,33 @@ class Resume(unittest.TestCase):
             r = {"sessionId": "44444444-0000-4000-8000-000000000000", "name": "Branched session (Branch)",
                  "nameSource": "user"}
             self.assertEqual(move.session_name(r, str(d)), "Branched session (Branch)")  # no record: unchanged
+        finally:
+            move.RECORDS = old
+
+    def test_move_all_note_lists_what_was_saved(self):
+        d = Path(tempfile.mkdtemp())
+        sid = "55555555-0000-4000-8000-000000000000"
+        (d / "records").mkdir()
+        (d / "records" / f"{sid}.json").write_text(json.dumps({"sessionId": sid, "stateFile": str(d / "nope.md")}))
+        old = move.RECORDS
+        move.RECORDS = str(d / "records")
+        try:
+            self.assertIn("no state file recorded", move.saved_text(sid))
+            sf = d / "s.md"
+            sf.write_text("x\n")
+            (d / "records" / f"{sid}.json").write_text(json.dumps({"sessionId": sid, "stateFile": str(sf)}))
+            out = move.saved_text(sid)
+            self.assertIn(f"state file: {sf}", out)
+            self.assertIn("last commit:", out)
+            self.assertIn("treat as UNCOMMITTED CHANGES", out)  # a temp folder is no git repository
+            import subprocess
+            subprocess.run(["git", "init", "-q", str(d)], check=True)
+            subprocess.run(["git", "-C", str(d), "add", "s.md"], check=True)
+            subprocess.run(["git", "-C", str(d), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "s"], check=True)
+            self.assertIn("no uncommitted changes", move.saved_text(sid))
+            sf.write_text("y\n")
+            self.assertIn("UNCOMMITTED CHANGES at the move", move.saved_text(sid))
+            self.assertIn("## Saved before the move", move.note_text({"sessionId": sid, "name": "Lane 1"}, "a", "b"))
         finally:
             move.RECORDS = old
 
