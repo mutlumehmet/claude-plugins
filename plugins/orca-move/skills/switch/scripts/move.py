@@ -324,8 +324,8 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     `name` goes in as `-n <name>` and as `--remote-control <name>`, so the reopened session keeps its
     title in the terminal, the resume picker and the Remote Control list: with Remote Control on by
     the account setting, `-n` alone left the list showing an automatic host name. Config
-    `remote_control_name: false` leaves the named flag out (then only an old `--remote-control`
-    process gets it back)."""
+    `remote_control_name: false` leaves the name out of the flag (a bare `--remote-control` stays);
+    config `remote_control: false` leaves the flag out unless the old process had it."""
     env = "unset CLAUDE_CONFIG_DIR" if tdir == real("~/.claude") else f"export CLAUDE_CONFIG_DIR={shlex.quote(tdir)}"
     pre = ""
     ef = read_config().get("resume_env_file")
@@ -336,10 +336,15 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     name = clean_name(name)
     if name:
         flag += f"-n {shlex.quote(name)} "
-    name_rc = str(read_config().get("remote_control_name", "true")).lower() not in ("false", "no", "off", "0")
-    if name and (remote_control or name_rc):
+    off = ("false", "no", "off", "0")
+    name_rc = str(read_config().get("remote_control_name", "true")).lower() not in off
+    # Every resume carries Remote Control unless config `remote_control: false`: a session resumed
+    # without the flag (an unnamed one, or one whose old process lacked it) dropped out of the
+    # Remote Control list even with the account setting on (9 Dec 2026, two sessions).
+    rc_on = remote_control or str(read_config().get("remote_control", "true")).lower() not in off
+    if name and rc_on and (remote_control or name_rc):
         flag += f"--remote-control {shlex.quote(name)} "
-    elif remote_control:
+    elif rc_on:
         flag += "--remote-control "
     ac = trial_autocompact(sid, name, cwd)
     if ac:

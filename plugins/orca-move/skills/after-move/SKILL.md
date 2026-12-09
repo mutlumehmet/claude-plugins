@@ -60,6 +60,11 @@ background jobs ended; its message address changed.
    old process.
 4. **Background work:** start again each command under `## Background work`, in the background,
    the same way it ran before. Skip anything the note marks as finished.
+4b. **Remote Control:** check that this process was started with it:
+   `ps -o command= -p <this session's pid>` (the pid from step 5's record) must contain
+   `--remote-control`. If not, say so first in the report ("arrived without Remote Control: not in
+   the Remote Control list") and ask the person to type `/remote-control` in this window; the next
+   move adds the flag by itself.
 5. **New address:** find this session's own address: the `messagingSocketPath` in
    `$CLAUDE_CONFIG_DIR/sessions/<pid>.json` (or `~/.claude/sessions/` when the variable is
    unset) whose `sessionId` is `${CLAUDE_SESSION_ID}`, written as `uds:<path>`. `/orca-peers:peers`
