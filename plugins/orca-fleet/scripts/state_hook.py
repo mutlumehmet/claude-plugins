@@ -80,25 +80,16 @@ def accounts():
 ADOPT = ("stateFile", "role", "fleet", "name", "worktree", "branch")
 
 
-def build_record(sid, source, cwd, pid_rec, env, now=None, transcript=None):
-    """The record after this start. Pure apart from reading the existing record (and, for a session
-    copied from another under a new account, the original's record)."""
+def build_record(sid, source, cwd, pid_rec, env, now=None):
+    """The record after this start. Pure apart from reading the existing record."""
     now = int(now or time.time())
     old = sr.load(sid)
-    origin = sr.copied_from(transcript) if transcript and not old.get("copiedFrom") and not old.get("role") else None
-    origin_rec = sr.load(origin) if origin and origin != sid and not still_running(origin) else {}
-    if origin_rec.get("name"):
-        # A seat move that went through "Copy to <account> and continue": a new id with an automatic
-        # "(Branch N)" title. Carry the original's name, role, fleet and state file, so peers, fleets.py
-        # and the state file still know it (Addendum F, 9 Dec 2026).
-        old = dict(old, **{k: origin_rec[k] for k in ADOPT if origin_rec.get(k)},
-                   copiedFrom=origin, previousSessionId=origin)
-    if pid_rec and old.get("name") and is_auto_title(pid_rec.get("name"), old):
-        pid_rec = dict(pid_rec, name=old["name"])  # the copy title never replaces the fleet name
     own = bool(pid_rec) and pid_rec.get("sessionId") == sid
     pid = (pid_rec or {}).get("pid") if (own or source == "clear") else None  # never a parent's pid
     if pid_rec and pid_rec.get("sessionId") != sid and source != "clear":
         pid_rec = None  # an ancestor's record (a headless child of a session): not this session's name
+    if pid_rec and old.get("name") and is_auto_title(pid_rec.get("name"), old):
+        pid_rec = dict(pid_rec, name=old["name"])  # the copy title never replaces the fleet name
     rec = dict(old)
     name = (pid_rec or {}).get("name") or old.get("name")
     rec.update(sessionId=sid, lastSource=source, cwd=cwd or old.get("cwd"),
@@ -152,20 +143,110 @@ def build_record(sid, source, cwd, pid_rec, env, now=None, transcript=None):
     return rec
 
 
-def still_running(session_id):
-    """True when a live claude process still holds that session id: then this copy is a branch the
-    person made on purpose (/branch, --fork-session beside it), not a seat move, and keeps its own
-    identity. A seat move closes the original before the copy starts."""
+def live_pid(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def still_running(session_id, me=None):
+    """True when another live claude process (not `me`) still holds that session id."""
     for d in reporting.config_dirs():
         for p in glob.glob(os.path.join(d, "sessions", "*.json")):
             try:
                 r = json.loads(Path(p).read_text())
-                if r.get("sessionId") == session_id and r.get("pid"):
-                    os.kill(int(r["pid"]), 0)
-                    return True
-            except (OSError, ValueError, TypeError, AttributeError):
+            except (OSError, ValueError):
                 continue
+            if isinstance(r, dict) and r.get("sessionId") == session_id and r.get("pid") != me and live_pid(r.get("pid")):
+                return True
     return False
+
+
+def copy_origin(sid, pid_rec, transcript):
+    """The session id this interactive session was copied from by a seat move, or None.
+
+    A seat move resumes the session under another seat; every seat being its own organization,
+    Claude Code asks "This session belongs to another account" at the first message, and "Copy to
+    <account> and continue" switches the SAME process to a new session id with an automatic
+    "(Branch)" or "(Branch N)" title (no SessionStart fires). The pid record keeps the old id under
+    `formerNames`; the transcript has a `derived-from` row with via "branch". It counts as a seat-move
+    copy only when all hold: an interactive session; a "(Branch ...)" title; the original's record
+    has a fleet name; the original transcript's owner account differs from the copy's (a /branch the
+    person makes stays on one account); no other live process holds the original id; no other live
+    copy already took it; and no handover successor names the original as its previous session."""
+    if not pid_rec or pid_rec.get("sessionId") != sid or pid_rec.get("kind", "interactive") != "interactive":
+        return None
+    if not sr.is_branch_title(pid_rec.get("name")):
+        return None
+    former = [f for f in pid_rec.get("formerNames") or [] if isinstance(f, dict) and f.get("sessionId")]
+    origin = former[-1]["sessionId"] if former else sr.copied_from(transcript)
+    if not origin or origin == sid:
+        return None
+    orig = sr.load(origin)
+    if not orig.get("name") or sr.role_of(orig["name"]) == "solo" or orig.get("copiedFrom") == sid:
+        return None
+    if transcript:
+        mine = sr.owner_of(transcript, sid)
+        theirs = sr.owner_of(os.path.join(os.path.dirname(transcript), f"{os.path.basename(origin)}.jsonl"), origin)
+        if not mine or not theirs or mine == theirs:
+            return None
+    if still_running(origin, me=pid_rec.get("pid")):
+        return None
+    for p in sr.RECORDS_DIR.glob("*.json"):
+        try:
+            r = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if r.get("sessionId") in (sid, origin):
+            continue
+        if r.get("copiedFrom") == origin and live_pid(r.get("pid")):
+            return None  # another live copy already carries it
+        if r.get("previousSessionId") == origin and not r.get("copiedFrom"):
+            return None  # a handover successor took over; this is an old session opened again
+    return origin
+
+
+def adopt(sid, origin):
+    """Carry the original's fleet identity to this copy; returns the note for the session."""
+    orig = sr.load(origin)
+    rec = sr.load(sid)
+    rec.update({k: orig[k] for k in ADOPT if orig.get(k)})
+    rec.update(sessionId=sid, copiedFrom=origin, previousSessionId=origin)
+    rec = sr.save(rec)
+    copy_reporting(origin, sid)
+    return (f"This session is a copy of {rec['name']} (session {origin[:8]}), made when it moved seats "
+            f"through \"Copy to <account> and continue\". It keeps that name, role, fleet, state file and "
+            f"reporting line. Its window title is now an automatic \"(Branch)\" title: ask the person once "
+            f"to type /rename {rec['name']} in this window. Tell the sessions you work with your new "
+            f"address (the old session id is closed).")
+
+
+def maybe_adopt(sid, pid_rec, transcript):
+    rec = sr.load(sid)
+    if rec.get("copiedFrom") or rec.get("role") not in (None, "", "solo"):
+        return None
+    origin = copy_origin(sid, pid_rec, transcript)
+    return adopt(sid, origin) if origin else None
+
+
+def run_prompt_hook(stdin_text):
+    """UserPromptSubmit: the copy is made in a running process, so it is caught at the next prompt."""
+    data = json.loads(stdin_text or "{}")
+    sid = data.get("session_id")
+    if not sid:
+        return None
+    me = reporting.this_session()
+    if not me or not sr.is_branch_title(me.get("name")):
+        return None  # the common case: one pid record read, no transcript read
+    note = maybe_adopt(sid, me, data.get("transcript_path"))
+    if not note:
+        return None
+    rec = sr.load(sid)
+    if rec.get("stateFile"):
+        note += f" State file: {rec['stateFile']} (read the whole file before acting)."
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": note}}
 
 
 def is_auto_title(name, old):
@@ -424,16 +505,10 @@ def run_hook(stdin_text, env=None):
     source = data.get("source") if data.get("source") in SOURCES else "startup"
     old = sr.load(sid)
     fresh_before = old.get("lastFreshStartAt")
-    rec = sr.save(build_record(sid, source, data.get("cwd") or os.getcwd(), reporting.this_session(), env,
-                               transcript=data.get("transcript_path")))
-    note = ""
-    if rec.get("copiedFrom") and not old.get("copiedFrom"):
-        copy_reporting(rec["copiedFrom"], sid)
-        note = (f"This session is a copy of {rec['name']} (session {rec['copiedFrom'][:8]}), made when it "
-                f"moved seats through \"Copy to <account> and continue\". It keeps that name, role, fleet, "
-                f"state file and reporting line. Its window title is now an automatic \"(Branch N)\" title: "
-                f"ask the person once to type /rename {rec['name']} in this window. Tell the sessions you "
-                f"work with your new address (the old session id is closed).\n\n")
+    me = reporting.this_session()
+    note = maybe_adopt(sid, me, data.get("transcript_path"))
+    note = note + "\n\n" if note else ""
+    rec = sr.save(build_record(sid, source, data.get("cwd") or os.getcwd(), me, env))
     if not rec.get("stateFile"):
         if note:
             return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note.strip()}}
@@ -558,6 +633,7 @@ def main():
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--source", default="startup", choices=SOURCES)
     ap.add_argument("--install-launcher", action="store_true")
+    ap.add_argument("--prompt", action="store_true", help="UserPromptSubmit hook: adopt a seat-move copy")
     a = ap.parse_args()
     if a.pairs:
         return cmd_set(a.pairs)
@@ -568,7 +644,7 @@ def main():
     if a.install_launcher:
         return cmd_install_launcher()
     try:
-        out = run_hook(sys.stdin.read())
+        out = run_prompt_hook(sys.stdin.read()) if a.prompt else run_hook(sys.stdin.read())
         if out:
             print(json.dumps(out))
     except Exception:

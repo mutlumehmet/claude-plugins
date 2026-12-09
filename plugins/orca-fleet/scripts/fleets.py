@@ -712,11 +712,12 @@ def live_sessions():
 
 def find_session(target, sessions):
     """By session id, pid, exact title, then by base and #n (so a label change still matches)."""
-    exact = [r for r in sessions if target in (r.get("sessionId"), r.get("name"), str(r.get("pid")))]
+    exact = [r for r in sessions if target in (r.get("sessionId"), r.get("name"), str(r.get("pid")),
+                                                 reporting.identity(r)["name"])]  # a seat-move copy's kept name
     if exact:
         return exact
     base, n, _ = names.parse(target)
-    return [r for r in sessions if r.get("name") and names.parse(r["name"])[:2] == (base, n)]
+    return [r for r in sessions if r.get("name") and names.parse(reporting.identity(r)["name"])[:2] == (base, n)]
 
 
 def reporting_of(sid):

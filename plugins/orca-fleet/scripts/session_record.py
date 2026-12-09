@@ -59,7 +59,7 @@ def save(rec):
     return rec
 
 
-BRANCH_TITLE = re.compile(r"\s\(Branch \d+\)$")  # the title Claude Code gives a copied session
+BRANCH_TITLE = re.compile(r"\s\(Branch(?: \d+)?\)$")  # the title Claude Code gives a copied session: "(Branch)", "(Branch 4)"
 COPY_VIAS = ("branch", "fork")
 
 
@@ -92,9 +92,32 @@ def copied_from(transcript_path):
             row = {}
         if isinstance(row, dict) and row.get("type") == "derived-from":
             for s_ in row.get("sessions") or []:
-                if isinstance(s_, dict) and s_.get("via") in COPY_VIAS and s_.get("id"):
+                if isinstance(s_, dict) and s_.get("via") in COPY_VIAS and s_.get("id") \
+                        and s_["id"] != row.get("sessionId"):
                     found = s_["id"]
         at = data.find(b'"derived-from"', end)
+    return found
+
+
+def owner_of(transcript_path, session_id):
+    """The account id of the newest `session-owner` row written for that session id, or None."""
+    try:
+        with open(transcript_path, "rb") as f:
+            data = f.read()
+    except (OSError, TypeError):
+        return None
+    found, at = None, data.find(b'"session-owner"')
+    while at != -1:
+        start = data.rfind(b"\n", 0, at) + 1
+        end = data.find(b"\n", at)
+        end = len(data) if end == -1 else end
+        try:
+            row = json.loads(data[start:end])
+        except ValueError:
+            row = {}
+        if isinstance(row, dict) and row.get("type") == "session-owner" and row.get("sessionId") == session_id:
+            found = row.get("accountUuid") or found
+        at = data.find(b'"session-owner"', end)
     return found
 
 

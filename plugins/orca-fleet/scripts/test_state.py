@@ -592,88 +592,112 @@ class Launcher(unittest.TestCase):
 
 
 class CopiedSession(Tmp):
-    """A seat move through "Copy to <account> and continue": a new id with a "(Branch N)" title."""
+    """A seat move through "Copy to <account> and continue": the same process switches to a new
+    session id with a "(Branch)" title; no SessionStart fires, so the next prompt catches it."""
 
     def setUp(self):
         super().setUp()
         root = Path(self.tmp.name)
-        self.rep = mock.patch.object(state_hook.reporting, "REPORTING_DIR", root / "reporting")
-        self.rep.start()
-        self.rec2 = mock.patch.object(state_hook.reporting, "RECORDS_DIR", root / "records")
-        self.rec2.start()
+        self.patch2 = [mock.patch.object(state_hook.reporting, "REPORTING_DIR", root / "reporting"),
+                       mock.patch.object(state_hook.reporting, "RECORDS_DIR", root / "records"),
+                       mock.patch.object(state_hook, "still_running", return_value=False)]
+        for p_ in self.patch2:
+            p_.start()
         self.sf = self.project / "orch.md"
         self.sf.write_text(STATE)
         sr.update(OTHER, name="Orchestrator structure #7", role="orchestrator", fleet="structure",
                   stateFile=str(self.sf))
         state_hook.reporting.record({"sessionId": OTHER}, {"line": "admiral", "fleet": "structure"})
-        self.live = mock.patch.object(state_hook, "still_running", return_value=False)
-        self.live.start()
-        self.tr = root / "t.jsonl"
+        self.dir = root / "proj-transcripts"
+        self.dir.mkdir()
+        (self.dir / f"{OTHER}.jsonl").write_text(line(type="session-owner", accountUuid="seat-e", sessionId=OTHER) + "\n")
+        self.tr = self.dir / f"{SID}.jsonl"
         self.tr.write_text("\n".join([
-            line(type="session-owner", accountUuid="a", sessionId=SID),
+            line(type="session-owner", accountUuid="seat-g", sessionId=SID),
             line(type="derived-from", v=1, sessionId=SID, sessions=[{"type": "claude_code_session", "id": OTHER, "via": "branch"}]),
         ]) + "\n")
 
     def tearDown(self):
-        self.rep.stop()
-        self.rec2.stop()
-        self.live.stop()
+        for p_ in self.patch2:
+            p_.stop()
         super().tearDown()
 
-    def run_hook(self, source, name="/orca-fleet:conduct (Branch 4)", tr=None):
-        stdin = json.dumps({"session_id": SID, "source": source, "cwd": str(self.project),
-                            "transcript_path": str(tr or self.tr)})
-        with mock.patch.object(state_hook.reporting, "this_session", return_value={"name": name, "sessionId": SID}):
+    def pid(self, name="/orca-fleet:conduct (Branch)", former=True, kind="interactive"):
+        r = {"name": name, "sessionId": SID, "pid": 4242, "kind": kind}
+        if former:
+            r["formerNames"] = [{"name": "Orchestrator structure #7", "sessionId": OTHER}]
+        return r
+
+    def prompt(self, pid_rec=None):
+        stdin = json.dumps({"session_id": SID, "transcript_path": str(self.tr)})
+        with mock.patch.object(state_hook.reporting, "this_session", return_value=pid_rec or self.pid()):
+            return state_hook.run_prompt_hook(stdin)
+
+    def start(self, source, pid_rec=None):
+        stdin = json.dumps({"session_id": SID, "source": source, "cwd": str(self.project), "transcript_path": str(self.tr)})
+        with mock.patch.object(state_hook.reporting, "this_session", return_value=pid_rec or self.pid()):
             return state_hook.run_hook(stdin, {})
 
-    def test_copy_adopts_the_original(self):
-        out = self.run_hook("startup")
+    def test_first_prompt_after_the_copy_adopts(self):
+        out = self.prompt()
         rec = sr.load(SID)
         self.assertEqual((rec["name"], rec["role"], rec["fleet"], rec["stateFile"], rec["copiedFrom"]),
                          ("Orchestrator structure #7", "orchestrator", "structure", str(self.sf), OTHER))
         ctx = out["hookSpecificOutput"]["additionalContext"]
         self.assertIn("/rename Orchestrator structure #7", ctx)
-        self.assertIn("Open asks", ctx)
+        self.assertIn(str(self.sf), ctx)
         line_ = json.loads((state_hook.reporting.REPORTING_DIR / f"{SID}.json").read_text())
         self.assertEqual(line_["fleet"], "structure")
-        ident = state_hook.reporting.identity({"name": "/orca-fleet:conduct (Branch 4)", "sessionId": SID})
-        self.assertEqual(ident["name"], "Orchestrator structure #7")
+        self.assertEqual(state_hook.reporting.identity(self.pid())["name"], "Orchestrator structure #7")
+        self.assertIsNone(self.prompt())  # told once
 
-    def test_later_starts_keep_the_name_and_tell_once(self):
-        self.run_hook("startup")
-        out = self.run_hook("compact")
+    def test_numbered_title_and_derived_from_fallback(self):
+        self.prompt(self.pid(name="first prompt (Branch 4)", former=False))
+        self.assertEqual(sr.load(SID)["copiedFrom"], OTHER)
+
+    def test_a_solo_record_from_an_earlier_compaction_still_adopts(self):
+        sr.update(SID, name="/orca-fleet:conduct (Branch)", role="solo")
+        self.prompt()
+        self.assertEqual(sr.load(SID)["role"], "orchestrator")
+
+    def test_session_start_adopts_and_later_starts_keep_the_name(self):
+        out = self.start("compact")
+        self.assertIn("/rename", out["hookSpecificOutput"]["additionalContext"])
+        out = self.start("compact")
         self.assertEqual(sr.load(SID)["name"], "Orchestrator structure #7")
         self.assertNotIn("/rename", out["hookSpecificOutput"]["additionalContext"])
-        self.run_hook("resume", name="Orchestrator structure #7")  # after the person's /rename
-        self.assertEqual(sr.load(SID)["name"], "Orchestrator structure #7")
 
     def test_a_person_rename_wins(self):
-        self.run_hook("startup")
-        self.run_hook("resume", name="Orchestrator structure #8")
+        self.prompt()
+        self.start("resume", self.pid(name="Orchestrator structure #8"))
         self.assertEqual(sr.load(SID)["name"], "Orchestrator structure #8")
 
-    def test_a_branch_beside_a_live_original_keeps_its_own_name(self):
+    def test_same_account_branch_keeps_its_own_identity(self):
+        (self.dir / f"{OTHER}.jsonl").write_text(line(type="session-owner", accountUuid="seat-g", sessionId=OTHER) + "\n")
+        self.assertIsNone(self.prompt())
+        self.assertNotIn("copiedFrom", sr.load(SID))
+
+    def test_original_still_running(self):
         with mock.patch.object(state_hook, "still_running", return_value=True):
-            self.assertIsNone(self.run_hook("startup", name="try another way (Branch 1)"))
-        self.assertNotIn("copiedFrom", sr.load(SID))
+            self.assertIsNone(self.prompt())
 
-    def test_no_copy_row_no_adoption(self):
-        tr = Path(self.tmp.name) / "plain.jsonl"
-        tr.write_text(line(type="session-owner", accountUuid="a", sessionId=SID) + "\n")
-        self.assertIsNone(self.run_hook("startup", name="some chat", tr=tr))
-        self.assertNotIn("copiedFrom", sr.load(SID))
+    def test_headless_child_and_plain_titles_skip(self):
+        self.assertIsNone(self.prompt(self.pid(kind="sdk")))
+        self.assertIsNone(self.prompt(self.pid(name="some chat")))
 
-    def test_unknown_original_is_left_alone(self):
-        tr = Path(self.tmp.name) / "x.jsonl"
-        tr.write_text(line(type="derived-from", sessions=[{"id": "00000000-0000-0000-0000-000000000000", "via": "branch"}]) + "\n")
-        self.assertIsNone(self.run_hook("startup", name="chat (Branch 2)", tr=tr))
-        self.assertEqual(sr.load(SID)["role"], "solo")
+    def test_second_live_copy_and_handover_successor_skip(self):
+        sr.update("aaaaaaaa-0000-0000-0000-000000000000", copiedFrom=OTHER, pid=os.getpid())
+        self.assertIsNone(self.prompt())
+        os.remove(sr.path_for("aaaaaaaa-0000-0000-0000-000000000000"))
+        sr.update("bbbbbbbb-0000-0000-0000-000000000000", previousSessionId=OTHER, name="Orchestrator structure #8")
+        self.assertIsNone(self.prompt())
 
-    def test_subprocess_rows_are_not_copies(self):
-        tr = Path(self.tmp.name) / "s.jsonl"
-        tr.write_text(line(type="derived-from", sessions=[{"id": OTHER, "via": "subprocess"}]) + "\n")
-        self.assertIsNone(sr.copied_from(str(tr)))
-        self.assertTrue(sr.is_branch_title("first prompt (Branch 12)"))
+    def test_copied_from_skips_rows_naming_itself(self):
+        tr = self.dir / "c.jsonl"
+        tr.write_text(line(type="derived-from", sessionId=SID, sessions=[
+            {"id": OTHER, "via": "branch"}, {"id": SID, "via": "fork"}, {"id": "x", "via": "subprocess"}]) + "\n")
+        self.assertEqual(sr.copied_from(str(tr)), OTHER)
+        self.assertTrue(sr.is_branch_title("/orca-fleet:join-lane (Branch)"))
         self.assertFalse(sr.is_branch_title("Lane v1 38 #4 · branch fix"))
 
 if __name__ == "__main__":

@@ -67,6 +67,11 @@
             "type": "command",
             "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/freshness.py\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/state_hook.py\" --prompt",
+            "timeout": 10
           }
         ]
       }
