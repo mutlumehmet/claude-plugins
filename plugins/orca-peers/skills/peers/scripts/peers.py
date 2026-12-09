@@ -329,7 +329,7 @@ def first_prompt(path):
     return None
 
 
-BRANCH_TITLE = re.compile(r"\s\(Branch(?: \d+)?\)$")
+BRANCH_TITLE = re.compile(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$")
 ORCA_RECORDS = os.path.expanduser("~/.config/orca-strator/records")
 
 

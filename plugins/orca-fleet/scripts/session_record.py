@@ -59,7 +59,7 @@ def save(rec):
     return rec
 
 
-BRANCH_TITLE = re.compile(r"\s\(Branch(?: \d+)?\)$")  # the title Claude Code gives a copied session: "(Branch)", "(Branch 4)"
+BRANCH_TITLE = re.compile(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$")  # the title Claude Code gives a copied session: "(Branch)", "(Branch 4)"
 COPY_VIAS = ("branch", "fork")
 
 

@@ -180,6 +180,45 @@ def other_copy_running(origin, me=None):
     return False
 
 
+def newer_live(name, me=None):
+    """True when a live session other than `me` carries the same name base with the same or a
+    later #n (its successor, or the same role already running)."""
+    base, n, _ = names.parse(names.awake(name or ""))
+    if not base:
+        return False
+    for d in reporting.config_dirs():
+        for p in glob.glob(os.path.join(d, "sessions", "*.json")):
+            try:
+                r = json.loads(Path(p).read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(r, dict) or r.get("pid") == me or not r.get("sessionId") or not live_pid(r.get("pid")):
+                continue
+            b2, n2, _ = names.parse(names.awake(reporting.identity(r)["name"] or ""))
+            if b2 == base and (n2 or 0) >= (n or 0):
+                return True
+    return False
+
+
+def registry_holder(orig, cwd):
+    """The session the fleet directory names for the original's role (the Admiral, or its fleet's
+    orchestrator), or None (not such a role, no directory, or nothing registered). Read only."""
+    role = orig.get("role")
+    if role not in ("admiral", "orchestrator") or not cwd:
+        return None
+    try:
+        import fleets
+        root = fleets.project_root(cwd)
+        key = re.sub(r"[^a-z0-9]+", "-", os.path.basename(root).lower()).strip("-") or "project"
+        import hashlib
+        path = fleets.ROOT / f"{key}-{hashlib.sha1(root.encode()).hexdigest()[:8]}" / "directory.json"
+        data = json.loads(path.read_text())
+    except Exception:
+        return None
+    entry = data.get("admiral") if role == "admiral" else ((data.get("fleets") or {}).get(orig.get("fleet") or "") or {}).get("orchestrator")
+    return (entry or {}).get("sessionId")
+
+
 def copy_origin(sid, pid_rec, transcript):
     """The session id this interactive session was copied from by a seat move, or None.
 
@@ -210,6 +249,11 @@ def copy_origin(sid, pid_rec, transcript):
             return None
     if still_running(origin, me=pid_rec.get("pid")) or other_copy_running(origin, me=pid_rec.get("pid")):
         return None
+    if newer_live(orig["name"], me=pid_rec.get("pid")):
+        return None  # an old session opened again: a later #n of the same name is running
+    holder = registry_holder(orig, pid_rec.get("cwd") or orig.get("cwd"))
+    if holder and holder not in (origin, sid):
+        return None  # the fleet (or the Admiral seat) is registered to another session now
     for p in sr.RECORDS_DIR.glob("*.json"):
         try:
             r = json.loads(p.read_text())
@@ -292,7 +336,7 @@ def reregister(rec, cwd):
     else:
         return ""
     try:
-        r = subprocess.run(args, cwd=cwd or rec.get("cwd") or None, capture_output=True, text=True, timeout=15)
+        r = subprocess.run(args, cwd=cwd or rec.get("cwd") or None, capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError) as e:
         log(f"reregister {rec.get('sessionId')}: {e}")
         return "Re-register by hand: " + " ".join(args[2:]) + "."

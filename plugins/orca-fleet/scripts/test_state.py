@@ -743,6 +743,25 @@ class CopiedSession(Tmp):
         self.assertIn("uds:/tmp/cc-socks/77.sock", out)
         self.assertNotIn("Registered (test).", out)  # a lane is not registered
 
+    def test_an_old_session_opened_again_is_not_adopted(self):
+        with mock.patch.object(state_hook, "registry_holder", return_value="12345678-0000-0000-0000-000000000000"):
+            self.assertIsNone(self.prompt())  # the fleet is registered to another session (its successor)
+        with mock.patch.object(state_hook, "newer_live", return_value=True):
+            self.assertIsNone(self.prompt())  # a later #n of the same name runs
+        with mock.patch.object(state_hook, "registry_holder", return_value=OTHER):
+            self.assertIsNotNone(self.prompt())  # the registry still names the original: a real move
+
+    def test_newer_live_compares_name_base_and_number(self):
+        sess = Path(self.tmp.name) / "cfg2" / "sessions"
+        sess.mkdir(parents=True)
+        (sess / "1.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "x" * 8, "name": "Orchestrator v1 #45"}))
+        with mock.patch.object(state_hook.reporting, "config_dirs", return_value=[str(sess.parent)]):
+            self.assertTrue(state_hook.newer_live("Orchestrator v1 #44"))
+            self.assertTrue(state_hook.newer_live("Orchestrator v1 #45 \U0001F4A4"))
+            self.assertFalse(state_hook.newer_live("Orchestrator v1 #46"))
+            self.assertFalse(state_hook.newer_live("Orchestrator v1 #44", me=os.getpid()))
+        self.assertTrue(sr.is_branch_title("first prompt (Branch 5) \U0001F4A4"))
+
     def test_copied_from_skips_rows_naming_itself(self):
         tr = self.dir / "c.jsonl"
         tr.write_text(line(type="derived-from", sessionId=SID, sessions=[

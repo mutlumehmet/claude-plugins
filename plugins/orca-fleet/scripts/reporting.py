@@ -74,7 +74,7 @@ def this_session():
 def identity(rec):
     sock = rec.get("messagingSocketPath")
     name = rec.get("name")
-    if name and re.search(r"\s\(Branch(?: \d+)?\)$", name):
+    if name and re.search(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$", name):
         # A copy made by a seat move: the orca record carries the fleet name the copy took over.
         try:
             kept = json.loads((RECORDS_DIR / f"{os.path.basename(rec['sessionId'])}.json").read_text())

@@ -231,7 +231,7 @@ RECORDS = "~/.config/orca-strator/records"
 _NAME = re.compile(r"^\s*(?P<base>[^#\u00b7]*?)\s*(?:#\s*(?P<n>\d+)\s*)?(?:\u00b7\s*(?P<label>.*?))?\s*$")
 _ORCH = re.compile(r"^Orchestrator\s+(?P<fleet>[a-z][a-z0-9-]*)$")
 _SLEEP_TAIL = re.compile(r"(\s*\U0001F4A4)+\s*$")  # orca-fleet's sleep mark at the end of a title
-_BRANCH_TAIL = re.compile(r"\s\(Branch(?: \d+)?\)$")  # Claude Code's title for a copied session
+_BRANCH_TAIL = re.compile(r"\s\(Branch(?: \d+)?\)(?:\s*\U0001F4A4)*\s*$")  # Claude Code's title for a copied session
 
 
 def _record(sid):
