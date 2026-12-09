@@ -254,6 +254,11 @@ def overlaps(files, changed):
     return hits
 
 
+def is_migration_path(path):
+    """A file inside a migrations folder (docs/adr/0593-...-in-migrations.md is not one)."""
+    return "migrations" in [p.lower() for p in path.split("/")[:-1]]
+
+
 def same_number(file_name, value):
     """`0200_cols.sql` carries claim `200` and `0200`: compare the leading number by value."""
     m = re.match(r"(\d+)", file_name)
@@ -331,11 +336,11 @@ def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"
                 continue
             backed = any(value in b for _, b in heads) or any(
                 same_number(os.path.basename(f), value) for c_ in changed.values() for f in c_
-                if "migration" in f.lower())
+                if is_migration_path(f))
             if not backed:
                 if merged_names is None:
-                    # Only migration files count (a docs/adr/0259-x.md is not migration 0259)
-                    merged_names = [os.path.basename(f) for f in git.base_files() if "migration" in f.lower()]
+                    # Only files in a migrations folder count (docs/adr/0259-x.md is not migration 0259)
+                    merged_names = [os.path.basename(f) for f in git.base_files() if is_migration_path(f)]
                 backed = any(same_number(n, value) for n in merged_names)
             if not backed:
                 lines.append(f"ABANDONED CLAIM {res} {value} by {c.get('by')}, {int(age)}h old, no remote branch "

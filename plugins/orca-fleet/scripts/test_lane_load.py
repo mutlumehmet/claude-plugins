@@ -148,11 +148,14 @@ class LaneLoad(unittest.TestCase):
         root, cfg = project("")
         now = time.time()
         claims = {"migration": {"0259": {"by": "Lane 3", "at": now - 30 * 3600},
-                                "0260": {"by": "Lane 4", "at": now - 30 * 3600}}}
-        git = FakeGit(base_files=["docs/adr/0259-client-spv.md", "drizzle/migrations/0260_cols.sql"])
+                                "0260": {"by": "Lane 4", "at": now - 30 * 3600},
+                                "0593": {"by": "Lane 5", "at": now - 30 * 3600}}}
+        git = FakeGit(base_files=["docs/adr/0259-client-spv.md", "drizzle/migrations/0260_cols.sql",
+                                  "docs/adr/0593-limits-declared-in-migrations.md"])
         text = "\n".join(run(root, cfg, git, claims, now)[0])
         self.assertIn("ABANDONED CLAIM migration 0259", text)      # an ADR with that number is not a migration
         self.assertNotIn("ABANDONED CLAIM migration 0260", text)   # merged
+        self.assertIn("ABANDONED CLAIM migration 0593", text)      # "migrations" in an ADR name is not the folder
 
     def test_merged_claim_is_not_abandoned(self):
         root, cfg = project("")
