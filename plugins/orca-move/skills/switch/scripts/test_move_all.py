@@ -290,7 +290,7 @@ class MoveAll(unittest.TestCase):
         self.assertEqual(self.ended, [11])
         self.assertEqual(self.typed, [str(move.MOVES / "00000011.sh")])
         script = move.MOVES / "00000011.sh"
-        self.assertIn("exec claude --remote-control --resume 00000011-", script.read_text())
+        self.assertIn(" claude --remote-control --resume 00000011-", script.read_text())
         self.assertNotIn(" -n ", script.read_text())  # an automatic name stays automatic
         self.assertIn(f"CLAUDE_CONFIG_DIR={self.dst}", script.read_text())
         self.assertTrue((move.MOVES / "00000011-0000-4000-8000-000000000000.md").exists())
@@ -305,7 +305,7 @@ class MoveAll(unittest.TestCase):
         self.add(r)
         self.run_it(wait=0)
         body = (move.MOVES / "00000014.sh").read_text(encoding="utf-8")
-        self.assertIn("exec claude -n 'Orchestrator v2 #7' --remote-control 'Orchestrator v2 #7' --resume 00000014-", body)
+        self.assertIn(" claude -n 'Orchestrator v2 #7' --remote-control 'Orchestrator v2 #7' --resume 00000014-", body)
 
     def test_busy_that_goes_idle_within_the_wait_is_moved(self):
         r = rec(13, "busy")
@@ -493,12 +493,12 @@ class Resume(unittest.TestCase):
         move.read_config = lambda: {"resume_env_file": "/x/secrets.env"}
         body = move.resume_body("/p", "/seat", "abc", chrome=True)
         self.assertTrue(body.startswith("[ -f /x/secrets.env ] && { set -a; . /x/secrets.env; set +a; }; cd /p"))
-        self.assertIn("exec claude --chrome --remote-control --resume abc '/orca-move:after-move'", body)
+        self.assertIn(" claude --chrome --remote-control --resume abc '/orca-move:after-move'", body)
 
     def test_body_without_config_is_plain(self):
         move.read_config = lambda: {}
         body = move.resume_body("/p", "/seat", "abc")
-        self.assertEqual(body, "cd /p && export CLAUDE_CONFIG_DIR=/seat && exec claude --remote-control --resume abc '/orca-move:after-move'\n")
+        self.assertRegex(body, r"^cd /p && export CLAUDE_CONFIG_DIR=/seat && exec python3 -I \S+/autocopy\.py claude --remote-control --resume abc '/orca-move:after-move'\n$")
 
     def test_chrome_follows_the_old_process_or_the_source_seat(self):
         move.read_seat = lambda d: {}
@@ -515,28 +515,28 @@ class Resume(unittest.TestCase):
         move.read_config = lambda: {}
         body = move.resume_body("/p", "/seat", "abc", chrome=True, name="Lane 38 #4 \u00b7 it's \"done\"")
         name = "Lane 38 #4 \u00b7 it's \"done\""
-        self.assertEqual(move.shlex.split(body.split("exec ", 1)[1])[:6],
+        self.assertEqual(move.shlex.split(body.split("exec ", 1)[1].split(" claude ", 1)[0] and "claude " + body.split(" claude ", 1)[1])[:6],
                          ["claude", "--chrome", "-n", name, "--remote-control", name])
 
     def test_named_session_gets_its_remote_control_name_by_default(self):
         move.read_config = lambda: {}
         body = move.resume_body("/p", "/seat", "abc", name="Orchestrator onboarding #5")
-        self.assertIn("exec claude -n 'Orchestrator onboarding #5' --remote-control 'Orchestrator onboarding #5'"
+        self.assertIn(" claude -n 'Orchestrator onboarding #5' --remote-control 'Orchestrator onboarding #5'"
                       " --resume abc", body)
 
     def test_config_can_leave_the_remote_control_name_out(self):
         move.read_config = lambda: {"remote_control_name": "false"}
         body = move.resume_body("/p", "/seat", "abc", name="Lane 4")
-        self.assertIn("exec claude -n 'Lane 4' --remote-control --resume abc", body)
+        self.assertIn(" claude -n 'Lane 4' --remote-control --resume abc", body)
         body = move.resume_body("/p", "/seat", "abc", name="Lane 4", remote_control=True)
-        self.assertIn("exec claude -n 'Lane 4' --remote-control 'Lane 4' --resume abc", body)
+        self.assertIn(" claude -n 'Lane 4' --remote-control 'Lane 4' --resume abc", body)
 
     def test_body_names_remote_control_too(self):
         move.read_config = lambda: {}
         body = move.resume_body("/p", "/seat", "abc", name="Admiral #16", remote_control=True)
-        self.assertIn("exec claude -n 'Admiral #16' --remote-control 'Admiral #16' --resume abc", body)
+        self.assertIn(" claude -n 'Admiral #16' --remote-control 'Admiral #16' --resume abc", body)
         body = move.resume_body("/p", "/seat", "abc", remote_control=True)
-        self.assertIn("exec claude --remote-control --resume abc", body)
+        self.assertIn(" claude --remote-control --resume abc", body)
 
     def test_name_is_one_safe_line(self):
         self.assertEqual(move.clean_name("a\nb\x07c  d"), "a b c d")
@@ -549,6 +549,16 @@ class Resume(unittest.TestCase):
         self.assertTrue(move.wants_remote_control(1))
         move.ps = lambda pid, f: "claude --resume x --remote-control-session-name-prefix h"
         self.assertFalse(move.wants_remote_control(1))
+
+    def test_resume_answers_the_account_copy_box_unless_turned_off(self):
+        old = move.read_config
+        try:
+            move.read_config = lambda: {}
+            self.assertRegex(move.resume_body("/p", "/t", "s1"), r"exec python3 -I '?[^ ]*autocopy\.py'? claude ")
+            move.read_config = lambda: {"auto_copy": "false"}
+            self.assertIn("exec claude --remote-control --resume s1", move.resume_body("/p", "/t", "s1"))
+        finally:
+            move.read_config = old
 
     def test_every_resume_line_carries_remote_control(self):
         old = move.read_config

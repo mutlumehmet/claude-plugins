@@ -28,7 +28,7 @@ It also holds one small mod: the part of a move that has to happen inside Claude
 
 A session never runs in two places: the window opens only after the old process is gone.
 
-A session resumed through Claude Code's "Copy to <account> and continue" box comes back with no Remote Control link and a "(Branch N)" name. `after-move` runs `move.py relink`, which asks the mod (file `moves/<id8>.rc`) to run `/rename <name>` and `/remote-control <name>` in that session once the turn ends; both run from a mod with no prompt (measured on 2.1.340: the pid record gets `bridgeSessionId` and the name). The mod reads the session id on every check, since a copy changes it without a new start.
+Claude Code asks "This session belongs to another account" at the first message after a resume on another seat (every seat is its own organization). The resume line runs `claude` through `autocopy.py`, which answers that box once, in the first ten minutes: "Copy to <account> and continue", then "Continue" (Mehmet, 9 Dec 2026). Everything else passes straight through. Config `auto_copy: false` leaves the box to the person. A session resumed through Claude Code's "Copy to <account> and continue" box comes back with no Remote Control link and a "(Branch N)" name. `after-move` runs `move.py relink`, which asks the mod (file `moves/<id8>.rc`) to run `/rename <name>` and `/remote-control <name>` in that session once the turn ends; both run from a mod with no prompt (measured on 2.1.340: the pid record gets `bridgeSessionId` and the name). The mod reads the session id on every check, since a copy changes it without a new start.
 
 ## Moving a whole account: `move-all`
 
