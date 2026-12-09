@@ -353,6 +353,13 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     # The resume opens on another seat, so Claude Code asks "This session belongs to another account"
     # at the first message; autocopy.py answers "Copy to <account> and continue" (Mehmet, 9 Dec
     # 2026). Config `auto_copy: false` leaves the box to the person.
+    # Claude Code 2.1.339 added CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: with it the box never shows and the
+    # session keeps its id, name and Remote Control (measured 9 Dec 2026 on a throwaway moved from
+    # workf to workg). Set here so every move gets it even on a seat whose settings lack it; config
+    # `account_dialog: true` leaves the box on. autocopy.py stays one release as the fallback for a
+    # Claude Code without the switch (with it, autocopy never sees a box).
+    if str(read_config().get("account_dialog", "false")).lower() in off:
+        env += " && export CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1"
     run = "claude"
     if str(read_config().get("auto_copy", "true")).lower() not in off:
         run = f"python3 -I {shlex.quote(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'autocopy.py'))} claude"
@@ -1312,6 +1319,13 @@ def relink(cfg_dir=None):
         print(f"Linked and named: Remote Control on, name {cur!r}. Nothing to do.")
         return 0
     sid = rec["sessionId"]
+    if (MOVES / f"{sid}.md").exists() or (MOVES / f"{sid}.done.md").exists():
+        # The move kept this session's id (no copy: CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG): the resume
+        # line's -n named it, so no rename; Remote Control is still asked for if it is not linked.
+        rename = False
+        if not rc:
+            print(f"Same session id as the move note (not a copy), linked, name {cur!r}. Nothing to do.")
+            return 0
     MOVES.mkdir(parents=True, exist_ok=True)
     (MOVES / f"{sid[:8]}.rc").write_text(json.dumps({"sessionId": sid, "name": name, "rename": rename,
                                                      "remoteControl": rc}) + "\n")
