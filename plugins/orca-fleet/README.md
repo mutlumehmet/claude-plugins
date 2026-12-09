@@ -86,7 +86,7 @@ Sessions talk with SendMessage. [`orca-peers`](../orca-peers) finds their addres
 | `crons.status`, `crons.nudge` | The orchestrator's crons: a full five-field cron (`"27 */2 * * *"`) or, as before, the minute field (`"13,43"`, hourly). `nudge` is optional: absent or `null` means no nudge cron, since the status round ends with the nudge round. `scripts/cron_lines.py` builds the lines every role creates. Recommended: `{"status": "<min> */2 * * *"}` with no nudge | No | status `13,43`, no nudge |
 | `handover.prepare`, `handover.start` | Context percent for writing the note and for starting the successor | No | `70` and `85` |
 | `checkers.testAccounts` | Where checkers sign in, and with what | No | |
-| `checkers.setupTooling` | Path in the repo of the re-runnable setup tooling (accounts, roles, sign-ins) that the system-first check tells sessions to extend; a missing file reads as not built yet | No | |
+| `checkers.setupTooling` | Path (in the repo, absolute or under `~` for tooling in another checkout), or a map from a name to such a path, of the re-runnable setup tooling (accounts, roles, sign-ins) that the system-first check tells sessions to extend; a missing file reads as not built yet | No | |
 | `fleets` | Several fleets: `{ "<id>": { "label", "files": {"orders"}, "crons" } }`; each entry lays its values over the top-level ones | No | one fleet |
 | `defaultFleet` | The fleet of sessions that recorded none (lanes started before the project had fleets) | No | none: such sessions are asked |
 | `files.stateDir` | Where each role's state file lives (see State file below) | No | `<handoffDir>/state` |

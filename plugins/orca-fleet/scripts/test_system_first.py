@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for system_first.py and its place in stop_checks.py."""
 
+import json
 import os
 import sys
 import tempfile
@@ -109,6 +110,42 @@ class InStop(unittest.TestCase):
         with mock.patch("session_record.load", lambda sid: {"role": "lane", "stateFile": "x"}):
             self.assertIsNone(sf.on_box({"session_id": "x", "tool_input": {"questions": [
                 {"question": "Can you add the role?", "options": []}]}}))
+
+
+class Tooling(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / ".claude").mkdir()
+        (self.root / "tools").mkdir()
+        (self.root / "tools" / "seed.sh").write_text("#!/bin/sh\n")
+        self.other = self.root / "elsewhere" / "seed-accounts.mts"
+        self.other.parent.mkdir()
+        self.other.write_text("")
+        self.p = mock.patch("session_record.project_root", lambda cwd: self.root)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        self.tmp.cleanup()
+
+    def cfg(self, val):
+        (self.root / ".claude" / "orca-strator.json").write_text(json.dumps({"checkers": {"setupTooling": val}}))
+
+    def test_string_path(self):
+        self.cfg("tools/seed.sh")
+        self.assertEqual(sf._tooling("."), "tools/seed.sh")
+        self.cfg("tools/missing.sh")
+        self.assertIsNone(sf._tooling("."))
+
+    def test_map_with_absolute_and_missing_entries(self):
+        self.cfg({"demoCheckerAccounts": str(self.other), "notYet": "tools/missing.sh"})
+        self.assertEqual(sf._tooling("."), f"demoCheckerAccounts ({self.other})")
+
+    def test_bad_shapes_read_as_none(self):
+        for val in ([1, 2], 5, {"a": 3}):
+            self.cfg(val)
+            self.assertIsNone(sf._tooling("."), val)
 
 
 if __name__ == "__main__":
