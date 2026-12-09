@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Tests for lane_load.py. Run: python3 -I plugins/orca-fleet/scripts/test_lane_load.py (no network)."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import lane_load as ll  # noqa: E402
+
+SHA_A = "abc1234def5678abc1234def5678abc1234def56"
+SHA_B = "0f1e2d3c4b5a69780f1e2d3c4b5a69780f1e2d3c"
+
+
+class FakeGit:
+    def __init__(self, heads=(), changed=None, commits=()):
+        self._heads, self._changed, self._commits = list(heads), dict(changed or {}), set(commits)
+
+    def heads(self):
+        return [("f" * 40, "main")] + self._heads
+
+    def changed(self, sha):
+        return self._changed.get(sha, [])
+
+    def has_commit(self, sha):
+        return any(c.startswith(sha) for c in self._commits)
+
+
+def project(orders, states=None, cfg=None):
+    d = tempfile.mkdtemp()
+    root = Path(d)
+    (root / ".claude").mkdir()
+    config = {"files": {"orders": "notes/orders.md", "handoffDir": "notes"}}
+    config.update(cfg or {})
+    (root / ".claude" / "orca-strator.json").write_text(json.dumps(config))
+    (root / "notes" / "state").mkdir(parents=True)
+    (root / "notes" / "orders.md").write_text("# Orders\n\n" + orders)
+    for name, rows in (states or {}).items():
+        slug = name.lower().replace(" ", "-")
+        (root / "notes" / "state" / f"{slug}.md").write_text(
+            f"# State: {name}\n\n## Work in flight\n" + "".join(f"- {r}\n" for r in rows) + "\n## Drafts not sent\n")
+    return root, config
+
+
+def run(root, cfg, git, claims=None, now=None):
+    return ll.analyse(cfg, root, git, claims, now=now)
+
+
+class LaneLoad(unittest.TestCase):
+    def test_over_cap(self):
+        root, cfg = project("- IT-13 a | lane: Lane 38 | files: app/a.ts\n"
+                            "- IT-14 b | lane: Lane 38 | files: app/b.ts\n"
+                            "- IT-15 c | lane: Lane 38 | files: app/c.ts\n",
+                            {"Lane 38": ["IT-13 started 10:00, branch lane/IT-13-a " + SHA_A[:9]]})
+        git = FakeGit([(SHA_A, "lane/IT-13-a")])
+        lines, action = run(root, cfg, git)
+        self.assertTrue(action)
+        self.assertIn("OVER CAP Lane 38: 2 queued (cap 1): IT-14, IT-15", "\n".join(lines))
+        cfg["maxQueuedBuildsPerLane"] = 2
+        lines, action = run(root, cfg, git)
+        self.assertFalse(action, lines)
+
+    def test_started_without_receipt(self):
+        root, cfg = project("- IT-20 x | lane: Lane 40 | files: app/x.ts\n",
+                            {"Lane 40": ["IT-20 started 11:00, building the export"]})
+        lines, action = run(root, cfg, FakeGit())
+        self.assertTrue(action)
+        self.assertIn("NO RECEIPT Lane 40 IT-20", "\n".join(lines))
+
+    def test_receipt_by_remote_branch_with_the_item_id(self):
+        root, cfg = project("- IT-20 x | lane: Lane 40 | files: app/x.ts\n",
+                            {"Lane 40": ["IT-20 started 11:00, building the export"]})
+        git = FakeGit([(SHA_B, "feature/it-20-export")], {SHA_B: ["app/x.ts"]})
+        lines, action = run(root, cfg, git)
+        self.assertFalse(action, lines)
+        self.assertNotIn("NO RECEIPT", "\n".join(lines))
+        self.assertNotIn("OVERLAP", "\n".join(lines))  # its own branch is not an overlap
+
+    def test_receipt_by_quoted_sha(self):
+        root, cfg = project("- IT-21 y | lane: Lane 41 | files: app/y.ts\n",
+                            {"Lane 41": ["IT-21 started, pushed " + SHA_B[:8]]})
+        git = FakeGit([(SHA_B, "lane41/other-name")])
+        lines, action = run(root, cfg, git)
+        self.assertFalse(action, lines)
+        # a sha known only locally also counts
+        lines, action = run(root, cfg, FakeGit(commits=[SHA_B]))
+        self.assertFalse(action, lines)
+
+    def test_overlap_found_then_decided(self):
+        orders = "- IT-30 z | lane: Lane 42 | files: app/invoices/, lib/csv.ts\n"
+        git = FakeGit([(SHA_A, "lane/IT-9-ledger")], {SHA_A: ["app/invoices/page.tsx", "README.md"]})
+        root, cfg = project(orders)
+        lines, action = run(root, cfg, git)
+        self.assertTrue(action)
+        self.assertIn("OVERLAP IT-30 app/invoices/page.tsx with lane/IT-9-ledger", "\n".join(lines))
+        root, cfg = project("- IT-30 z | lane: Lane 42 | files: app/invoices/ | stack on lane/IT-9-ledger\n")
+        lines, action = run(root, cfg, git)
+        self.assertFalse(action, lines)
+        root, cfg = project("- IT-30 z | lane: Lane 42 | files: app/invoices/ | waits: overlap with lane/IT-9-ledger\n")
+        self.assertFalse(run(root, cfg, git)[1])
+
+    def test_unknown_wait_reason(self):
+        root, cfg = project("- IT-40 a | lane: Lane 43 | files: a.ts | waits: the lane is busy\n"
+                            "- IT-41 b | files: b.ts | waits: single-writer: local-supabase\n"
+                            "- IT-42 c | files: c.ts | waits: single-writer: merge-lock\n"
+                            "- IT-43 d | files: d.ts | waits: hold: switch-over freeze (rules 25 Nov)\n"
+                            "- IT-44 e | files: e.ts | waits: budget\n",
+                            cfg={"singleWriter": [{"name": "local-supabase", "why": "one local stack"}]})
+        lines, action = run(root, cfg, FakeGit())
+        text = "\n".join(lines)
+        self.assertTrue(action)
+        self.assertIn("UNKNOWN WAIT IT-40: waits: the lane is busy", text)
+        for ok in ("IT-41", "IT-42", "IT-43", "IT-44"):
+            self.assertNotIn(f"UNKNOWN WAIT {ok}", text)
+        cfg.pop("singleWriter")
+        self.assertIn("UNKNOWN WAIT IT-41", "\n".join(run(root, cfg, FakeGit())[0]))
+
+    def test_abandoned_claim(self):
+        root, cfg = project("")
+        now = time.time()
+        claims = {"migration": {
+            "0198": {"by": "Lane 3", "at": now - 30 * 3600},                       # abandoned
+            "0199": {"by": "Lane 4", "at": now - 30 * 3600},                       # backed by a branch file
+            "0200": {"by": "Lane 5", "at": now - 2 * 3600},                        # too young
+            "0197": {"by": "Lane 2", "at": now - 40 * 3600, "releasedAt": now},    # released
+        }, "lane": {"38": {"by": "x", "at": now - 99 * 3600}}}
+        git = FakeGit([(SHA_A, "lane/IT-50-cols")], {SHA_A: ["drizzle/migrations/0199_cols.sql"]})
+        lines, action = run(root, cfg, git, claims, now)
+        text = "\n".join(lines)
+        self.assertTrue(action)
+        self.assertIn("ABANDONED CLAIM migration 0198 by Lane 3", text)
+        for v in ("0199", "0200", "0197", " 38 "):
+            self.assertNotIn(f"ABANDONED CLAIM migration {v.strip()}", text)
+        self.assertNotIn("ABANDONED CLAIM lane", text)
+
+    def test_clean_fleet_exits_0(self):
+        """End to end on a temp repo with a local bare origin: real git, no network."""
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t",
+                   GIT_COMMITTER_EMAIL="t@e", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                   ORCA_FLEETS_DIR=tempfile.mkdtemp(), ORCA_FLEETS_TEST_SESSION="t1")
+        g = lambda *a, cwd: subprocess.run(["git", *a], cwd=cwd, env=env, capture_output=True, text=True, check=True)
+        bare = tempfile.mkdtemp()
+        g("init", "--bare", "-q", "-b", "main", bare, cwd=bare)
+        root, cfg = project("- IT-60 a | lane: Lane 44 | files: app/a.ts\n",
+                            {"Lane 44": ["IT-60 started, branch lane/IT-60-a"]})
+        (root / ".gitignore").write_text("")
+        g("init", "-q", "-b", "main", str(root), cwd=str(root))
+        g("add", "-A", cwd=str(root))
+        g("commit", "-q", "-m", "init", cwd=str(root))
+        g("remote", "add", "origin", bare, cwd=str(root))
+        g("push", "-q", "origin", "main", cwd=str(root))
+        g("checkout", "-q", "-b", "lane/IT-60-a", cwd=str(root))
+        (root / "app").mkdir()
+        (root / "app" / "a.ts").write_text("x\n")
+        g("add", "-A", cwd=str(root))
+        g("commit", "-q", "-m", "a", cwd=str(root))
+        g("push", "-q", "origin", "lane/IT-60-a", cwd=str(root))
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "lane_load.py"), "--project", str(root)],
+                           capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Nothing needs action.", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

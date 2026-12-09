@@ -145,5 +145,68 @@ class Hook(unittest.TestCase):
             self.assertEqual(self.run_hook(d, "merged #5129 as ab12cd3"), (0, None))
 
 
+class Receipts(unittest.TestCase):
+    def setUp(self):
+        self.holds = tempfile.mkdtemp()
+        self.patch = mock.patch.object(ib, "RECEIPT_DIR", Path(self.holds))
+        self.patch.start()
+        self.proj = tempfile.mkdtemp()
+        (Path(self.proj) / ".claude").mkdir()
+        (Path(self.proj) / ".claude" / "orca-strator.json").write_text(json.dumps(
+            {"repo": "o/r", "itemLog": {"file": "items.md", "idPattern": "P[0-9]+"}}))
+        (Path(self.proj) / "items.md").write_text(LOG)
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def hook(self, message):
+        data = {"tool_name": "SendMessage", "cwd": self.proj, "tool_input": {"message": message}}
+        return ib.hook_main(json.dumps(data))
+
+    def test_started_without_receipt_held_twice_then_passes(self):
+        msg = "IT-14 started, building the export now"
+        code, why = self.hook(msg)
+        self.assertEqual(code, 2)
+        self.assertIn("IT-14 reported started with no receipt", why)
+        self.assertIn("hold 1 of 2", why)
+        self.assertEqual(self.hook(msg)[0], 2)
+        self.assertEqual(self.hook(msg), (0, None))  # at most two holds per text
+
+    def test_project_id_pattern_counts(self):
+        self.assertEqual(self.hook("on it: P142, plan first")[0], 2)
+
+    def test_receipts_let_it_through(self):
+        for msg in ("IT-14 started, pushed lane/IT-14-export at 4a66b56b4",
+                    "IT-14 started, head 4a66b56",
+                    "P142 started: plan at engagement/lane-712/p142-plan.md",
+                    "building IT-14 on branch feature/s9-14-export"):
+            self.assertEqual(self.hook(msg), (0, None), msg)
+
+    def test_no_false_positives(self):
+        for msg in ("IT-14 not started yet, waiting on the person",
+                    "IT-14 hasn't started",
+                    "The release started at 10:00",          # no item id
+                    "ready to merge #5129, head ab12cd3, SAFE",
+                    "Quoting the lane:\n> IT-14 started\nnothing else",
+                    "IT-14 is queued behind IT-12"):
+            self.assertEqual(self.hook(msg), (0, None), msg)
+
+    def test_stop_check_holds_a_reply_without_receipt(self):
+        import stop_checks
+        with tempfile.TemporaryDirectory() as b:
+            rec = {"role": "lane", "stateFile": "/tmp/x.md"}
+            with mock.patch.object(stop_checks, "BUDGET_DIR", Path(b)), \
+                    mock.patch.object(stop_checks, "_record", return_value=rec), \
+                    mock.patch.object(stop_checks, "CHECKS", (("receipts", stop_checks.check_receipts),)):
+                out = stop_checks.run({"session_id": "s1", "cwd": self.proj,
+                                       "last_assistant_message": "IT-20 started."})
+                self.assertIn("IT-20 reported started with no receipt", out or "")
+                self.assertIsNone(stop_checks.run({"session_id": "s2", "cwd": self.proj,
+                                                   "last_assistant_message": "IT-21 started, branch lane/IT-21-x"}))
+                rec["role"] = "solo"
+                self.assertIsNone(stop_checks.run({"session_id": "s3", "cwd": self.proj,
+                                                   "last_assistant_message": "IT-22 started."}))
+
+
 if __name__ == "__main__":
     unittest.main()

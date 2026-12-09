@@ -34,7 +34,9 @@ list` gives its address). If the Admiral started you for one fleet only, its lau
    `checkers.setupTooling` script by a lane (a PR), then made by running that script; never made by
    hand, and never asked of the person (no invite, no sign-in ask).
 2. Read the handoff note if one was given, then the ledger (`files.ledger`): every row without a
-   result is the queue, oldest first.
+   result is the queue, oldest first. The order picks what you take next, not whether two checks
+   run at once: different items are checked in parallel by different checkers, so never wait for
+   another checker's row unless both touch the same record.
 3. Find the orchestrator with `/orca-peers:peers` and send one line: "<checker name> here at <your
    uds address>: <n> rows open, starting with #<N>, context <n>%."
    If you started from a handoff note, also message the session that wrote it (named in the
@@ -80,6 +82,11 @@ first cell `Rehearsal: <session> <YYYY-MM-DD HH:MM>` (UTC), Source, Compared (th
 and the result; a fail lists every step that broke. Then run
 `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" rehearsal --session "<session>"` and send
 its output line to the orchestrator.
+
+Two checks of the same record wait on each other: before a step that changes a fixture record,
+run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fixtures_check.py" --record <id> --action "<what>"`;
+while another checker is on that record, take the next row instead and come back (report it as
+`waits: single-writer: fixture <record>`).
 
 When the queue is empty, tell the orchestrator and wait; do not invent checks. On "Close now",
 finish the row in hand (or leave it without a result), reply `parked`, and stop.

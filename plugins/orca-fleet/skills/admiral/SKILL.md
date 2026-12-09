@@ -248,7 +248,15 @@ Run `fleets.py list` and `peers --json`. Then:
   refusal and the merge runs without the lock).
 - **Clashes:** two fleets touching the same files, two migrations in flight, a red default branch
   after merges from two fleets. Message both orchestrators with what you saw and a proposed order;
-  settle it, or ask the person when it is a scope call.
+  settle it, or ask the person when it is a scope call. Cross-fleet overlap is found mechanically:
+  run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/lane_load.py" [--checkout <code repo checkout>]`
+  (every fleet at once) and read its OVERLAP lines whose branch belongs to another fleet. Settle
+  each as conduct's Parallel by default says: `stack on <branch>` where stacking works, else
+  `waits: overlap with <branch>` on the later order; tell both orchestrators, who write it on
+  their orders. Two migrations in flight are not a clash by themselves: each holds its claimed
+  number and they build in parallel; merges go in claimed-number order (conduct, The five wait
+  reasons). Its ABANDONED CLAIM lines are yours to free when the claimant's fleet is closed
+  (`fleets.py unclaim <kind> <number> --by "<your name>"`).
 - **Checker pool:** count ledger rows without a result. More than about five per live checker, or a
   row waiting over an hour: start another checker (no upper limit; the person says when the machine
   slows): `successor.py --name "Checker <next letter> · <label>" --reports-to admiral --prompt
@@ -256,7 +264,9 @@ Run `fleets.py list` and `peers --json`. Then:
   `checkers.min` (message "Close now", wait for `parked`, then `fleets.py close`).
 - **Budgets:** CI minutes or spend, account limits (`/orca-quota` if installed). Close to a limit:
   tell the person and propose which fleet pauses; pausing is an Admiral order to that orchestrator
-  ("pause: no new pushes until I say").
+  ("pause: no new pushes until I say"). Work held by a CI budget carries `waits: budget` on its
+  order, so `lane_load.py` and every status line show why it waits; lift the pause in the same
+  orders file when the budget allows.
 - **Yourself** past `handover.prepare`: run `/orca-fleet:hand-over`.
 
 Tell the person at most eight lines, only when something changed or waits on them. Report each

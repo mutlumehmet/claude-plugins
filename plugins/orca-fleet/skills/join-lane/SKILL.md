@@ -170,6 +170,24 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
 
 ## The contract with your reporter
 
+- **Branch names carry the item id:** `<prefix>/<item id>-<slug>` (for example
+  `lane/IT-14-export-button`), so `lane_load.py` can find your work on the remote by its id.
+- **Started means a receipt.** Report a build as started only with a receipt: the pushed branch
+  and its sha, or for plan-first work the plan file path or the validator run. Write the same in
+  your state file's Work in flight row (`<item id> ... | started <UTC time> | <branch> <sha>`). A
+  hook holds a message or reply that says an item is started or building with none of these (at
+  most twice per text). Why: builds reported started with no branch looked the same as stalled
+  ones, and the orchestrator could not tell which to move. If you find your order moved to another
+  lane, stop that item and report what you had (branch, sha, what is done).
+- **Every order carries a `files:` line** (the paths or folders it expects to change). An order
+  without one: ask your reporter for it, or write your best list on the order and say so in your
+  next report. When the work turns out to touch more, add the paths and tell your reporter.
+- **Over cap:** you hold your current build and at most the project's `maxQueuedBuildsPerLane`
+  (default 1) queued behind it. An order that would take you past it gets one answer: "over cap,
+  ask my orchestrator". Never queue it quietly.
+- **Close your claims:** when a PR that carries a claimed number (a migration) merges, or you drop
+  the item, run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" unclaim <kind> <number> --by
+  "<your name>"` in the same turn. An open claim blocks later merges in number order.
 - **Push once per finished change**, not per edit: CI runs per push and costs the whole fleet.
 - **When a PR is ready**, send exactly: `ready to merge #<N>, head <sha>, SAFE` (SAFE meaning the
   project's validation passed on that head), then on the next line the Done when lines this PR

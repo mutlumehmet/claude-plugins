@@ -9,7 +9,7 @@ Written at <percent>% context. Start with `/orca-fleet:join-lane <this file>`.
 <one line, copied from the line this lane runs on: `orchestrator <name>`, `parent "<title>" uds:<address> session:<id>`, or `independent`. Find a current address with peers; it may have moved>
 
 ## Where the work is
-- Worktree: <path>, branch <branch>, head <sha>, pushed: <yes/no>
+- Worktree: <path>, branch <prefix>/<item id>-<slug>, head <sha>, pushed: <yes/no> (the receipt)
 - Open PR: #<n>, CI <green/red/running>, validator <SAFE/not run>
 
 ## Done when
@@ -19,7 +19,9 @@ Written at <percent>% context. Start with `/orca-fleet:join-lane <this file>`.
 <the change being made: what is done, what is left, the exact next step>
 
 ## Queue after this
-1. <next item, with its open-items id>
+At most the project's `maxQueuedBuildsPerLane` (default 1); more goes back to the orchestrator.
+Each item keeps its `files:` line and any `waits:` reason, copied as written on the order.
+1. <next item, with its open-items id> | files: <paths or folders> | waits: <reason, only if it waits>
 
 ## Rules that bind this lane
 <anything beyond the rules file: a migration number taken, a file owned by another lane>

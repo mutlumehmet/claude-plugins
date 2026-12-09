@@ -14,15 +14,17 @@ Checks, in order (the first that fails blocks the stop):
    line or a line starting "Not checked live" (live_claim.py); same roles as offers.
 6. back-links: a reply that reports `merged #N` is held while an item that PR names has no line
    about it in the project's item log (item_backlinks.py); same roles as offers.
-7. local link: a reply with a local address (localhost or 127.0.0.1 with a port) needs the project's
+7. receipts: a reply that says an item is started or being built carries a receipt (a sha, a
+   branch or a plan path; item_backlinks.py, at most two holds per reply text); every fleet role.
+8. local link: a reply with a local address (localhost or 127.0.0.1 with a port) needs the project's
    `preview.open` command run in the last hour (local_link.py); every role, only in a project with
    a fleet config.
-8. freshness Ack: after the freshness hook told the session that a plugin or a rules file changed,
+9. freshness Ack: after the freshness hook told the session that a plugin or a rules file changed,
    the reply carries a line starting "Ack:" naming it (freshness.py); every role.
-9. seats: an Admiral roll-up carries the block of a fresh, unpiped `successor.py --seats --rollup`
+10. seats: an Admiral roll-up carries the block of a fresh, unpiped `successor.py --seats --rollup`
    run whole, and an Order or Reason line for each of its ACTION lines (rollup_check.py); admiral only.
 More checks are added to CHECKS; they share the budget. Order: state, offers, waiting list, system
-first, not live, back-links, local link, freshness Ack, seats.
+first, not live, back-links, receipts, local link, freshness Ack, seats.
 
 Budget: at most MAX_BLOCKS blocks in a row. Claude Code sets `stop_hook_active` on a stop that
 follows a block; a stop without it starts the count again. When the budget is spent the stop goes
@@ -141,6 +143,11 @@ def check_backlinks(data, ctx):
     return item_backlinks.check_reply(data, ctx)
 
 
+def check_receipts(data, ctx):
+    import item_backlinks
+    return item_backlinks.check_reply_receipt(data, ctx)
+
+
 def check_local_link(data, ctx):
     import local_link
     return local_link.check_reply(data, ctx)
@@ -158,7 +165,7 @@ def check_seats(data, ctx):
 
 CHECKS = (("state", check_state), ("offers", check_offers), ("waiting list", check_waiting_list),
           ("system first", check_system_first), ("not live", check_not_live), ("back-links", check_backlinks),
-          ("local link", check_local_link), ("freshness Ack", check_freshness), ("seats", check_seats))
+          ("receipts", check_receipts), ("local link", check_local_link), ("freshness Ack", check_freshness), ("seats", check_seats))
 
 
 def run(data):

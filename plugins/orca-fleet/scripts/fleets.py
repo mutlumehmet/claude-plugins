@@ -30,7 +30,8 @@ Usage:
   fleets.py lock break --by "<name>"                 the Admiral only: drop someone else's lock
   fleets.py claim <resource> <value> --by "<name>" [--fleet <id>]
   fleets.py next <resource> --floor <n> --by "<name>" [--fleet <id>] [--width 4]
-  fleets.py claims [<resource>] [--json]
+  fleets.py claims [<resource>] [--json] [--all]       open claims (--all: released ones too)
+  fleets.py unclaim <resource> <value> --by "<name>"  close a claim: on merge, or when the lane drops the item
   fleets.py close "<session title, id or pid>" --by "<name>" [--fleet <id>]
 
 `register` reads this session's own name, address and id (from reporting.py), so nobody types an
@@ -42,6 +43,10 @@ in a worktree of another repo still uses its project's lock), else the current f
 
 Never pipe `lock take` before `&&` (`lock take ... | tail -1 && merge`): the pipe hides the exit
 code and the merge runs without the lock. Run it on its own and check its exit code.
+
+`unclaim` keeps the row and records `releasedAt`, so the history stays; `claims` and `next` ignore
+released claims. Only the claimant session (by name when the claim recorded no session), the current
+orchestrator of the claim's fleet, or the Admiral may unclaim.
 
 `close` checks the caller: in a project with several fleets only the Admiral, or a registered
 orchestrator closing a session of its own fleet, may close; never this session, the Admiral, a
@@ -652,19 +657,27 @@ def other_locks(d, sid, by):
 
 # ---------- numbered claims ----------
 
+def is_open(c):
+    return isinstance(c, dict) and not c.get("releasedAt")
+
+
+def same_values(bucket, value):
+    return [v for v in bucket if v == value or (v.isdigit() and value.isdigit() and int(v) == int(value))]
+
+
 def cmd_claim(d, a):
     with locked(d):
         data = read(d / "claims.json", {})
         bucket = data.setdefault(a.resource, {})
         value = str(a.value)
-        same = [v for v in bucket if v == value or (v.isdigit() and value.isdigit() and int(v) == int(value))]
-        taken = [v for v in same if bucket[v]["by"] != a.by]
+        same = same_values(bucket, value)
+        taken = [v for v in same if is_open(bucket[v]) and bucket[v]["by"] != a.by]
         if taken:
             print(f"{a.resource} {taken[0]} is taken by {bucket[taken[0]]['by']}.", file=sys.stderr)
             return 1
         for v in same:
             del bucket[v]
-        bucket[value] = {"by": a.by, "fleet": a.fleet, "at": now()}
+        bucket[value] = {"by": a.by, "fleet": a.fleet, "at": now(), "session": (me() or {}).get("sessionId")}
         write(d / "claims.json", data)
     print(f"{a.resource} {value} is yours, {a.by}.")
     return 0
@@ -674,10 +687,12 @@ def cmd_next(d, a):
     with locked(d):
         data = read(d / "claims.json", {})
         bucket = data.setdefault(a.resource, {})
-        used = [int(v) for v in bucket if v.isdigit()]
+        used = [int(v) for v in bucket if v.isdigit() and is_open(bucket[v])]
         n = max([a.floor] + used) + 1
         value = str(n).zfill(a.width) if a.width else str(n)
-        bucket[value] = {"by": a.by, "fleet": a.fleet, "at": now()}
+        for v in same_values(bucket, value):  # a released claim of the same number gives way
+            del bucket[v]
+        bucket[value] = {"by": a.by, "fleet": a.fleet, "at": now(), "session": (me() or {}).get("sessionId")}
         write(d / "claims.json", data)
     print(value)
     return 0
@@ -687,6 +702,8 @@ def cmd_claims(d, a):
     data = read(d / "claims.json", {})
     if a.resource:
         data = {a.resource: data.get(a.resource, {})}
+    if not a.all:
+        data = {res: {v: c for v, c in bucket.items() if is_open(c)} for res, bucket in data.items()}
     if a.json:
         print(json.dumps(data, indent=2))
         return 0
@@ -694,7 +711,34 @@ def cmd_claims(d, a):
         print("No claims.")
     for res, bucket in sorted(data.items()):
         for value, c in sorted(bucket.items()):
-            print(f"  {res:<12} {value:<8} {c['by']}{'  (fleet ' + c['fleet'] + ')' if c.get('fleet') else ''}")
+            print(f"  {res:<12} {value:<8} {c['by']}{'  (fleet ' + c['fleet'] + ')' if c.get('fleet') else ''}"
+                  f"{'  released ' + when(c['releasedAt']) if c.get('releasedAt') else ''}")
+    return 0
+
+
+def cmd_unclaim(d, a):
+    """Close a claim (merged, or the lane dropped the item). Only the claimant session, the current
+    orchestrator of the claim's fleet, or the Admiral. Why: an abandoned claim held later merges in
+    number order back, and nothing could free it."""
+    with locked(d):
+        data = read(d / "claims.json", {})
+        bucket = data.get(a.resource, {})
+        hits = [v for v in same_values(bucket, str(a.value)) if is_open(bucket[v])]
+        if not hits:
+            print(f"No open claim on {a.resource} {a.value}.")
+            return 0
+        c = bucket[hits[0]]
+        sid = (me() or {}).get("sessionId")
+        role, fleet = role_of(read(d / "directory.json", {}), sid)
+        claimant = (c.get("session") == sid) if c.get("session") else c.get("by") == a.by
+        if not (claimant or role == "admiral" or (role == "orchestrator" and c.get("fleet") and fleet == c["fleet"])):
+            print(f"{a.resource} {hits[0]} is claimed by {c['by']}; only that session, the orchestrator of its "
+                  f"fleet or the Admiral may unclaim it.", file=sys.stderr)
+            return 1
+        c["releasedAt"] = now()
+        c["releasedBy"] = a.by
+        write(d / "claims.json", data)
+    print(f"{a.resource} {hits[0]} unclaimed by {a.by}.")
     return 0
 
 
@@ -882,6 +926,12 @@ def main():
     p = sub.add_parser("claims")
     p.add_argument("resource", nargs="?")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--all", action="store_true")
+
+    p = sub.add_parser("unclaim")
+    p.add_argument("resource")
+    p.add_argument("value")
+    p.add_argument("--by", required=True)
 
     p = sub.add_parser("close")
     p.add_argument("target")
@@ -893,7 +943,8 @@ def main():
     d = project_dir(a.root)
     return {"register": cmd_register, "retire": cmd_retire, "list": cmd_list,
             "sleep": cmd_sleep, "wake": lambda d, a: cmd_sleep(d, a, waking=True), "lock": cmd_lock,
-            "park": cmd_park, "unpark": cmd_unpark, "parked": cmd_parked, "claim": cmd_claim, "next": cmd_next, "claims": cmd_claims, "close": cmd_close}[a.cmd](d, a)
+            "park": cmd_park, "unpark": cmd_unpark, "parked": cmd_parked, "claim": cmd_claim, "next": cmd_next, "claims": cmd_claims, "unclaim": cmd_unclaim,
+            "close": cmd_close}[a.cmd](d, a)
 
 
 if __name__ == "__main__":
