@@ -51,8 +51,9 @@ It is off until a project lists its files, in `.claude/shared-file-guard.json` a
   with `HEAD` and refuses when it loses more than `maxLines` lines or more than `maxPercent` percent,
   whichever is smaller. A deleted listed file counts as 0 lines. Unlisted files are never checked.
 - It sees what the commit will carry: the index, plus the working copy of files the same command
-  stages on the way (`git add <path> && git commit`, `git commit -a`, `git commit <path>`). It
-  follows `cd <dir> &&` and `git -C <dir>`.
+  stages on the way (`git add <path> && git commit`, a glob such as `git add notes/*.md`,
+  `git commit -a`, `git commit <path>`). It follows `cd <dir> &&`, `git -C <dir>`, a `( ... )`
+  subshell, and `env`, `command` or `VAR=value` before `git`.
 - The refusal names each file with both line counts and says how to restore it.
 - An intended shrink: put `SHARED_FILE_SHRINK_OK=<path>` before `git commit` in the same command
   (comma separated for several; relative to the repo root, or absolute). Only the files named pass.
@@ -84,6 +85,10 @@ Settings are asked for at install, or later with `/plugin configure shared-file-
 - It compares date and size, not a hash.
 - The shrink check reads the command line, so a commit run inside a script, or a path staged by a
   script before the commit, is only seen through the index.
+- Merges, rebases and cherry-picks that commit on their own are not checked.
+- On a short file the percent limit is small (a 15 line file may lose 1 line), so ordinary trims of
+  short listed files can need the override; raise `maxPercent` or list fewer short files if that
+  happens often.
 - It checks then writes, it does not lock. Two sessions that pass the check within the same few
   milliseconds can still overwrite each other. A hook runs before the command, not around it, so it
   cannot hold a lock while the shell writes.

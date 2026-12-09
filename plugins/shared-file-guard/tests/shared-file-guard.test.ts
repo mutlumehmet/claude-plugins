@@ -269,3 +269,26 @@ test('unlisted files, repos with no config, and commands that do not commit are 
   repo.config = undefined
   expect(await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })).toEqual({ result: 'ok' })
 })
+
+test('a shell glob in git add, a quoted assignment, a subshell and env or command before git are all seen', async ($, on) => {
+  const ran: string[] = []
+  const repo = base()
+  repo.work[L] = lines(2)
+  repoEngine(on, repo, ran)
+  for (const command of [
+    'git add docs/*.md && git commit -m x',
+    'git add docs/ledger-?review.md && git commit -m x',
+    'GIT_AUTHOR_NAME="A B" git commit -am x',
+    '(cd /repo && git commit -am x)',
+    'env X=1 git commit -am x',
+    'command git commit -am x',
+    '/usr/bin/git commit -am x',
+  ]) {
+    const out = await $.tool.call({ tool: 'Bash', command })
+    expect(out.deny).toContain('from 1286 lines to 2')
+  }
+  expect(await $.tool.call({ tool: 'Bash', command: 'git add src/*.ts && git commit -m x' })).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'Bash', command: 'SHARED_FILE_SHRINK_OK="docs/ledger-preview.md" git commit -am x' })).toEqual({ result: 'ok' })
+  expect(await $.tool.call({ tool: 'Bash', command: "SHARED_FILE_SHRINK_OK='/repo/docs/ledger-preview.md' git commit -am x" })).toEqual({ result: 'ok' })
+  expect(ran.length).toBe(3)
+})

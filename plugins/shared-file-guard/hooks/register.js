@@ -228,9 +228,13 @@ export function globToRegExp(glob) {
 // The words of one shell command part, with quotes removed; quoted text stays one word
 export function words(part) {
   const out = []
-  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g
+  // NAME="a b" and NAME='a b' are one word with the quotes removed, as the shell sees them
+  const re = /([A-Za-z_][A-Za-z0-9_]*=)(?:"((?:[^"\\]|\\.)*)"|'([^']*)')|"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g
   let m
-  while ((m = re.exec(part))) out.push({ text: m[1] ?? m[2] ?? m[3], quoted: m[3] === undefined })
+  while ((m = re.exec(part))) {
+    if (m[1]) out.push({ text: m[1] + (m[2] ?? m[3]), quoted: false })
+    else out.push({ text: m[4] ?? m[5] ?? m[6], quoted: m[6] === undefined })
+  }
   return out
 }
 
@@ -240,16 +244,19 @@ const COMMIT_VALUE = new Set(['-m', '--message', '-F', '--file', '-c', '-C', '--
 
 // Parse one command part as a git call: { dir, sub, args, env }, or null when it is not git
 export function parseGit(part) {
-  const w = words(part)
+  // A subshell, (cd dir && git commit), is read as if it were not one
+  const w = words(String(part).trim().replace(/^\(+\s*/, '').replace(/\s*\)+$/, ''))
   const env = {}
   let i = 0
-  while (i < w.length && !w[i].quoted && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[i].text)) {
-    const eq = w[i].text.indexOf('=')
-    env[w[i].text.slice(0, eq)] = w[i].text.slice(eq + 1)
-    i++
+  for (;;) {
+    if (i < w.length && !w[i].quoted && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[i].text)) {
+      const eq = w[i].text.indexOf('=')
+      env[w[i].text.slice(0, eq)] = w[i].text.slice(eq + 1)
+      i++
+    } else if (i < w.length && ['env', 'command', 'exec', 'nice', 'time'].includes(w[i].text)) i++
+    else break
   }
-  // An assignment whose value was quoted (SHARED_FILE_SHRINK_OK="a b") arrives as one word too
-  if (i >= w.length || w[i].text !== 'git') return null
+  if (i >= w.length || !/(^|\/)git$/.test(w[i].text)) return null
   i++
   let dir = null
   while (i < w.length && w[i].text.startsWith('-')) {
@@ -318,7 +325,7 @@ async function shrinkProblems($, command) {
     // Variables set earlier in the same command (export X=1 && git commit, or X=1; git commit)
     const shellEnv = {}
     for (const part of parts) {
-      const w = words(part)
+      const w = words(String(part).trim().replace(/^\(+\s*/, ''))
       const assigns = w[0]?.text === 'export' ? w.slice(1) : w
       if (assigns.length && assigns.every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x.text))) {
         for (const x of assigns) shellEnv[x.text.slice(0, x.text.indexOf('='))] = x.text.slice(x.text.indexOf('=') + 1)
@@ -373,8 +380,16 @@ async function checkCommit($, dir, env, staged, stageAll) {
   // command stages it on the way (git add ... && git commit, git commit -a, git commit <path>)
   const fromIndex = ((await git($, top, ['diff', '--cached', '--name-only', '--no-renames', 'HEAD'])) ?? '').split('\n').filter(Boolean)
   const fromWork = ((await git($, top, ['diff', '--name-only', '--no-renames', 'HEAD'])) ?? '').split('\n').filter(Boolean)
+  // A staged path may be a shell glob (git add state/*.md): the hook sees it before the shell
+  // expands it, so it is matched as a glob against the file and each folder above it
   const inStaged = (rel) => stageAll || staged.some((s) => {
     const abs = top + '/' + rel
+    if (/[*?[]/.test(s)) {
+      if (!s.startsWith(top + '/')) return false
+      const re = globToRegExp(s.slice(top.length + 1).replace(/\[[^\]]*\]/g, '?'))
+      const steps = rel.split('/')
+      return steps.some((_, k) => re.test(steps.slice(0, k + 1).join('/')))
+    }
     return abs === s || abs.startsWith(s.replace(/\/$/, '') + '/')
   })
   const candidates = new Map()
