@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
 """Stop check for the Admiral's roll-up: the seat block must be fresh, whole and acted on.
 
-Run by stop_checks.py (check "seats") for a session whose role is `admiral`, on a reply that is a
-roll-up (it carries a `SEATS <n> <hash>` line, or says "roll-up" or "rollup" in its first 300
-characters). It blocks unless:
+Run by stop_checks.py (check "seats") for a session whose role is `admiral`. A reply is a roll-up
+when the turn was started by the roll-up prompt (`admiral rollup`, as the cron sends it) or the
+reply carries a `SEATS <n> <hash>` line. It blocks unless:
 
 1. Fresh and unfiltered: this session ran `successor.py --seats --rollup` in the last
-   FRESH_SECONDS (by the tool call's own timestamp), and that command was not piped (`|`) into
-   anything (grep, cut, head, tail, awk, sed ...). The block's output is taken from that call.
+   FRESH_SECONDS (by the tool call's own timestamp) as a plain command: an optional `cd <dir> &&`
+   in front, nothing after it but its own flags (no `|`, `;`, `&&`, `>` or `<(`). The block is taken
+   from that call's output, and its header hash must match the sha1 of the lines under it, so a
+   block cut down by any route fails.
 2. Whole: the reply holds every line of that block, from `SEATS <n> <hash>` to `END SEATS <hash>`,
    unchanged (leading list marks and spaces ignored).
-3. Acted on: every ACTION line other than `ACTION none` has, below the block, a line starting
-   "Order" or "Reason" that names its account (the id or the label) or, for a session line, the
-   session; for a STALE line, a line that says "stale".
+3. Acted on: every ACTION line other than `ACTION none` has, below the block, its own line starting
+   "Order" or "Reason" that names its account (the id or the label, as a whole word) or, for a
+   session line, the session; for a STALE line, a line that says "stale". One line answers one
+   ACTION line.
 
 Why: on 8 and 9 Dec 2026 the Admiral's roll-ups narrowed the seat command with grep and cut until
 the MOVE suffixes vanished, and four accounts sat past the weekly move line with nobody moved.
 
-Fails open: anything it cannot read lets the reply through. The block budget is stop_checks.py's.
+Fails open: a transcript it cannot read lets the reply through. The block budget is stop_checks.py's.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -32,10 +36,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 FRESH_SECONDS = 15 * 60
 TAIL_BYTES = 8 * 1024 * 1024
-ROLLUP_WORD = re.compile(r"\broll-?up\b", re.I)
-HEAD = re.compile(r"^SEATS (\d+) (\S+)", re.M)
-CMD = re.compile(r"successor\.py\S*\s+--seats\b[^|;&]*--rollup|successor\.py\S*\s+--rollup\b")
+HEAD = re.compile(r"^SEATS (\d+) ([0-9a-f]{8})\b", re.M)
+INVOKE = re.compile(r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S*python3?\S*\s+(?:-I\s+)?)?\S*successor\.py[\"']?\s+--seats\b(?P<rest>.*)$",
+                    re.S)
 ORDER_LINE = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?(order|reason)\b", re.I)
+ROLLUP_PROMPT = re.compile(r"admiral\s+rollup\b", re.I)
 
 
 def _epoch(iso):
@@ -53,66 +58,82 @@ def _text(content):
     return ""
 
 
-def piped(command):
-    """True when the part of the command from successor.py on feeds a pipe."""
-    i = command.find("successor.py")
-    rest = command[i:] if i >= 0 else command
-    return bool(re.search(r"(?<!\|)\|(?!\|)", rest))
+def plain_run(command):
+    """True for a plain `successor.py --seats ... --rollup` call: nothing chained, piped or redirected."""
+    m = INVOKE.match(command or "")
+    if not m:
+        return False
+    rest = m.group("rest")
+    if "--rollup" not in rest.split():
+        return False
+    return not re.search(r"[|;&<>`$]|\n", rest)
 
 
-def last_run(transcript_path, now=None, fresh=FRESH_SECONDS):
-    """(command, output, at) of the newest `--seats --rollup` Bash call in the transcript tail, or None."""
+def _tail(path):
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        if size > TAIL_BYTES:
+            f.seek(size - TAIL_BYTES)
+            f.readline()
+        return f.read().decode("utf-8", errors="replace")
+
+
+def read_turn(transcript_path, now=None, fresh=FRESH_SECONDS):
+    """(runs, prompt) or None when the transcript cannot be read. runs: [(command, output, at)] of
+    every Bash call naming successor.py with --seats in the last `fresh` seconds, newest last;
+    prompt: the text of the last user prompt (not a tool result)."""
     if not transcript_path:
         return None
     try:
-        size = os.path.getsize(transcript_path)
-        with open(transcript_path, "rb") as f:
-            if size > TAIL_BYTES:
-                f.seek(size - TAIL_BYTES)
-                f.readline()
-            raw = f.read()
+        raw = _tail(transcript_path)
     except OSError:
         return None
-    calls, results = {}, {}
-    for line in raw.decode("utf-8", errors="replace").splitlines():
-        if "tool_use" not in line and "tool_result" not in line:
-            continue
+    calls, results, prompt = {}, {}, ""
+    for line in raw.splitlines():
         try:
             d = json.loads(line)
         except ValueError:
             continue
         if not isinstance(d, dict) or d.get("isSidechain"):
             continue
-        for c in (d.get("message") or {}).get("content") or []:
+        content = (d.get("message") or {}).get("content")
+        if d.get("type") == "user":
+            if isinstance(content, str):
+                prompt = content
+            elif isinstance(content, list) and not any(isinstance(c, dict) and c.get("type") == "tool_result"
+                                                       for c in content):
+                prompt = _text(content)
+        for c in content if isinstance(content, list) else []:
             if not isinstance(c, dict):
                 continue
             if c.get("type") == "tool_use" and c.get("name") == "Bash":
                 cmd = (c.get("input") or {}).get("command") or ""
-                if CMD.search(cmd):
+                if "successor.py" in cmd and "--seats" in cmd:
                     calls[c.get("id")] = (cmd, _epoch(d.get("timestamp")))
             elif c.get("type") == "tool_result" and c.get("tool_use_id") in calls:
                 results[c["tool_use_id"]] = _text(c.get("content"))
     now = now or time.time()
-    best = None
-    for tid, (cmd, at) in calls.items():
-        if at is None or now - at > fresh:
-            continue
-        if best is None or at > best[2]:
-            best = (cmd, results.get(tid, ""), at)
-    return best
+    runs = sorted(((cmd, results.get(tid, ""), at) for tid, (cmd, at) in calls.items()
+                   if at is not None and now - at <= fresh), key=lambda r: r[2])
+    return runs, prompt
 
 
 def block_of(output):
-    """The lines from `SEATS <n> <hash>` to `END SEATS <hash>`, or []."""
-    lines = output.splitlines()
+    """The lines from `SEATS <n> <hash>` to `END SEATS <hash>` when the hash matches the lines under
+    the header, else []."""
+    lines = [l.strip() for l in output.splitlines()]
     for i, l in enumerate(lines):
-        m = HEAD.match(l.strip())
-        if m:
-            end = f"END SEATS {m.group(2)}"
-            for j in range(i + 1, len(lines)):
-                if lines[j].strip() == end:
-                    return [x.strip() for x in lines[i:j + 1]]
+        m = HEAD.match(l)
+        if not m:
+            continue
+        end = f"END SEATS {m.group(2)}"
+        if end not in lines[i + 1:]:
             return []
+        j = lines.index(end, i + 1)
+        body = lines[i + 1:j]
+        if hashlib.sha1("\n".join(body).encode()).hexdigest()[:8] != m.group(2):
+            return []
+        return lines[i:j + 1]
     return []
 
 
@@ -133,51 +154,57 @@ def keys_of(action):
         return ["seat", "quota"]
     if kind == "STALE PLUGIN":
         return [who] if who else ["stale"]
-    out = [who] if who else []
     p = re.match(r"(.+?) \((.+)\)$", who)
     if p:
-        out = [p.group(1), p.group(2)]
-    return out or ["action"]
+        return [p.group(1), p.group(2)]
+    return [who] if who else ["action"]
 
 
-def check(reply, run, now=None):
-    """None, or the reason the roll-up fails."""
+def _names(line, key):
+    return re.search(r"(?<![\w-])" + re.escape(key.lower()) + r"(?![\w-])", line) is not None
+
+
+def check(reply, run):
+    """None, or the reason the roll-up fails. `run` is (command, output, at) or None."""
     if run is None:
-        return ("Roll-up without a fresh seat block: run `successor.py --seats --rollup` (no pipe, nothing "
-                "filtered) in this turn and paste its block whole, from SEATS to END SEATS.")
+        return ("Roll-up without a fresh seat block: run `successor.py --seats --rollup` as a plain command "
+                "(nothing piped, chained or redirected) in this turn and paste its block whole, from SEATS to END SEATS.")
     cmd, output, _ = run
-    if piped(cmd):
-        return (f"Roll-up from filtered seat output (`{cmd[:120]}` feeds a pipe): run `successor.py --seats "
-                "--rollup` with nothing after it and paste the block whole.")
+    if not plain_run(cmd):
+        return (f"Roll-up from filtered seat output (`{cmd[:120]}` is not a plain `successor.py --seats --rollup` "
+                "call): run it with nothing piped, chained or redirected, and paste the block whole.")
     block = block_of(output)
     if not block:
-        return ("The last `--seats --rollup` run printed no complete block (SEATS ... END SEATS): run it again "
-                "and paste the block whole.")
+        return ("The last `--seats --rollup` run printed no complete block (SEATS ... END SEATS, hash matching): "
+                "run it again and paste the block whole.")
     have = {_norm(l) for l in reply.splitlines()}
     missing = [l for l in block if _norm(l) not in have]
     if missing:
         return (f"The seat block is not whole in the reply: {len(missing)} line(s) missing or changed, first: "
                 f"'{missing[0][:160]}'. Paste it unchanged, every line from '{block[0]}' to '{block[-1]}'.")
-    tail = reply[reply.find(block[-1]) + len(block[-1]):] if block[-1] in reply else reply
-    orders = [l.lower() for l in tail.splitlines() if ORDER_LINE.match(l)]
-    unanswered = []
+    lines = reply.splitlines()
+    last = max(i for i, l in enumerate(lines) if _norm(l) == block[-1])
+    orders = [l.lower() for l in lines[last + 1:] if ORDER_LINE.match(l)]
+    used, unanswered = set(), []
     for a in block:
         if not a.startswith("ACTION ") or a == "ACTION none":
             continue
         keys = [k.lower() for k in keys_of(a) if k]
-        if not any(any(k in o for k in keys) for o in orders):
+        hit = next((i for i, o in enumerate(orders) if i not in used and any(_names(o, k) for k in keys)), None)
+        if hit is None:
             unanswered.append(a)
+        else:
+            used.add(hit)
     if unanswered:
         return (f"{len(unanswered)} ACTION line(s) with no order or reason, first: '{unanswered[0][:160]}'. Below "
                 "the block, give each ACTION its own line starting 'Order' (the move you sent, to whom) or "
-                "'Reason' (why not now), naming its account or session.")
+                "'Reason' (why not now), naming its account or session as a whole word.")
     return None
 
 
-def is_rollup(reply):
-    """A roll-up: it carries a seat block header, or says roll-up in its opening (first 300 characters).
-    A passing mention later in an ordinary reply does not count."""
-    return bool(HEAD.search(reply) or ROLLUP_WORD.search(reply[:300]))
+def is_rollup(reply, prompt):
+    """A roll-up turn: started by the roll-up prompt, or a reply that carries a seat block header."""
+    return bool(ROLLUP_PROMPT.search(prompt or "") or HEAD.search(reply or ""))
 
 
 def check_reply(data, ctx):
@@ -187,6 +214,10 @@ def check_reply(data, ctx):
     if role != "admiral":
         return None
     reply = ctx["reply"]()
-    if not reply.strip() or not is_rollup(reply):
+    turn = read_turn(data.get("transcript_path"))
+    if turn is None:
+        return None  # fail open: nothing to measure against
+    runs, prompt = turn
+    if not reply.strip() or not is_rollup(reply, prompt):
         return None
-    return check(reply, last_run(data.get("transcript_path")))
+    return check(reply, runs[-1] if runs else None)
