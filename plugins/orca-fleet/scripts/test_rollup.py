@@ -231,13 +231,20 @@ class Check(unittest.TestCase):
 
     def test_seat_summary_counts_as_rollup(self):
         self.assertTrue(rc.is_rollup("Seats: worke 17% 7d, workc 75% 5h 8%, work 91", "how are the fleets?"))
+        self.assertTrue(rc.is_rollup("- **Seats:** work 91, workb 81, workd 90", "hi"))
         self.assertFalse(rc.is_rollup("CI at 40% done, 2 of 5 lanes", "status?"))
+        self.assertFalse(rc.is_rollup("it squeezes 8 seats into one line: `it 5h 0% · week 0%`", "is it working?"))
+        self.assertFalse(rc.is_rollup("Usage is now spread across the new seats: it at 1%, tech at 0%", "ok"))
 
     def test_is_rollup(self):
         self.assertTrue(rc.is_rollup("Fleets quiet.", "/orca-fleet:admiral rollup"))
         self.assertTrue(rc.is_rollup("x\n" * 200 + "SEATS 3 abcd1234", "hi"))
         self.assertFalse(rc.is_rollup("I will fold that into the next roll-up at 11:28.", "what about P12?"))
         self.assertTrue(rc.is_rollup("Fleets quiet.", "full roll-up please"))
+        self.assertTrue(rc.is_rollup("Fleets quiet.", "admiral rollup"))
+        self.assertFalse(rc.is_rollup("Here is what each job does.", "- Admiral (me): roll-up every 2 hours at :28."))
+        self.assertFalse(rc.is_rollup("Done.", "5. Admiral roll-up: leave at every 2 hours. (YES"))
+        self.assertFalse(rc.is_rollup("Done.", "on the jobs here what are your saving suggestions\nroll-up every 2h"))
 
     def test_only_admiral_and_fail_open(self):
         ctx = {"record": {"role": "orchestrator"}, "reply": lambda: "SEATS 3 abcd1234"}
