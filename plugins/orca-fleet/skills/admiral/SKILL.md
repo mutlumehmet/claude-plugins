@@ -148,7 +148,7 @@ Run `fleets.py list` and `peers --json`. Then:
   ACTION line its own line starting `Order` (the move you sent, to which orchestrator) or `Reason`
   (why not now), naming its account or session. A Stop check (`rollup_check.py`) refuses a roll-up
   turn without a block from a fresh, plain run in the last 15 minutes (nothing piped, chained or
-  redirected; the header hash must match), with a line of it missing or changed, or with an ACTION
+  redirected, no `--fleet`; the header hash must match), with a line of it missing or changed, or with an ACTION
   line that has no Order or Reason line of its own naming its account. `STALE SKILL` means this session still runs
   older skill text than the installed plugin (a running session keeps the text it loaded, while the
   script is always the newest copy): read the SKILL.md it names before acting on anything else. Account names are the ids the seat table prints (from the accounts file; a labelled
@@ -169,7 +169,7 @@ Run `fleets.py list` and `peers --json`. Then:
   full account); only an idle session with no crons may stay, and only by sleeping (a whole idle
   fleet: its orchestrator runs `conduct sleep`). Check it in every roll-up and tell the person after each move.
 - **Orchestrators per account:** at most `seats.maxOrchestratorsPerAccount` (default 3) on one
-  account; the block's `ORCHESTRATORS` line names the ones over it. Move the extra ones (sleeping
+  account; the block's `ORCHESTRATORS` line names which ones move (sleeping ones first) and which stay. Move the extra ones (sleeping
   ones first, through a seat move or their next handover) to a placeable account with room.
   Why: a session that hits the weekly limit mid-work cannot move itself.
 - **5-hour window filling.** `successor.py --seats` forecasts this for you: it keeps each account's

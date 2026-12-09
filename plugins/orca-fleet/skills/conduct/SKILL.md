@@ -661,7 +661,7 @@ after it (no grep, cut, head or tail). For every `MOVE`, `PAST WEEKLY STOP` or `
 names one of your own sessions, move that lane off the account in this round: an early handover
 (`/orca-fleet:hand-over start` onto a placeable account) or a seat move (`/orca-move:switch
 <account>`) at its next quiet point, sessions with crons first; you included, when your own name is
-there. An `ORCHESTRATORS` line naming you means move yourself at your next quiet point. Report each
+there. An `ORCHESTRATORS` line that names you after "move these" means move yourself at your next quiet point; a name after "stay" stays. Report each
 move, or why it waits, in the status line. Why: until 9 Dec 2026 orchestrators read seats only when
 placing a new lane, so four accounts sat past the weekly move line with their lanes still on them.
 
