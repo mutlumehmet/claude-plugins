@@ -722,18 +722,19 @@ def rollup_block(rows, notes, live, weekly_stop, move_at, max_orch, stale=None, 
         acct, shown = r.get("account"), shown_name(r)
         sessions = live.get(acct, [])
         seven = r.get("seven")
-        if r.get("move"):
+        past = isinstance(seven, (int, float)) and seven >= weekly_stop
+        if r.get("move") and sessions:
             actions.append(f"ACTION MOVE {shown}: 7d {_pct(seven)} at or over {move_at}%: move every live session "
                            f"off it, sessions with crons first: {_names(sessions, fleet)}")
-        elif isinstance(seven, (int, float)) and seven >= weekly_stop and sessions:
+        elif past and sessions:
             actions.append(f"ACTION PAST WEEKLY STOP {shown}: 7d {_pct(seven)} at or over {weekly_stop}%: start "
                            f"nothing here; move these at their next quiet point or say why not: {_names(sessions, fleet)}")
         if acct in notes:
             actions.append(f"ACTION FILLING {shown}: {notes[acct].split(': ', 1)[-1]}")
         orch = [s for s in sessions if s.get("role") == "orchestrator"]
-        if len(orch) > max_orch:
+        if len(orch) > max_orch and not past and not r.get("move"):  # past the stop, every session moves anyway
             # Which ones move is decided here, so each orchestrator can tell whether it is named:
-            # sleeping ones first (marked with the sleep sign), then the newest by name order.
+            # sleeping ones move first (marked with the sleep sign); the first awake ones by name stay.
             asleep = [s for s in orch if names.SLEEP in s["name"]]
             awake = [s for s in orch if s not in asleep]
             stay = sorted(awake, key=lambda s: s["name"])[:max_orch] if len(awake) >= max_orch else \

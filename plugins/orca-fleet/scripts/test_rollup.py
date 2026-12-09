@@ -24,9 +24,11 @@ LIVE = {
           {"name": "Lane x 1 · build", "role": "lane", "fleet": "x", "version": "0.5.46"}],
     "b": [{"name": f"Orchestrator f{i} #1", "role": "orchestrator", "fleet": f"f{i}", "version": None} for i in range(4)],
     "c": [],
+    "d": [{"name": f"Orchestrator g{i} #1", "role": "orchestrator", "fleet": f"g{i}", "version": "0.5.75"} for i in range(4)],
 }
 ROWS = [row("a", 10, 93, False, move=True, label="alex", note="7d at 93%"),
-        row("b", 70, 75, False, note="7d at 75%"), row("c", 5, 5, True)]
+        row("b", 70, 60, False, note="5h at 70%"), row("c", 5, 5, True),
+        row("d", 5, 75, False, note="7d at 75%"), row("e", 0, 95, False, move=True)]
 
 
 class Block(unittest.TestCase):
@@ -38,7 +40,7 @@ class Block(unittest.TestCase):
 
     def test_shape_and_order(self):
         b = self.block()
-        self.assertRegex(b[0], r"^SEATS 3 [0-9a-f]{8}$")
+        self.assertRegex(b[0], r"^SEATS 5 [0-9a-f]{8}$")
         self.assertEqual(b[-1], "END SEATS " + b[0].split()[2])
         kinds = [l.split()[0] for l in b[1:-1]]
         self.assertEqual(kinds, sorted(kinds))  # every ACTION before every SEAT
@@ -49,7 +51,9 @@ class Block(unittest.TestCase):
         text = "\n".join(self.block())
         self.assertIn("ACTION MOVE alex (a): 7d 93% at or over 92%", text)
         self.assertIn("Orchestrator x #1, Lane x 1 · build", text)
-        self.assertIn("ACTION PAST WEEKLY STOP b: 7d 75% at or over 70%", text)
+        self.assertIn("ACTION PAST WEEKLY STOP d: 7d 75% at or over 70%", text)
+        self.assertNotIn("ACTION ORCHESTRATORS d", text)  # past the stop every session moves: no "stay" list
+        self.assertNotIn("ACTION MOVE e", text)  # nobody on it to move
         self.assertIn("ACTION FILLING b: 5h 70%", text)
         self.assertIn("ACTION ORCHESTRATORS b: 4 live, limit 3: move these 1: Orchestrator f3 #1; stay: Orchestrator f0 #1", text)
         self.assertIn("ACTION STALE PLUGIN Lane x 1 · build: orca-fleet 0.5.46 < 0.5.74", text)
@@ -89,7 +93,7 @@ class Check(unittest.TestCase):
         self.block = successor.rollup_block(self.rows, {}, self.live, 70, 92, 3, None, "0.5.74")
         self.output = "\n".join(self.block) + "\n"
         self.orders = ("Order alex: moved Orchestrator x #1 and Lane x 1 to c.\n"
-                       "Reason b: past the weekly stop, sessions idle, move at handover.\n"
+                       "Reason d: past the weekly stop, sessions idle, move at handover.\n"
                        "Order b: Orchestrator f3 #1 moves to c.\n"
                        "Order work: Lane w 3 moves to c at its next quiet point.\n"
                        "Reason Lane x 1 · build: reload asked.\n"
@@ -205,10 +209,35 @@ class Check(unittest.TestCase):
         reply = "\n".join(block) + "\nReason quota: orca-quota readings fixed next.\n"
         self.assertIsNone(rc.check(reply, ("python3 successor.py --seats --rollup", out.getvalue(), time.time())))
 
+    def test_turn_ends_at_a_stop_that_went_through(self):
+        with tempfile.TemporaryDirectory() as t:
+            tr = Path(t) / "t.jsonl"
+            at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+            cron = {"type": "user", "timestamp": at, "message": {"content":
+                    "<command-name>/orca-fleet:admiral</command-name>\n<command-args>rollup</command-args>"}}
+            blocked = {"type": "system", "subtype": "stop_hook_summary", "timestamp": at,
+                       "hookErrors": ["[hook 4]: Roll-up without a fresh seat block (Stop check seats, block 1 of 2.)"]}
+            passed = {"type": "system", "subtype": "stop_hook_summary", "timestamp": at, "hookErrors": []}
+            peer = {"type": "user", "isMeta": True, "timestamp": at, "message": {"content": [
+                {"type": "text", "text": "Another Claude session sent a message: do the admiral rollup check"}]}}
+            ctx = {"record": {"role": "admiral"}, "reply": lambda: "Noted, PR #12 is merged."}
+
+            def write(*lines):
+                tr.write_text("\n".join(json.dumps(l) for l in lines) + "\n")
+            write(cron, blocked)
+            self.assertIsNotNone(rc.check_reply({"transcript_path": str(tr)}, ctx))  # the retry is the same turn
+            write(cron, passed, peer)
+            self.assertIsNone(rc.check_reply({"transcript_path": str(tr)}, ctx))  # a later peer turn is not a roll-up
+
+    def test_seat_summary_counts_as_rollup(self):
+        self.assertTrue(rc.is_rollup("Seats: worke 17% 7d, workc 75% 5h 8%, work 91", "how are the fleets?"))
+        self.assertFalse(rc.is_rollup("CI at 40% done, 2 of 5 lanes", "status?"))
+
     def test_is_rollup(self):
         self.assertTrue(rc.is_rollup("Fleets quiet.", "/orca-fleet:admiral rollup"))
         self.assertTrue(rc.is_rollup("x\n" * 200 + "SEATS 3 abcd1234", "hi"))
         self.assertFalse(rc.is_rollup("I will fold that into the next roll-up at 11:28.", "what about P12?"))
+        self.assertTrue(rc.is_rollup("Fleets quiet.", "full roll-up please"))
 
     def test_only_admiral_and_fail_open(self):
         ctx = {"record": {"role": "orchestrator"}, "reply": lambda: "SEATS 3 abcd1234"}
