@@ -4,8 +4,10 @@
 Run by stop_checks.py (check "seats") for a session whose role is `admiral`. A reply is a roll-up
 when the turn was started by the roll-up prompt (the cron's `/orca-fleet:admiral rollup`, stored
 as a command message followed by the skill body ending `ARGUMENTS: rollup`, or the words "admiral
-rollup") or the reply carries a `SEATS <n> <hash>` line. A peer message, task notification or
-compaction summary arriving mid-turn does not end the turn. It blocks unless:
+rollup") or the reply carries a `SEATS <n> <hash>` line. A typed prompt saying "roll-up" counts too, and so
+does a reply with a hand-written seat summary (a line naming seats with two or more percentages).
+A turn ends at a Stop that went through (a `stop_hook_summary` with no Stop check error); a peer
+message, task notification or compaction summary never starts a roll-up by its words. It blocks unless:
 
 1. Fresh and unfiltered: this session ran `successor.py --seats --rollup` in the last
    FRESH_SECONDS (by the tool call's own timestamp) as a plain command: an optional `cd <dir> &&`
@@ -43,10 +45,11 @@ INVOKE = re.compile(r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S*python3?\S*\s+(?:-I\s+)?)?\
                     re.S)
 ORDER_LINE = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?(order|reason)\b", re.I)
 ROLLUP_PROMPT = re.compile(
-    r"admiral\s+rollup\b"  # typed or relayed as plain text
-    r"|<command-name>/?(?:[\w-]+:)?admiral</command-name>\s*<command-args>\s*rollup\b"  # the cron's slash command
-    r"|^ARGUMENTS:\s*rollup\b",  # the skill body Claude Code adds after it
+    r"\broll-?up\b"  # a typed prompt asking for one ("admiral rollup", "full roll-up please")
+    r"|<command-name>/?(?:[\w-]+:)?admiral</command-name>\s*<command-args>\s*rollup\b",  # the cron's command
     re.I | re.M)
+META_ROLLUP = re.compile(r"^ARGUMENTS:\s*rollup\b", re.I | re.M)  # the skill body after the cron's command
+SEAT_SUMMARY = re.compile(r"\bseats?\b[^\n]*?\d{1,3}\s?%[^\n]*?\d{1,3}\s?%", re.I)  # "Seats: worke 17%, work 91%"
 NOT_A_PROMPT = ("<cross-session-message", "<task-notification", "<system-reminder", "[SYSTEM NOTIFICATION")
 
 
@@ -104,14 +107,19 @@ def read_turn(transcript_path, now=None, fresh=FRESH_SECONDS):
             continue
         if not isinstance(d, dict) or d.get("isSidechain"):
             continue
+        if d.get("type") == "system" and d.get("subtype") == "stop_hook_summary":
+            # A stop that went through ends the turn; a blocked one does not (its retry is the same turn).
+            if not any("Stop check" in str(e) for e in d.get("hookErrors") or []):
+                prompt, rollup = "", False
+            continue
         content = (d.get("message") or {}).get("content")
         if d.get("type") == "user" and not d.get("isCompactSummary"):
             text = content if isinstance(content, str) else (
                 _text(content) if isinstance(content, list) and not any(
                     isinstance(c, dict) and c.get("type") == "tool_result" for c in content) else None)
             if text is not None:
-                if d.get("isMeta"):  # the skill body after a slash command belongs to that prompt
-                    rollup = rollup or bool(ROLLUP_PROMPT.search(text))
+                if d.get("isMeta"):  # a skill body (or a peer message) never starts a roll-up by its words
+                    rollup = rollup or bool(META_ROLLUP.search(text))
                 elif not text.lstrip().startswith(NOT_A_PROMPT):  # a peer message mid-turn starts no turn
                     prompt, rollup = text, bool(ROLLUP_PROMPT.search(text))
         for c in content if isinstance(content, list) else []:
@@ -214,8 +222,11 @@ def check(reply, run):
 
 
 def is_rollup(reply, prompt):
-    """A roll-up turn: started by the roll-up prompt, or a reply that carries a seat block header."""
-    return bool(ROLLUP_PROMPT.search(prompt or "") or HEAD.search(reply or ""))
+    """A roll-up turn: started by the roll-up prompt, or a reply that carries a seat block header or
+    a hand-written seat summary (a line naming seats with two or more percentages, the shape the
+    Admiral's ROLLUP state rows used: "Seats: worke 17% 7d, workc 75%")."""
+    reply = reply or ""
+    return bool(ROLLUP_PROMPT.search(prompt or "") or HEAD.search(reply) or SEAT_SUMMARY.search(reply))
 
 
 def check_reply(data, ctx):
