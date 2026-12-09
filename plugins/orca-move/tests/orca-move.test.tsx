@@ -109,3 +109,15 @@ test('follows a new session id without a new start (a copy) and sees its own req
   await tick()
   expect(seen.commands).toEqual(['exit'])
 })
+
+test('a new move request is seen after an /exit that did not end the process', async ($, on) => {
+  const { disk, seen, tick } = engine(on, { files: { [EXIT]: ID + '\n' } })
+  await start($)
+  await tick()
+  expect(seen.commands).toEqual(['exit'])
+  disk[EXIT] = ID + '\n'  // the process stayed; a later move asks again
+  await tick()
+  expect(seen.commands).toEqual(['exit'])  // still inside the grace period
+  for (let i = 0; i < 40 && seen.commands.length < 2; i++) await tick()
+  expect(seen.commands).toEqual(['exit', 'exit'])
+})
