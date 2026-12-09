@@ -302,6 +302,13 @@ class Fleets(unittest.TestCase):
         self.assertEqual(self.run_it("next", "migration", "--floor", "197", "--by", "Lane 8", "--width", "4",
                                      session="lane8")[1], "0202")
         self.assertEqual(self.run_it("claim", "migration", "0199", "--by", "Lane 7", session="lane7")[0], 0)
+        # retaking a released number warns and keeps who released it
+        code, out = self.run_it("claim", "migration", "0198", "--by", "Lane 9", session="lane9")
+        self.assertEqual(code, 0)
+        self.assertIn("was released by Lane 3", out)
+        data = json.loads(self.run_it("claims", "--json", "--all")[1])
+        self.assertEqual(data["migration"]["0198"]["by"], "Lane 9")
+        self.assertEqual(data["migration"]["0198"]["previous"][0]["by"], "Lane 3")
 
     def test_list_empty_and_retire_unknown(self):
         self.assertIn("Admiral: none", self.run_it("list")[1])

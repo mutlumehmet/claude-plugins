@@ -677,9 +677,17 @@ def cmd_claim(d, a):
         if taken:
             print(f"{a.resource} {taken[0]} is taken by {bucket[taken[0]]['by']}.", file=sys.stderr)
             return 1
+        retaken = [v for v in same if not is_open(bucket[v])]
+        if retaken:
+            # Kept visible: `claims --all` would otherwise lose that this number was released before
+            print(f"note: {a.resource} {value} was released by {bucket[retaken[0]].get('by')}; retaking it. If that "
+                  "number already merged, use `next` instead.", file=sys.stderr)
+        history = [dict(bucket[v], value=v) for v in retaken]
         for v in same:
             del bucket[v]
         bucket[value] = {"by": a.by, "fleet": a.fleet, "at": now(), "session": (me() or {}).get("sessionId")}
+        if history:
+            bucket[value]["previous"] = history
         write(d / "claims.json", data)
     print(f"{a.resource} {value} is yours, {a.by}.")
     return 0

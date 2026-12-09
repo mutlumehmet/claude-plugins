@@ -330,10 +330,12 @@ def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"
             if age < ABANDON_HOURS:
                 continue
             backed = any(value in b for _, b in heads) or any(
-                same_number(os.path.basename(f), value) for c_ in changed.values() for f in c_)
+                same_number(os.path.basename(f), value) for c_ in changed.values() for f in c_
+                if "migration" in f.lower())
             if not backed:
                 if merged_names is None:
-                    merged_names = [os.path.basename(f) for f in git.base_files()]
+                    # Only migration files count (a docs/adr/0259-x.md is not migration 0259)
+                    merged_names = [os.path.basename(f) for f in git.base_files() if "migration" in f.lower()]
                 backed = any(same_number(n, value) for n in merged_names)
             if not backed:
                 lines.append(f"ABANDONED CLAIM {res} {value} by {c.get('by')}, {int(age)}h old, no remote branch "
