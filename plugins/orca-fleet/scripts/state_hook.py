@@ -200,6 +200,25 @@ def newer_live(name, me=None):
     return False
 
 
+def newer_recorded(name, origin):
+    """True when any session record, live or closed, carries the same name base with a later #n:
+    the original was handed over, so opening it again on another seat must not bring it back."""
+    base, n, _ = names.parse(names.awake(name or ""))
+    if not base:
+        return False
+    for p in sr.RECORDS_DIR.glob("*.json"):
+        if p.stem == origin:
+            continue
+        try:
+            r = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        b2, n2, _ = names.parse(names.awake((r.get("name") if isinstance(r, dict) else "") or ""))
+        if b2 == base and (n2 or 0) > (n or 0):
+            return True
+    return False
+
+
 def registry_holder(orig, cwd):
     """The session the fleet directory names for the original's role (the Admiral, or its fleet's
     orchestrator), or None (not such a role, no directory, or nothing registered). Read only."""
@@ -209,6 +228,8 @@ def registry_holder(orig, cwd):
     try:
         import fleets
         root = fleets.project_root(cwd)
+        if not fleets.has_config(root):
+            return None
         key = re.sub(r"[^a-z0-9]+", "-", os.path.basename(root).lower()).strip("-") or "project"
         import hashlib
         path = fleets.ROOT / f"{key}-{hashlib.sha1(root.encode()).hexdigest()[:8]}" / "directory.json"
@@ -249,9 +270,9 @@ def copy_origin(sid, pid_rec, transcript):
             return None
     if still_running(origin, me=pid_rec.get("pid")) or other_copy_running(origin, me=pid_rec.get("pid")):
         return None
-    if newer_live(orig["name"], me=pid_rec.get("pid")):
-        return None  # an old session opened again: a later #n of the same name is running
-    holder = registry_holder(orig, pid_rec.get("cwd") or orig.get("cwd"))
+    if newer_live(orig["name"], me=pid_rec.get("pid")) or newer_recorded(orig["name"], origin):
+        return None  # an old session opened again: a later #n of the same name runs or ran
+    holder = registry_holder(orig, pid_rec.get("cwd")) or registry_holder(orig, orig.get("cwd"))
     if holder and holder not in (origin, sid):
         return None  # the fleet (or the Admiral seat) is registered to another session now
     for p in sr.RECORDS_DIR.glob("*.json"):

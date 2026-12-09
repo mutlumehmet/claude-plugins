@@ -751,6 +751,12 @@ class CopiedSession(Tmp):
         with mock.patch.object(state_hook, "registry_holder", return_value=OTHER):
             self.assertIsNotNone(self.prompt())  # the registry still names the original: a real move
 
+    def test_a_handed_over_lane_is_not_adopted(self):
+        sr.update(OTHER, name="Lane structure 9 #2 · thing", role="lane", fleet="structure", stateFile=str(self.sf))
+        sr.update("99999999-0000-0000-0000-000000000000", name="Lane structure 9 #3 · thing", role="lane")  # closed successor
+        self.assertIsNone(self.prompt())
+        self.assertFalse(state_hook.newer_recorded("Lane structure 9 #3 · thing", "x"))
+
     def test_newer_live_compares_name_base_and_number(self):
         sess = Path(self.tmp.name) / "cfg2" / "sessions"
         sess.mkdir(parents=True)
