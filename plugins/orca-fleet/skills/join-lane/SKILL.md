@@ -20,7 +20,9 @@ often copied from a fleet template and may name an orchestrator nobody meant.
    that; any other value is the name of an orchestrator, which is how notes have always been written.
 3. A plain instruction: an orchestrator's "report to me" message, or the person or the brief saying
    who you report to.
-4. Nothing: ask the person with AskUserQuestion. List `independent` first (it messages nobody), then
+4. Nothing: ask the person with AskUserQuestion, opening with the goal and reason (a lane needs a
+   reporter so its reports and questions reach someone; see Questions for the person). List
+   `independent` first (it messages nobody), then
    each live session from `/orca-peers:peers` whose title says orchestrator. Never assume the
    orchestrator: a project with a running fleet can also have sessions outside it.
 
@@ -148,7 +150,8 @@ are how a row gets its keys, written the same turn the row is:
    on it, so it prints under **Waiting on you** either way. Any other carried row whose topic is
    outside your fleet's label, or that another fleet built or will act on, is not yours even when
    its Owner cell names your fleet: it gets `owner: <the fleet whose label covers it>`, and you
-   offer once to move it there ("Reply yes to move these N rows to <fleet>"); move it only on the
+   offer once to move it there ("Reply yes to move these N rows to <fleet>, so each fleet's state
+   answer lists its own rows"); move it only on the
    person's yes. A row with no open-items id gets `owner: owner not recorded`.
    Why: on 6 Dec 2026 a sync orchestrator answered "what is the state?" with "11 older questions
    carried over from the last handover", 9 of them other fleets' topics, and three times
@@ -307,10 +310,12 @@ default:
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision list
    the rules file names, else a row in the open-items file. Write it so the person can answer
-   without opening this window: the question, the choices, your recommendation and why, what waits
-   on it, and a `Checked:` line: the `references` key you used (or "no references key matched, keys
+   without opening this window: the goal and the reason (step 5), the question, the choices, your
+   recommendation and why, what waits on it, and a `Checked:` line: the `references` key you used
+   (or "no references key matched, keys
    read: <keys>"), then every place you searched as `file:line` (or query, or URL). Send your
-   reporter: "question for the person: <one line>, in <where recorded>. Checked: <references key or
+   reporter: "question for the person: Goal: <what we are trying to achieve>. Reason: <why this
+   step, what it unblocks>. Ask: <one line>, in <where recorded>. Checked: <references key or
    "no references key matched, keys read: <keys>">; <file:line, ...>. Blocks: <what, or nothing
    else>." System first: when the work cannot run through the fleet's own tooling (a checker, a
    script, a test account, a job) because an account, route or permission is missing, your first
@@ -319,7 +324,8 @@ default:
    hand) is only a later choice, labelled "stopgap, one-off". A question that offers a manual route
    without an "extend the tooling" choice or, where the tooling cannot be extended, a "Why not the
    tooling:" line saying why, comes back to you. One topic per question. A question without the
-   `Checked:` line comes back to you. Then carry on with everything that does not depend on the
+   `Checked:` line, or without its `Goal:` and `Reason:`, comes back to you. Then carry on with
+   everything that does not depend on the
    answer.
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (on the `orchestrator` or `parent` line, only where the rules
@@ -339,6 +345,17 @@ default:
 4. **Answer first.** When the person's last input holds a question, answer it as the last text of
    a turn with no tool call after it and open any box in the next turn, or put the whole answer in
    the recommended option's preview (see `conduct`, Questions for the person, step 7).
+5. **Goal and reason first, then the action** (`conduct`, Questions for the person, step 8). Every
+   ask that is meant for the person, in whatever form (a box in each question's own text, an
+   option's preview, a "Reply yes to ..." line, a "question for the person" or "waiting on the
+   person" line, a merge, release, email or access yes), opens with the goal (what we are trying to
+   achieve) and the reason (why this step, what it unblocks), then the action. Take both from your
+   brief's Promise block or the person's own words. One clause each is enough; "one line" limits
+   shorten them, never drop them. Example: "Goal: Ryan's team uses Beta on Monday. Reason: staff
+   cannot see Beta today, so this step opens it to them. Action: merge #2404, approve?" A report
+   or status with no ask is out of scope. Why: the person, 10 Dec 2026: "you are not reminding me of
+   the reason for the thing we are
+   doing. You are just saying, 'I'm going to do this, this, this. Do you approve?'"
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,
