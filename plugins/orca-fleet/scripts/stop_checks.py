@@ -21,8 +21,9 @@ Checks, in order (the first that fails blocks the stop):
    a fleet config.
 9. freshness Ack: after the freshness hook told the session that a plugin or a rules file changed,
    the reply carries a line starting "Ack:" naming it (freshness.py); every role.
-10. seats: an Admiral roll-up carries the block of a fresh, unpiped `successor.py --seats --rollup`
-   run whole, and an Order or Reason line for each of its ACTION lines (rollup_check.py); admiral only.
+10. seats: an Admiral roll-up has, in the roll-up log file and not in the chat, the whole block of a
+   fresh, unpiped `successor.py --seats --rollup --log` run and an Order or Reason line for each of
+   its ACTION lines (rollup_check.py); admiral only.
 More checks are added to CHECKS; they share the budget. Order: state, offers, waiting list, system
 first, not live, back-links, receipts, local link, freshness Ack, seats.
 

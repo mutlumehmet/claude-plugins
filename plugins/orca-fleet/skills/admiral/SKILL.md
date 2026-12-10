@@ -105,7 +105,13 @@ the flag out keeps the inherited model.
 
 ## `rollup` round (hourly)
 
-Run `fleets.py list` and `peers --json`. Then:
+Run `fleets.py list` and `peers --json`. Then do the steps below.
+
+**Log and chat.** A roll-up has two outputs: an entry in the roll-up log, opened by the Seats step
+(run it as the last step, since the Stop check wants it under 15 minutes old), and the short chat reply described after the steps. A report line the steps below
+ask for ("in the roll-up", "the roll-up carries the line") goes at the end of the log entry. It
+also goes in the chat only when it changed since the last roll-up or needs the person. Their open
+questions and re-asked asks always need them, so those stay in the chat; the moves you tell them about are changes.
 
 - **Item back-links:** when the config has `itemLog`, run `python3 -I
   "${CLAUDE_PLUGIN_ROOT}/scripts/item_backlinks.py" --since 48h`. Each `MISSING <id> #<N>` line is an
@@ -137,19 +143,24 @@ Run `fleets.py list` and `peers --json`. Then:
   For the trial's checks, `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/trial_report.py"` prints compactions, audit misses and carried yeses, and a last line saying whether the trial is running or ENDED (`compactTrial.maxCompactions` in total across all trial sessions, default 8, or `compactTrial.days` from the first trial launch, default 7, whichever first). Run it in each roll-up while a trial runs, since nothing else watches the limits; on ENDED, run the end-of-trial check with the person.
   Never nudge its lanes yourself; that is its job.
 - **Seats:** run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --rollup
-  --skill-version <v>`, where `<v>` is the version folder in this skill's own "Base directory for
+  --log --skill-version <v>`, where `<v>` is the version folder in this skill's own "Base directory for
   this skill" path (for `.../orca-fleet/0.5.30/skills/admiral`, pass `0.5.30`), with nothing after
   it: never pipe it into grep, cut, head, tail or anything else. It prints one fixed block: `SEATS
   <n> <hash>`, then the ACTION lines (`STALE` skill, `MOVE`, `PAST WEEKLY STOP` with its live
   sessions named, `FILLING`, `ORCHESTRATORS` over `seats.maxOrchestratorsPerAccount`, `STALE
   PLUGIN`), then one `SEAT` line per account with its weekly (7-day) and 5-hour use, then `END
-  SEATS <hash>`. Paste the block whole into the roll-up, never filtered. Act on every STALE SKILL,
-  FILLING and MOVE line, and on every account past the weekly stop: below the block, give each
-  ACTION line its own line starting `Order` (the move you sent, to which orchestrator) or `Reason`
-  (why not now), naming its account or session. A Stop check (`rollup_check.py`) refuses a roll-up
-  turn without a block from a fresh, plain run in the last 15 minutes (nothing piped, chained or
-  redirected, no `--fleet`; the header hash must match), with a line of it missing or changed, or with an ACTION
-  line that has no Order or Reason line of its own naming its account. `STALE SKILL` means this session still runs
+  SEATS <hash>`. `--log` appends the block whole to the roll-up log and prints its path as the last
+  line (`LOGGED <time> <path>`): the block goes there, never in the chat. Act on every STALE SKILL,
+  FILLING and MOVE line, and on every account past the weekly stop: at the end of that log file,
+  below the block, give each ACTION line its own line starting `Order` (the move you sent, to which
+  orchestrator) or `Reason` (why not now), naming its account or session. In the chat an account
+  gets a line only when it is FILLING, at MOVE, or needs the person's hands (a sign-in, a reload).
+  A Stop check (`rollup_check.py`) reads the log and refuses a roll-up turn without a
+  logged block from a fresh, plain run in the last 15 minutes (nothing piped, chained or
+  redirected, no `--fleet`; the header hash must match), with a line of it missing or changed in the
+  log, with an ACTION line that has no Order or Reason line of its own there naming its account, or
+  with the block or those lines repeated in the chat. Why: the person, 10 Dec 2026, after a pasted
+  block: "those are causing to much noise, do you need to display why you render those?" `STALE SKILL` means this session still runs
   older skill text than the installed plugin (a running session keeps the text it loaded, while the
   script is always the newest copy): read the SKILL.md it names before acting on anything else. Account names are the ids the seat table prints (from the accounts file; a labelled
   account shows as `label (id)`, and either works with `--account`), never ones you assume.
@@ -284,7 +295,8 @@ Run `fleets.py list` and `peers --json`. Then:
   orders file when the budget allows.
 - **Yourself** past `handover.prepare`: run `/orca-fleet:hand-over`.
 
-Tell the person at most eight lines, only when something changed or waits on them. Report each
+Tell the person in the chat at most eight short lines, only what changed since the last roll-up or
+waits on them, plus one short line naming the log once: `full seat check: <path>`. Report each
 fleet as a whole (healthy, blocked, waiting on the person), not the items its orchestrator handles;
 the person reads those in that fleet's window. A detail belongs in the roll-up only when it waits on
 the person or crosses fleets.

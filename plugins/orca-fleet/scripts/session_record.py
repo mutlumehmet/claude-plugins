@@ -162,6 +162,19 @@ def state_dir(cwd):
     return root / rel
 
 
+def rollup_log_dir(cwd):
+    """Where the Admiral's roll-up log lives: `admiral.files.rollupLog` (a folder), else
+    `<stateDir>/rollup-log`. None outside a fleet project."""
+    root = project_root(cwd)
+    if not root:
+        return None
+    try:
+        rel = json.loads((root / CONFIG_NAME).read_text())["admiral"]["files"]["rollupLog"]
+    except (OSError, ValueError, KeyError, TypeError):
+        rel = None
+    return root / os.path.expanduser(rel) if isinstance(rel, str) and rel else state_dir(cwd) / "rollup-log"
+
+
 def standing_yes_kinds(cwd):
     """The narrow kinds a project allows as standing yeses (`stateFile.standingYesKinds`), or []."""
     root = project_root(cwd)

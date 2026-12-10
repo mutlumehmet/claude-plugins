@@ -10,6 +10,8 @@ Usage: successor.py --name "<Lane 4 #4 · page access>" --prompt "<first prompt>
                     [--no-remote-control] [--any-seat] [--model <name>]
        successor.py --seats [--json] [--skill-version <x>] [--skill <name>]
        successor.py --seats --rollup [--fleet <id>] [--skill-version <x>]   the fixed roll-up block
+       successor.py --seats --rollup --log [--skill-version <x>]   the same, also appended to the
+                    Admiral's roll-up log (session_record.rollup_log_dir); last line `LOGGED <time> <path>`
 
 --account takes an id from `accounts_file:` in ~/.config/orca-strator/config.yaml (the same lookup
 as orca-peers), or that account's `label` (a display name, matched ignoring case and spaces), so
@@ -594,7 +596,8 @@ def seats_main(argv):
         i += 1
     as_json = "--json" in args
     rollup = "--rollup" in args
-    args = [a for a in args if a != "--rollup"]
+    log = "--log" in args
+    args = [a for a in args if a not in ("--rollup", "--log")]
     stale = None if rollup else stale_skill_line(opts.get("--skill-version"), opts.get("--skill"))
     if stale:
         print(stale, file=sys.stderr if as_json else sys.stdout)
@@ -613,12 +616,15 @@ def seats_main(argv):
             body = ["ACTION SEATS UNREAD: watch.py seats gave no readings: fix orca-quota before any placement",
                     "SEAT none: no readings"]
             digest = hashlib.sha1("\n".join(body).encode()).hexdigest()[:8]
-            print("\n".join([f"{ROLLUP_HEAD} 0 {digest}"] + body + [f"{ROLLUP_END} {digest}"]))
+            lines = [f"{ROLLUP_HEAD} 0 {digest}"] + body + [f"{ROLLUP_END} {digest}"]
+            print("\n".join(lines))
+            if log:
+                print(log_rollup(lines))
             return 1
         return subprocess.run([sys.executable, "-I", script, "seats", *args]).returncode  # the table as before
     notes = seat_forecasts(rows, time.time())
     if rollup:
-        return rollup_main(rows, notes, opts)
+        return rollup_main(rows, notes, opts, log)
     if as_json:
         print(json.dumps(rows, indent=2))
         return 0
@@ -645,6 +651,7 @@ def seats_main(argv):
 
 ROLLUP_HEAD = "SEATS"
 ROLLUP_END = "END SEATS"
+LOG_HEAD = "## Roll-up"
 DEFAULT_MAX_ORCH = 3
 
 
@@ -771,12 +778,31 @@ def rollup_block(rows, notes, live, weekly_stop, move_at, max_orch, stale=None, 
     return [f"{ROLLUP_HEAD} {len(rows)} {digest}" + (f" fleet {fleet}" if fleet else "")] + body + [f"{ROLLUP_END} {digest}"]
 
 
-def rollup_main(rows, notes, opts):
+def log_rollup(lines, cwd=None, now=None):
+    """Append the block to today's roll-up log (UTC) under its own `## Roll-up <time>` heading.
+    Returns the line to print: `LOGGED <time> <path>`, which rollup_check.py reads, or why not."""
+    folder = session_record.rollup_log_dir(cwd or os.getcwd())
+    if folder is None:
+        return "LOG FAILED: no .claude/orca-strator.json at or above this folder: run it from the project"
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    path = folder / f"{at[:10]}.md"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"\n{LOG_HEAD} {at}\n\n" + "\n".join(lines) + "\n\n")
+    except OSError as e:
+        return f"LOG FAILED: {e}"
+    return f"LOGGED {at} {path}"
+
+
+def rollup_main(rows, notes, opts, log=False):
     stale = stale_skill_line(opts.get("--skill-version"), opts.get("--skill"))
     lines = rollup_block(rows, notes, live_by_account(), orca_move_percent("place_weekly_stop_percent", 70),
                          orca_move_percent("move_weekly_percent", 92), max_orchestrators(), stale,
                          plugin_version(), opts.get("--fleet"))
     print("\n".join(lines))
+    if log:
+        print(log_rollup(lines))
     return 0
 
 

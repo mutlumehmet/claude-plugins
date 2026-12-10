@@ -99,56 +99,122 @@ class Check(unittest.TestCase):
                        "Reason Lane x 1 · build: reload asked.\n"
                        "Order stale: reload asked of every session.\n")
 
-    def reply(self, block=None, orders=None):
-        return "Roll-up 11:28\n\n" + "\n".join(block or self.block) + "\n\n" + (self.orders if orders is None else orders)
+    AT = "2026-12-10T11:28:00Z"
+    QUIET = "Roll-up 11:28\n\nalex is past the move line, its sessions are moving to c.\nfull seat check: log"
 
-    def run_(self, cmd='python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --rollup --skill-version 0.5.75',
+    def log(self, block=None, orders=None, at=AT):
+        """Write the log file with one entry; its folder goes at the end of the test."""
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.path = Path(t.name) / "2026-12-10.md"
+        self.path.write_text(f"\n## Roll-up {at}\n\n" + "\n".join(block or self.block) + "\n\n"
+                             + (self.orders if orders is None else orders))
+        return self.path
+
+    def run_(self, cmd='python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/successor.py" --seats --rollup --log --skill-version 0.5.75',
              output=None):
-        return (cmd, self.output if output is None else output, time.time())
+        out = self.output if output is None else output
+        return (cmd, out + f"LOGGED {self.AT} {self.path}\n", time.time())
+
+    def verdict(self, reply=None, block=None, orders=None, cmd=None, output=None):
+        self.log(block, orders)
+        return rc.check(self.QUIET if reply is None else reply, self.run_(*([cmd] if cmd else []), output=output))
 
     def test_pass(self):
-        self.assertIsNone(rc.check(self.reply(), self.run_()))
-        self.assertIsNone(rc.check(self.reply(), self.run_("cd /p && python3 successor.py --seats --rollup")))
+        self.assertIsNone(self.verdict())
+        self.assertIsNone(self.verdict(cmd="cd /p && python3 successor.py --seats --rollup --log"))
+        self.assertIsNone(self.verdict(block=["- " + l for l in self.block]))  # list marks in the log
 
     def test_no_run(self):
-        self.assertIn("without a fresh seat block", rc.check(self.reply(), None))
+        self.assertIn("without a fresh seat block", rc.check(self.QUIET, None))
 
     def test_filtered_any_route(self):
-        for cmd in ("python3 successor.py --seats --rollup | grep MOVE",
-                    "python3 successor.py --seats --rollup 2>&1 | head -20",
-                    "python3 successor.py --seats --rollup > /tmp/s; grep -v 'ACTION MOVE' /tmp/s",
-                    "grep -v 'ACTION MOVE' <(python3 successor.py --seats --rollup)",
-                    "python3 successor.py --seats --rollup && cut -c1-80 /tmp/s",
-                    "echo successor.py --seats --rollup",
-                    "python3 successor.py --seats"):
-            self.assertIsNotNone(rc.check(self.reply(), self.run_(cmd)), cmd)
+        for cmd in ("python3 successor.py --seats --rollup --log | grep MOVE",
+                    "python3 successor.py --seats --rollup --log 2>&1 | head -20",
+                    "python3 successor.py --seats --rollup --log > /tmp/s; grep -v 'ACTION MOVE' /tmp/s",
+                    "grep -v 'ACTION MOVE' <(python3 successor.py --seats --rollup --log)",
+                    "python3 successor.py --seats --rollup --log && cut -c1-80 /tmp/s",
+                    "echo successor.py --seats --rollup --log",
+                    "python3 successor.py --seats --log"):
+            self.assertIsNotNone(self.verdict(cmd=cmd), cmd)
 
     def test_cut_output_fails_hash(self):
         cut = "\n".join(l for l in self.block if not l.startswith("ACTION MOVE"))
-        self.assertIn("no complete block", rc.check(self.reply(), self.run_(output=cut)))
+        self.assertIn("no complete block", self.verdict(output=cut + "\n"))
+
+    def test_no_log(self):
+        run = ("python3 successor.py --seats --rollup", self.output, time.time())
+        self.assertIn("the run had no --log", rc.check(self.QUIET, run))
+        run = ("python3 successor.py --seats --rollup --log", self.output + "LOG FAILED: disk full\n", time.time())
+        self.assertIn("disk full", rc.check(self.QUIET, run))
+        # pasting the block in the chat no longer stands in for the log
+        run = ("python3 successor.py --seats --rollup", self.output, time.time())
+        self.assertIn("not in the roll-up log", rc.check(self.output + self.orders, run))
+
+    def test_log_entry_gone(self):
+        self.log(at="2026-12-10T09:28:00Z")  # an older roll-up's entry, same seats, does not count
+        self.assertIn("no entry for this run", rc.check(self.QUIET, self.run_()))
+        self.path.unlink()
+        self.assertIn("no entry for this run", rc.check(self.QUIET, self.run_()))
+
+    def test_orders_of_another_entry_do_not_count(self):
+        self.log(orders="")
+        with open(self.path, "a") as f:
+            f.write("\n## Roll-up 2026-12-10T11:40:00Z\n\n" + self.output + "\n" + self.orders)
+        self.assertIn("no order or reason", rc.check(self.QUIET, self.run_()))
 
     def test_line_missing(self):
         cut = [l for l in self.block if not l.startswith("ACTION MOVE")]
-        self.assertIn("not whole", rc.check(self.reply(block=cut), self.run_()))
-
-    def test_bullets_allowed(self):
-        bulleted = ["- " + l for l in self.block]
-        self.assertIsNone(rc.check(self.reply(block=bulleted), self.run_()))
+        self.assertIn("not whole", self.verdict(block=cut))
 
     def test_action_without_order(self):
-        r = rc.check(self.reply(orders="Order alex: moved.\n"), self.run_())
-        self.assertIn("no order or reason", r)
+        self.assertIn("no order or reason", self.verdict(orders="Order alex: moved.\n"))
+        # an order in the chat does not answer an ACTION line: it goes in the log
+        self.assertIn("no order or reason", self.verdict(reply=self.orders, orders=""))
 
     def test_whole_words_and_one_line_each(self):
         orders = self.orders.replace("Order work: Lane w 3 moves to c at its next quiet point.\n",
                                      "Order workb: nothing on it.\n")
-        self.assertIn("ACTION PAST WEEKLY STOP work", rc.check(self.reply(orders=orders), self.run_()))
+        self.assertIn("ACTION PAST WEEKLY STOP work", self.verdict(orders=orders))
         orders = self.orders.replace("Order b: Orchestrator f3 #1 moves to c.\n", "")
-        self.assertIn("no order or reason", rc.check(self.reply(orders=orders), self.run_()))
+        self.assertIn("no order or reason", self.verdict(orders=orders))
+
+    def test_block_or_orders_in_the_chat(self):
+        self.assertIn("in the chat", self.verdict(reply=self.QUIET + "\n" + self.output))
+        self.assertIn("in the chat", self.verdict(reply=self.QUIET + "\n- " + self.block[-2]))
+        self.assertIn("in the chat", self.verdict(reply=self.QUIET + "\n" + self.orders.splitlines()[0]))
+
+    def test_an_asks_reason_line_may_be_in_both(self):
+        ask = "Goal: staff see the new screen.\nReason: nobody can open it until it ships.\nAction: merge #1?\n"
+        self.assertIsNone(self.verdict(reply=self.QUIET + "\n" + ask, orders=self.orders + ask))
+
+    def test_log_rollup_writes_what_the_check_reads(self):
+        with tempfile.TemporaryDirectory() as t:
+            cfg = Path(t) / ".claude" / "orca-strator.json"
+            cfg.parent.mkdir()
+            cfg.write_text(json.dumps({"files": {"handoffDir": "notes"}}))
+            line = successor.log_rollup(self.block, cwd=t, now=0)
+            path = Path(t).resolve() / "notes" / "state" / "rollup-log" / "1970-01-01.md"
+            self.assertEqual(line, f"LOGGED 1970-01-01T00:00:00Z {path}")
+            run = ("python3 successor.py --seats --rollup --log", self.output + line + "\n", time.time())
+            self.assertIn("no order or reason", rc.check(self.QUIET, run))
+            with open(path, "a") as f:
+                f.write(self.orders)
+            self.assertIsNone(rc.check(self.QUIET, run))
+            successor.log_rollup(self.block, cwd=t, now=60)  # appended, the first entry stays
+            self.assertIsNone(rc.check(self.QUIET, run))
+            cfg.write_text(json.dumps({"admiral": {"files": {"rollupLog": "logs/seats"}}}))
+            self.assertIn("/logs/seats/1970-01-01.md", successor.log_rollup(self.block, cwd=t, now=0))
+            (Path(t) / "file").write_text("")
+            cfg.write_text(json.dumps({"admiral": {"files": {"rollupLog": "file"}}}))
+            self.assertIn("LOG FAILED", successor.log_rollup(self.block, cwd=t))
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIn("LOG FAILED", successor.log_rollup(self.block, cwd=t))
 
     def test_read_turn_from_transcript(self):
         with tempfile.TemporaryDirectory() as t:
             tr = Path(t) / "t.jsonl"
+            log = self.log(orders="")
             now = time.time()
             at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 60))
             old = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 3600))
@@ -158,18 +224,27 @@ class Check(unittest.TestCase):
                     {"type": "tool_use", "id": "t0", "name": "Bash", "input": {"command": "successor.py --seats --rollup"}}]}},
                 {"type": "assistant", "timestamp": at, "message": {"content": [
                     {"type": "tool_use", "id": "t1", "name": "Bash",
-                     "input": {"command": "python3 -I x/successor.py --seats --rollup --skill-version 0.5.74"}}]}},
+                     "input": {"command": "python3 -I x/successor.py --seats --rollup --log --skill-version 0.5.74"}}]}},
                 {"type": "user", "timestamp": at, "message": {"content": [
-                    {"type": "tool_result", "tool_use_id": "t1", "content": self.output}]}}]
+                    {"type": "tool_result", "tool_use_id": "t1", "content": self.run_()[1]}]}},
+                # a later placement read in the same turn is not the roll-up's run
+                {"type": "assistant", "timestamp": at, "message": {"content": [
+                    {"type": "tool_use", "id": "t2", "name": "Bash",
+                     "input": {"command": "python3 -I x/successor.py --seats --rollup"}}]}},
+                {"type": "user", "timestamp": at, "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t2", "content": self.output}]}}]
             tr.write_text("\n".join(json.dumps(l) for l in lines) + "\n")
             runs, prompt = rc.read_turn(str(tr), now)
-            self.assertEqual(len(runs), 1)
-            self.assertIn("--skill-version", runs[-1][0])
-            self.assertEqual(rc.block_of(runs[-1][1]), self.block)
+            self.assertEqual(len(runs), 2)  # the hour-old one is out
+            self.assertIn("--skill-version", runs[0][0])
+            self.assertEqual(rc.block_of(runs[0][1]), self.block)
             self.assertTrue(rc.is_rollup("", prompt))
             self.assertEqual(rc.read_turn(str(tr), now + 3600)[0], [])
             ctx = {"record": {"role": "admiral"}, "reply": lambda: "Fleets: all quiet."}
-            self.assertIn("not whole", rc.check_reply({"transcript_path": str(tr)}, ctx))  # no block in a roll-up turn
+            self.assertIn("no order or reason", rc.check_reply({"transcript_path": str(tr)}, ctx))
+            with open(log, "a") as f:
+                f.write(self.orders)
+            self.assertIsNone(rc.check_reply({"transcript_path": str(tr)}, ctx))
 
     def test_real_cron_shape_and_peer_message(self):
         with tempfile.TemporaryDirectory() as t:
@@ -194,7 +269,7 @@ class Check(unittest.TestCase):
             self.assertIsNone(rc.check_reply({"transcript_path": str(tr)}, ctx))  # a new typed prompt ends it
 
     def test_fleet_flag_refused_for_admiral(self):
-        self.assertIn("filtered", rc.check(self.reply(), self.run_("python3 successor.py --seats --rollup --fleet x")))
+        self.assertIn("filtered", self.verdict(cmd="python3 successor.py --seats --rollup --log --fleet x"))
 
     def test_unread_block_is_a_block(self):
         import io
@@ -203,11 +278,15 @@ class Check(unittest.TestCase):
         out = io.StringIO()
         with um.patch.object(successor, "watch_script", return_value="/nonexistent/watch.py"), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            successor.seats_main(["--rollup"])
+            with tempfile.TemporaryDirectory() as t, um.patch.object(
+                    successor.session_record, "rollup_log_dir", return_value=Path(t)):
+                successor.seats_main(["--rollup", "--log"])
+                logged = rc.log_entry(out.getvalue())[1]
         block = rc.block_of(out.getvalue())
         self.assertTrue(block and block[1].startswith("ACTION SEATS UNREAD"), out.getvalue())
-        reply = "\n".join(block) + "\nReason quota: orca-quota readings fixed next.\n"
-        self.assertIsNone(rc.check(reply, ("python3 successor.py --seats --rollup", out.getvalue(), time.time())))
+        self.assertEqual([l for l in logged if l], block)
+        self.assertIsNone(self.verdict(block=block, output="\n".join(block) + "\n",
+                                       orders="Reason quota: orca-quota readings fixed next.\n"))
 
     def test_turn_ends_at_a_stop_that_went_through(self):
         with tempfile.TemporaryDirectory() as t:

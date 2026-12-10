@@ -57,7 +57,7 @@ Subagent output: `<same folder>/<sessionId>/subagents/`. Any seat on this machin
 ## Loops
 | Cron | Prompt | Owner | Why |
 |---|---|---|---|
-| `<what cron_lines.py admiral prints>` | `/orca-fleet:admiral rollup` | Admiral | roll-up (includes the topic board step and its `topics board:` line when `topicBoard` is set) |
+| `<what cron_lines.py admiral prints>` | `/orca-fleet:admiral rollup` | Admiral | roll-up (includes the topic board step and its `topics board:` line when `topicBoard` is set; the seat block goes in the roll-up log, not the chat) |
 
 ## Clashes and decisions in flight
 <two fleets on the same files, an order of merges agreed, a pause in force>
