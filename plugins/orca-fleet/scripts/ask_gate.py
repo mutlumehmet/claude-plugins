@@ -18,8 +18,9 @@ here and are skipped.
 Usage:
   ask_gate.py --check [--state-file <path>] [--session <id>]   exit 1 and list each held row
   ask_gate.py --hook                                          PreToolUse hook (Skill and Bash)
-  ask_gate.py --rollup [--cwd <dir>] [--hours 24]             every state file's stale or
-                                                              incomplete rows, oldest first
+  ask_gate.py --rollup [--cwd <dir>] [--hours 24] [--all]     every state file's stale or
+                                                              incomplete rows, oldest first, then
+                                                              the oldest rows from before the gate
   ask_gate.py --told <state file> <text in the row>           set that row's `last told:` to now
 
 The hook refuses, with the row and what it lacks:
@@ -27,10 +28,11 @@ The hook refuses, with the row and what it lacks:
   - a Bash command that parks a lane (`fleets.py park`) or runs a release: a regex in the
     project's `askGate.releaseCommands` (default: `gh workflow run` of a workflow whose name holds
     "release").
-Rows the file already held when the gate first met it (a project's history) are recorded once in
-`~/.config/orca-strator/ask-gate-baseline/` and not gated, like the hand-typed time baseline in
-state_audit.py; a row written or edited later is judged, and `--rollup` counts the old ones per
-session so they get closed or keyed. It reads the state file of the session that calls it (from the hook's session id). It fails open:
+The first time the gate runs in a project it takes ONE snapshot of every state file in the state
+folder (`~/.config/orca-strator/ask-gate-baseline/<project>.json`): the unkeyed waiting rows already
+there (a project's history) are not gated. A row written or edited later is judged, and a state
+file created after the snapshot has no exemptions at all. `--rollup` lists the exempted rows that
+are still unkeyed, oldest first, ten per round (`--all` for every one), for the Admiral to re-ask. It reads the state file of the session that calls it (from the hook's session id). It fails open:
 no record, no state file, a parse error or any exception lets the call through, with a line on
 stderr. The role skills (conduct sleep, hand-over) also run `--check` as their first step, so a
 command the person types is checked the same way.
@@ -63,6 +65,7 @@ import state_answer as sa  # noqa: E402
 REQUIRED = ("what", "step", "asked", "last told")
 FIELD = re.compile(r"^\s*(what|step|asked|last told):\s+(\S.*?)\s*$", re.I)
 DEFAULT_HOURS = 24
+OLDER_CAP = 10
 BASELINE_DIR = Path("~/.config/orca-strator/ask-gate-baseline").expanduser()
 DEFAULT_RELEASE = [r"\bgh\s+workflow\s+run\s+(?:\S*/)?\S*release\S*"]
 PARK = re.compile(r"\bfleets\.py[\"']?\s+park\b")
@@ -135,25 +138,53 @@ def held_rows(state_text, own_name=None, people=(), now=None, hours=DEFAULT_HOUR
     return out
 
 
-def baseline_for(path, state_text, own_name=None, people=(), base_dir=None):
-    """The line keys of waiting rows the file held when the gate first met it. The first call
-    records every open waiting row that lacks a key, so a project's history never blocks a session
-    on the day the gate arrives; rows written or edited later are judged. Like the hand-typed time
-    baseline in state_audit.py."""
+def _snapshot_path(root, base_dir=None):
     d = Path(base_dir) if base_dir else BASELINE_DIR
-    f = d / (re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.realpath(path)) + ".json")
+    return d / (re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.realpath(str(root))) + ".json")
+
+
+def snapshot(cwd, base_dir=None):
+    """{"installedAt": epoch, "files": {realpath: [line keys]}} for the project: taken ONCE, the first
+    time the gate runs in the project, over every state file in its state folder. Each file's open
+    waiting rows that lack a key are recorded. A file created after the snapshot has no entry, so
+    every row in it is judged. Like the hand-typed time baseline in state_audit.py, but project-wide,
+    so a new session's file can never be first met with its own unkeyed rows exempted."""
+    root = sr.project_root(cwd)
+    if not root:
+        return {"installedAt": None, "files": {}}
+    f = _snapshot_path(root, base_dir)
     try:
-        return set(json.loads(f.read_text()))
+        got = json.loads(f.read_text())
+        if isinstance(got, dict) and isinstance(got.get("files"), dict):
+            return got
     except (OSError, ValueError, TypeError):
         pass
-    keys = sorted({_line_key(h["row"]) for h in held_rows(state_text, own_name, people, now=0,
-                                                          hours=float("inf")) if h["missing"]})
+    files = {}
+    d = sr.state_dir(cwd)
+    people = sa.person_names(cwd)
+    for p in sorted(d.glob("*.md")) if d and d.is_dir() else []:
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        m = re.search(r"^# State:\s*(.+)$", text, re.M)
+        keys = sorted({_line_key(h["row"]) for h in held_rows(text, m.group(1).strip() if m else None, people,
+                                                              now=0, hours=float("inf")) if h["missing"]})
+        if keys:
+            files[os.path.realpath(p)] = keys
+    snap = {"installedAt": int(time.time()), "files": files}
     try:
-        d.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(keys))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(snap))
     except OSError:
         pass
-    return set(keys)
+    return snap
+
+
+def baseline_for(path, cwd, base_dir=None):
+    """The line keys exempted for one state file: its rows in the project's install snapshot, or an
+    empty set for a file the snapshot does not hold (created later, or outside the state folder)."""
+    return set(snapshot(cwd, base_dir)["files"].get(os.path.realpath(str(path)), []))
 
 
 def describe(h, now=None, hours=DEFAULT_HOURS):
@@ -248,7 +279,7 @@ def run_hook(stdin_text):
             return 0
         hours = hours_of(cfg)
         people = sa.person_names(cwd)
-        base = baseline_for(path, text, rec.get("name"), people)
+        base = baseline_for(path, cwd)
         held = held_rows(text, rec.get("name"), people, hours=hours, baseline=base)
         if held:
             print(reason(action, path, held, hours), file=sys.stderr)
@@ -268,7 +299,7 @@ def cmd_check(a):
         text = Path(path).read_text(encoding="utf-8", errors="replace")
         hours = hours_of(config(cwd))
         people = sa.person_names(cwd)
-        held = held_rows(text, name, people, hours=hours, baseline=baseline_for(path, text, name, people))
+        held = held_rows(text, name, people, hours=hours, baseline=baseline_for(path, cwd))
     except Exception:
         err("failed open: " + traceback.format_exc().replace("\n", " | "))
         return 0
@@ -294,16 +325,17 @@ def asked_epoch(row):
 
 
 def rollup(cwd, hours=None, now=None, base_dir=None):
-    """([(age epoch or None, state file, session name, held row dict)] oldest first, rows with no
-    time last; {session name: count of rows from before the gate that still lack a key}) across
-    every state file in the project's state folder."""
+    """(held, older): held = [(age epoch or None, state file, session name, row dict)] for rows the
+    gate judges; older = the same for rows exempted by the install snapshot that still lack a key.
+    Both oldest first, rows with no time last, across every state file in the state folder."""
     now = time.time() if now is None else now
     hours = hours_of(config(cwd)) if hours is None else hours
     d = sr.state_dir(cwd)
-    out, older = [], {}
+    out, older = [], []
     if not d or not d.is_dir():
         return out, older
     people = sa.person_names(cwd)
+    snap = snapshot(cwd, base_dir)
     for p in sorted(d.glob("*.md")):
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
@@ -311,15 +343,20 @@ def rollup(cwd, hours=None, now=None, base_dir=None):
             continue
         m = re.search(r"^# State:\s*(.+)$", text, re.M)
         name = m.group(1).strip() if m else p.stem
-        base = baseline_for(str(p), text, name, people, base_dir)
-        for h in held_rows(text, name, people, now=now, hours=hours, baseline=base):
-            out.append((asked_epoch(h["row"]), str(p), name, h))
-        n = len(held_rows(text, name, people, now=now, hours=hours)) - \
-            len(held_rows(text, name, people, now=now, hours=hours, baseline=base))
-        if n:
-            older[name] = n
-    out.sort(key=lambda r: (r[0] is None, r[0] or 0))
-    return out, older
+        base = set(snap["files"].get(os.path.realpath(p), []))
+        for h in held_rows(text, name, people, now=now, hours=hours):
+            row = (asked_epoch(h["row"]), str(p), name, h)
+            (older if _line_key(h["row"]) in base else out).append(row)
+    key = lambda r: (r[0] is None, r[0] or 0)  # noqa: E731
+    return sorted(out, key=key), sorted(older, key=key)
+
+
+def _line(r, now, hours):
+    t, path, name, h = r
+    age = f"{int((now - t) // 3600)} h old" if t else "age not recorded"
+    what = ask_fields(h["row"]).get("what") or h["row"].lstrip("- ")[:120]
+    step = ask_fields(h["row"]).get("step") or "step not recorded"
+    return f"- {age} | {name} | {what} | holds: {step} | {describe(h, now, hours)} | {path}"
 
 
 def cmd_rollup(a):
@@ -331,17 +368,17 @@ def cmd_rollup(a):
         print(f"Asks held: none incomplete or untold for {hours:g} h.")
     else:
         print(f"Asks held: {len(rows)} incomplete or untold for {hours:g} h, oldest first. Re-ask each, "
-              "then run ask_gate.py --told <file> <text> on it:")
-    for t, path, name, h in rows:
-        age = f"{int((now - t) // 3600)} h old" if t else "age not recorded"
-        what = ask_fields(h["row"]).get("what") or h["row"].lstrip("- ")[:120]
-        step = ask_fields(h["row"]).get("step") or "step not recorded"
-        print(f"- {age} | {name} | {what} | holds: {step} | {describe(h, now, hours)} | {path}")
+              "then key it and run ask_gate.py --told <file> <text> on it:")
+    for r in rows:
+        print(_line(r, now, hours))
     if older:
-        print("Rows from before the gate, still without the four keys (not gated; each session closes "
-              "them with a status word or keys them): "
-              + ", ".join(f"{n} {k}" for k, n in sorted(older.items(), key=lambda kv: -kv[1])))
-    return 1 if rows else 0
+        cap = OLDER_CAP if not a.all else len(older)
+        print(f"Asks from before the gate, still unkeyed: {len(older)} (not gated). Oldest {min(cap, len(older))} "
+              "this round: re-ask each that is still open (or have its session close it with a status word), "
+              "then key it; a keyed row leaves this list. --all lists every one.")
+        for r in older[:cap]:
+            print(_line(r, now, hours))
+    return 1 if rows or older else 0
 
 
 def cmd_told(a):
@@ -384,6 +421,7 @@ def main():
     ap.add_argument("--session")
     ap.add_argument("--cwd")
     ap.add_argument("--hours", type=float)
+    ap.add_argument("--all", action="store_true")
     a = ap.parse_args()
     if a.hook:
         return run_hook(sys.stdin.read())

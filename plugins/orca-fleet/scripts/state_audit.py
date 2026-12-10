@@ -32,9 +32,9 @@ time says "time not recorded" instead.
 
 Incomplete asks: a row under "Waiting on their yes" without all four ask keys (what:, step:,
 asked:, last told:; see ask_gate.py) is listed as MISSING ASK KEYS and counts like a missing message
-(exit 1, no --mark). Rows the file held when the gate first met it are recorded once
-(`~/.config/orca-strator/ask-gate-baseline/`) and not counted, like hand-typed times; a row written
-or edited later is judged. A complete row whose last told: is older than the project's askGate.maxAgeHours
+(exit 1, no --mark). Rows in the gate's one install snapshot of the project's state files
+(`~/.config/orca-strator/ask-gate-baseline/`) are listed as OLD ASK and not counted; a row written
+or edited later, or in a file created after the snapshot, is judged. A complete row whose last told: is older than the project's askGate.maxAgeHours
 (default 24) is listed as STALE ASK, not counted: the gate in ask_gate.py stops sleep, hand-over,
 park and release on it. Why: an ask held only in a state file, with no decision page and no
 reminder, went unasked for three days while its session slept.
@@ -147,6 +147,8 @@ def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_read
             "offers_unrecorded": offer_miss, "built_after_why": why_built,
             "hand_typed_times": hand_typed_times(state_text, baseline),
             "incomplete_waiting": [h for h in held if h["missing"]],
+            "old_unkeyed_waiting": [h for h in ask_gate.held_rows(state_text, rec.get("name"), people)
+                                    if h["missing"] and ask_baseline and ask_gate._line_key(h["row"]) in ask_baseline],
             "stale_waiting": [h for h in held if h["stale"] and not h["missing"]]}
 
 
@@ -181,8 +183,7 @@ def one(a):
         return 2
     since = transcript.parse_time(a.since).timestamp() if a.since else None
     res = audit(rec, text, since, baseline=time_baseline(path, text),
-                ask_baseline=ask_gate.baseline_for(path, text, rec.get("name"),
-                                                   ask_gate.sa.person_names(rec.get("cwd"))))
+                ask_baseline=ask_gate.baseline_for(path, rec.get("cwd") or os.getcwd()))
     errs = hook_errors(since or rec.get("lastAuditAt"))
     bad = bool(res["missing"] or res["hand_typed_times"] or res["incomplete_waiting"])  # offers and why-builds are listed for fixing, not counted as missing
     if a.mark and not bad:  # a miss stays listed until the file cites it
@@ -202,6 +203,9 @@ def one(a):
         for h in res["incomplete_waiting"]:
             print(f"  MISSING ASK KEYS {ask_gate.describe(h)}: a Waiting on their yes row needs what:, step:, "
                   "asked: (decision channel id or link) and last told: (UTC)")
+        for h in res["old_unkeyed_waiting"]:
+            print(f"  OLD ASK {ask_gate.describe(h)}: from before the gate, not counted; close it with a status "
+                  "word or add the four keys")
         for h in res["stale_waiting"]:
             print(f"  STALE ASK {ask_gate.describe(h)}: remind the person and set last told:")
         for o in res["offers_unrecorded"]:

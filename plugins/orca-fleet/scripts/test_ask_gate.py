@@ -98,14 +98,14 @@ class Hook(unittest.TestCase):
         self.base_dir = root / "baseline"
         self.b = mock.patch.object(ag, "BASELINE_DIR", self.base_dir)
         self.b.start()
-        self.seed_baseline([])
+        self.seed_baseline()
         sr.save({"sessionId": SID, "name": "Orchestrator alpha", "stateFile": str(self.state)})
 
-    def seed_baseline(self, keys, path=None):
-        import re as _re
+    def seed_baseline(self, keys_by_file=None):
+        """Write the project's install snapshot as if taken before this test's rows existed."""
         self.base_dir.mkdir(exist_ok=True)
-        f = self.base_dir / (_re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.realpath(path or self.state)) + ".json")
-        f.write_text(json.dumps(keys))
+        files = {os.path.realpath(k): v for k, v in (keys_by_file or {}).items()}
+        ag._snapshot_path(self.proj, self.base_dir).write_text(json.dumps({"installedAt": 1, "files": files}))
 
     def tearDown(self):
         self.b.stop()
@@ -181,14 +181,14 @@ class Hook(unittest.TestCase):
         self.state.write_text(state(INCOMPLETE, COMPLETE.format(t=iso(time.time() - 600))))
         (self.proj / "state" / "orchestrator-beta.md").write_text(
             "# State: Orchestrator beta\n\n## Waiting on their yes\n- Reply yes to newer | asked 2026-12-09T08:00Z\n")
-        self.seed_baseline([], self.proj / "state" / "orchestrator-beta.md")
         rows, older = ag.rollup(str(self.proj), 24)
-        self.assertEqual(older, {})
+        self.assertEqual(older, [])
         self.assertEqual([r[2] for r in rows], ["Orchestrator alpha", "Orchestrator beta"])
         self.assertLess(rows[0][0], rows[1][0])
 
-    def test_first_meet_baseline(self):
-        """Rows already in the file when the gate first meets it are not gated; an edit is judged."""
+    def test_install_snapshot(self):
+        """One snapshot per project at the first run: rows there then are exempt; a row added or
+        edited later, and every row of a file created after the snapshot, is judged."""
         for f in self.base_dir.iterdir():
             f.unlink()
         self.state.write_text(state(INCOMPLETE))
@@ -200,11 +200,30 @@ class Hook(unittest.TestCase):
         self.assertNotIn("nightly", msg)
         self.state.write_text(state(INCOMPLETE.replace("resumes: job", "resumes: job | what: x")))
         self.assertEqual(self.run_hook("Skill", {"skill": "orca-fleet:hand-over"})[0], 2)
-        rows, older = ag.rollup(str(self.proj), 24)
-        self.assertEqual(len(rows), 1)
         self.state.write_text(state(INCOMPLETE))
         rows, older = ag.rollup(str(self.proj), 24)
-        self.assertEqual((rows, older), ([], {"Orchestrator alpha": 1}))
+        self.assertEqual(rows, [])
+        self.assertEqual([r[2] for r in older], ["Orchestrator alpha"])
+
+    def test_new_file_after_snapshot_is_judged(self):
+        """The incident shape in a session started after the snapshot: no exemption, blocked."""
+        for f in self.base_dir.iterdir():
+            f.unlink()
+        self.state.write_text(state(INCOMPLETE))
+        ag.snapshot(str(self.proj))  # the project's first run, before the new session exists
+        new = self.proj / "state" / "lane-new.md"
+        new.write_text(state("- Reply yes to send X | deferred to a later release"))
+        sid2 = "22222222-2222-3333-4444-555555555555"
+        sr.save({"sessionId": sid2, "name": "Lane new", "stateFile": str(new)})
+        data = {"session_id": sid2, "cwd": str(self.proj), "tool_name": "Skill",
+                "tool_input": {"skill": "orca-fleet:hand-over"}}
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ag.run_hook(json.dumps(data)), 2)
+        self.assertEqual(self.run_hook("Skill", {"skill": "orca-fleet:hand-over"})[0], 0)  # old file: exempt
+        rows, older = ag.rollup(str(self.proj), 24)
+        self.assertEqual([r[2] for r in rows], ["Orchestrator alpha"])  # its # State: heading
+        self.assertIn("Orchestrator alpha", [r[2] for r in older])
+        self.assertTrue(all("lane-new" in r[1] for r in rows))
 
     def test_told_sets_time(self):
         self.state.write_text(state(COMPLETE.format(t="2026-12-01T10:00Z")))
@@ -216,6 +235,23 @@ class Hook(unittest.TestCase):
 
 
 class Audit(unittest.TestCase):
+    def test_audit_prints_missing_ask_keys(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.md"
+            p.write_text(state(INCOMPLETE))
+            args = mock.Mock(session=SID, state_file=str(p), since=None, mark=False, json=False)
+            out = io.StringIO()
+            with mock.patch.object(sr, "RECORDS_DIR", Path(d) / "rec"), \
+                    mock.patch.object(ag, "BASELINE_DIR", Path(d) / "base"), \
+                    mock.patch.object(state_audit, "BASELINE_DIR", Path(d) / "tbase"), \
+                    mock.patch.object(state_audit.transcript, "his_messages", lambda sid, frm: []), \
+                    mock.patch.object(state_audit.transcript, "turns", lambda sid, frm: []), \
+                    contextlib.redirect_stdout(out):
+                code = state_audit.one(args)
+            self.assertEqual(code, 1)
+            self.assertIn("MISSING ASK KEYS", out.getvalue())
+            self.assertIn("1 incomplete waiting row(s)", out.getvalue())
+
     def test_incomplete_row_is_missing(self):
         res = state_audit.audit({"sessionId": SID}, state(INCOMPLETE), None, lambda sid, frm: [], None)
         self.assertEqual(len(res["incomplete_waiting"]), 1)

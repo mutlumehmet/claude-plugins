@@ -241,8 +241,10 @@ Run `fleets.py list` and `peers --json`. Then:
   session, what is asked and what it holds. Re-ask every listed row in this roll-up, oldest first
   (`<age>, in <session>: <what>; held: <step>`); a row with no `asked:` also gets its decision
   channel entry now. Then set its `last told:` with `ask_gate.py --told <state file> "<text from the
-  row>"`, and send the owning session one line naming the keys still missing. The roll-up carries the
-  line `asks held: N re-asked` (also when N is 0). Why: an orchestrator went to sleep holding an
+  row>"`, and send the owning session one line naming the keys still missing. Below them it lists
+  the oldest ten rows from before the gate (the install snapshot; `--all` for every one): re-ask each
+  that is still open the same way, or have its session close it with a status word. The roll-up
+  carries the line `asks held: N re-asked, M from before the gate left` (also when both are 0). Why: an orchestrator went to sleep holding an
   ask only in its own state file, with no decision page; no roll-up read it and the person was not
   asked again for three days.
 - **Topic board** (when `.claude/orca-strator.json` has `topicBoard`): take the open-items rows
