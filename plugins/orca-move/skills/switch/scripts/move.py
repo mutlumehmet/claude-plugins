@@ -350,19 +350,15 @@ def resume_body(cwd, tdir, sid, chrome=False, name=None, remote_control=False):
     ac = trial_autocompact(sid, name, cwd)
     if ac:
         flag += f"--autocompact {ac} "
-    # The resume opens on another seat, so Claude Code asks "This session belongs to another account"
-    # at the first message; autocopy.py answers "Copy to <account> and continue" (Mehmet, 9 Dec
-    # 2026). Config `auto_copy: false` leaves the box to the person.
-    # Claude Code 2.1.339 added CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: with it the box never shows and the
-    # session keeps its id, name and Remote Control (measured 9 Dec 2026 on a throwaway moved from
-    # workf to workg). Set here so every move gets it even on a seat whose settings lack it; config
-    # `account_dialog: true` leaves the box on. autocopy.py stays one release as the fallback for a
-    # Claude Code without the switch (with it, autocopy never sees a box).
+    # The resume opens on another seat, so Claude Code 2.1.339+ asks "This session belongs to another
+    # account". CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG turns the box off and the session keeps its id, name
+    # and Remote Control (measured 9 Dec 2026, workf to workg; Mehmet's yes in the Admiral window). Set
+    # here so every move gets it even on a seat whose settings lack it; config `account_dialog: true`
+    # leaves the box to the person. The autocopy.py wrapper that answered the box (0.4.10 to 0.4.12)
+    # is retired in 0.4.13.
     if str(read_config().get("account_dialog", "false")).lower() in off:
         env += " && export CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1"
     run = "claude"
-    if str(read_config().get("auto_copy", "true")).lower() not in off:
-        run = f"python3 -I {shlex.quote(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'autocopy.py'))} claude"
     return f"{pre}cd {shlex.quote(cwd)} && {env} && exec {run} {flag}--resume {sid} '/orca-move:after-move'\n"
 
 
@@ -549,7 +545,7 @@ def resumed_pid(sid, tdir):
         except (OSError, ValueError):
             continue
         former = [f.get("sessionId") for f in (r.get("formerNames") or []) if isinstance(f, dict)]
-        # A copy made by the account box (answered by autocopy.py within seconds) carries the
+        # A copy made by the account box (answered by hand, or by autocopy.py before 0.4.13) carries the
         # original id only in formerNames
         if (r.get("sessionId") == sid or (former and former[-1] == sid)) and r.get("pid") and alive(r["pid"]):
             return r["pid"]
@@ -558,7 +554,8 @@ def resumed_pid(sid, tdir):
 
 def session_tty(pid):
     """The terminal a session's window owns: claude's own tty, or for a session started through
-    autocopy.py (whose claude runs on the wrapper's inner pty) the wrapper's."""
+    autocopy.py, before 0.4.13 (whose claude runs on the wrapper's inner pty), the wrapper's. Kept while
+    such sessions still run; they move to a plain resume at their next move."""
     parent = ps(pid, "ppid=")
     if parent.isdigit() and "autocopy.py" in ps(int(parent), "command="):
         pid = int(parent)
