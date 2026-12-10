@@ -508,7 +508,7 @@ class Resume(unittest.TestCase):
     def test_body_without_config_is_plain(self):
         move.read_config = lambda: {}
         body = move.resume_body("/p", "/seat", "abc")
-        self.assertRegex(body, r"^cd /p && export CLAUDE_CONFIG_DIR=/seat && export CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 && exec python3 -I \S+/autocopy\.py claude --remote-control --resume abc '/orca-move:after-move'\n$")
+        self.assertRegex(body, r"^cd /p && export CLAUDE_CONFIG_DIR=/seat && export CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 && exec claude --remote-control --resume abc '/orca-move:after-move'\n$")
 
 
     def test_account_dialog_true_leaves_the_box_on(self):
@@ -569,13 +569,13 @@ class Resume(unittest.TestCase):
         move.ps = lambda pid, f: "claude --resume x --remote-control-session-name-prefix h"
         self.assertFalse(move.wants_remote_control(1))
 
-    def test_resume_answers_the_account_copy_box_unless_turned_off(self):
+    def test_resume_runs_claude_itself_with_the_account_box_off(self):
         old = move.read_config
         try:
             move.read_config = lambda: {}
-            self.assertRegex(move.resume_body("/p", "/t", "s1"), r"exec python3 -I '?[^ ]*autocopy\.py'? claude ")
-            move.read_config = lambda: {"auto_copy": "false"}
-            self.assertIn("exec claude --remote-control --resume s1", move.resume_body("/p", "/t", "s1"))
+            body = move.resume_body("/p", "/t", "s1")
+            self.assertNotIn("autocopy", body)
+            self.assertIn("export CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 && exec claude --remote-control --resume s1", body)
         finally:
             move.read_config = old
 
