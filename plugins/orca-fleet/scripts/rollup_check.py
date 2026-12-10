@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop check for the Admiral's roll-up: the seat block must be fresh, whole and acted on.
+"""Stop check for the Admiral's roll-up: the seat block is fresh, whole and acted on, in the log.
 
 Run by stop_checks.py (check "seats") for a session whose role is `admiral`. A reply is a roll-up
 when the turn was started by the roll-up prompt (the cron's `/orca-fleet:admiral rollup`, stored
@@ -11,20 +11,24 @@ Admiral's old ROLLUP state rows). The state file itself is not read.
 A turn ends at a Stop that went through (a `stop_hook_summary` with no Stop check error); a peer
 message, task notification or compaction summary never starts a roll-up by its words. It blocks unless:
 
-1. Fresh and unfiltered: this session ran `successor.py --seats --rollup` in the last
+1. Fresh and unfiltered: this session ran `successor.py --seats --rollup --log` in the last
    FRESH_SECONDS (by the tool call's own timestamp) as a plain command: an optional `cd <dir> &&`
    in front, nothing after it but its own flags (no `|`, `;`, `&&`, `>` or `<(`, and no `--fleet`). The block is taken
    from that call's output, and its header hash must match the sha1 of the lines under it, so a
    block cut down by any route fails.
-2. Whole: the reply holds every line of that block, from `SEATS <n> <hash>` to `END SEATS <hash>`,
-   unchanged (leading list marks and spaces ignored).
-3. Acted on: every ACTION line other than `ACTION none` has, below the block, its own line starting
-   "Order" or "Reason" that names its account (the id or the label, as a whole word) or, for a
-   session line, the session; for a STALE line, a line that says "stale". One line answers one
-   ACTION line.
+2. Whole, in the log: the output's last line, `LOGGED <time> <path>`, names the log file, and the
+   entry under that file's heading `## Roll-up <time>` holds every line of that block, from
+   `SEATS <n> <hash>` to `END SEATS <hash>`, unchanged.
+3. Acted on: every ACTION line other than `ACTION none` has, below the block in that entry, its own
+   line starting "Order" or "Reason" that names its account (the id or the label, as a whole word)
+   or, for a session line, the session; for a STALE line, a line that says "stale". One line answers
+   one ACTION line.
+4. Not in the chat: the reply repeats no line of the block and none of those Order or Reason lines.
 
 Why: on 8 and 9 Dec 2026 the Admiral's roll-ups narrowed the seat command with grep and cut until
-the MOVE suffixes vanished, and four accounts sat past the weekly move line with nobody moved.
+the MOVE suffixes vanished, and four accounts sat past the weekly move line with nobody moved. So
+the block was pasted whole into the chat until 10 Dec 2026, when the person said: "those are causing
+to much noise, do you need to display why you render those?" The proof now lives in the log.
 
 Fails open: a transcript it cannot read lets the reply through. The block budget is stop_checks.py's.
 """
@@ -45,6 +49,8 @@ TAIL_BYTES = 8 * 1024 * 1024
 HEAD = re.compile(r"^SEATS (\d+) ([0-9a-f]{8})\b", re.M)  # an unread block hashes its lines too
 INVOKE = re.compile(r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\S*python3?\S*\s+(?:-I\s+)?)?\S*successor\.py[\"']?\s+--seats\b(?P<rest>.*)$",
                     re.S)
+LOG_HEAD = "## Roll-up"  # successor.py's LOG_HEAD
+LOGGED = re.compile(r"^LOGGED (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (\S.*?)\s*$", re.M)
 ORDER_LINE = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?(order|reason)\b", re.I)
 ROLLUP_PROMPT = re.compile(
     r"\A\s*(?:/?\S*admiral\s+|full\s+)?roll-?up\b"  # a typed prompt that IS a roll-up request: its first words
@@ -188,41 +194,74 @@ def _names(line, key):
     return re.search(r"(?<![\w-])" + re.escape(key.lower()) + r"(?![\w-])", line) is not None
 
 
+def log_entry(output):
+    """(path, lines): the log file the run's `LOGGED <time> <path>` line names, and the lines of its
+    `## Roll-up <time>` entry (None when the entry cannot be read). (None, None) with no such line."""
+    logged = LOGGED.findall(output)
+    if not logged:
+        return None, None
+    at, path = logged[-1]
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return path, None
+    heads = [i for i, l in enumerate(lines) if l.strip() == f"{LOG_HEAD} {at}"]
+    if not heads:
+        return path, None
+    start = heads[-1] + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith(LOG_HEAD + " ")), len(lines))
+    return path, lines[start:end]
+
+
 def check(reply, run):
     """None, or the reason the roll-up fails. `run` is (command, output, at) or None."""
     if run is None:
-        return ("Roll-up without a fresh seat block: run `successor.py --seats --rollup` as a plain command "
-                "(nothing piped, chained or redirected) in this turn and paste its block whole, from SEATS to END SEATS.")
+        return ("Roll-up without a fresh seat block: run `successor.py --seats --rollup --log` as a plain command "
+                "(nothing piped, chained or redirected) in this turn. It writes the block to the roll-up log; "
+                "keep it out of the chat.")
     cmd, output, _ = run
     if not plain_run(cmd):
-        return (f"Roll-up from filtered seat output (`{cmd[:120]}` is not a plain `successor.py --seats --rollup` "
-                "call): run it with nothing piped, chained or redirected, and paste the block whole.")
+        return (f"Roll-up from filtered seat output (`{cmd[:120]}` is not a plain `successor.py --seats --rollup "
+                "--log` call): run it with nothing piped, chained or redirected.")
     block = block_of(output)
     if not block:
         return ("The last `--seats --rollup` run printed no complete block (SEATS ... END SEATS, hash matching): "
-                "run it again and paste the block whole.")
-    have = {_norm(l) for l in reply.splitlines()}
+                "run it again with --log.")
+    path, entry = log_entry(output)
+    if path is None:
+        failed = re.search(r"^LOG FAILED.*$", output, re.M)
+        return (f"The seat block is not in the roll-up log ({failed.group(0) if failed else 'the run had no --log'}): "
+                "run `successor.py --seats --rollup --log` from the project folder.")
+    if entry is None:
+        return f"The roll-up log {path} has no entry for this run: run `successor.py --seats --rollup --log` again."
+    have = {_norm(l) for l in entry}
     missing = [l for l in block if _norm(l) not in have]
     if missing:
-        return (f"The seat block is not whole in the reply: {len(missing)} line(s) missing or changed, first: "
-                f"'{missing[0][:160]}'. Paste it unchanged, every line from '{block[0]}' to '{block[-1]}'.")
-    lines = reply.splitlines()
-    last = max(i for i, l in enumerate(lines) if _norm(l) == block[-1])
-    orders = [l.lower() for l in lines[last + 1:] if ORDER_LINE.match(l)]
+        return (f"The seat block is not whole in the roll-up log {path}: {len(missing)} line(s) missing or changed, "
+                f"first: '{missing[0][:160]}'. Run `successor.py --seats --rollup --log` again.")
+    last = max(i for i, l in enumerate(entry) if _norm(l) == block[-1])
+    orders = [l for l in entry[last + 1:] if ORDER_LINE.match(l)]
     used, unanswered = set(), []
     for a in block:
         if not a.startswith("ACTION ") or a == "ACTION none":
             continue
         keys = [k.lower() for k in keys_of(a) if k]
-        hit = next((i for i, o in enumerate(orders) if i not in used and any(_names(o, k) for k in keys)), None)
+        hit = next((i for i, o in enumerate(orders)
+                    if i not in used and any(_names(o.lower(), k) for k in keys)), None)
         if hit is None:
             unanswered.append(a)
         else:
             used.add(hit)
     if unanswered:
-        return (f"{len(unanswered)} ACTION line(s) with no order or reason, first: '{unanswered[0][:160]}'. Below "
-                "the block, give each ACTION its own line starting 'Order' (the move you sent, to whom) or "
-                "'Reason' (why not now), naming its account or session as a whole word.")
+        return (f"{len(unanswered)} ACTION line(s) with no order or reason in the roll-up log, first: "
+                f"'{unanswered[0][:160]}'. At the end of {path}, below the block, give each ACTION its own line "
+                "starting 'Order' (the move you sent, to whom) or 'Reason' (why not now), naming its account or "
+                "session as a whole word. Not in the chat.")
+    private = {_norm(l) for l in block + orders} - {""}
+    if any(_norm(l) in private for l in reply.splitlines()):
+        return (f"The seat block or its Order and Reason lines are in the chat. They are in the log already: send the "
+                f"roll-up again without them, with one short line 'full seat check: {path}'.")
     return None
 
 
@@ -247,4 +286,5 @@ def check_reply(data, ctx):
     runs, prompt = turn
     if not reply.strip() or not is_rollup(reply, prompt):
         return None
-    return check(reply, runs[-1] if runs else None)
+    logged = [r for r in runs if "--log" in r[0].split()]  # a later placement read is not the roll-up's run
+    return check(reply, (logged or runs)[-1] if runs else None)

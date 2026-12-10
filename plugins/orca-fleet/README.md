@@ -114,6 +114,7 @@ Sessions talk with SendMessage. [`orca-peers`](../orca-peers) finds their addres
 | `maxQueuedBuildsPerLane` | Builds that may queue behind a lane's current one, top level or per fleet; over it the next build goes to a new or idle lane (conduct, Parallel by default; `lane_load.py`) | No | `1` |
 | `singleWriter` | Resources only one stream may use at a time, top level or per fleet: a list of `{"name", "why"}`. Their names are the allowed `waits: single-writer: <name>` values besides the merge lock, a fixture record and a production step | No | none |
 | `seats.maxOrchestratorsPerAccount` | Most live orchestrators one account may hold; the seat block prints an `ORCHESTRATORS` ACTION line past it | No | `3` |
+| `admiral.files.rollupLog` | Folder of the Admiral's roll-up log, one file per day: each roll-up's whole seat block, its Order and Reason lines and the report lines kept out of the chat. The seats Stop check reads it | No | `<stateDir>/rollup-log` |
 | `admiral.crons.rollup`, `admiral.files.orders`, `admiral.checkers.min` | The Admiral's roll-up (a full cron or a minute field), its orders file, and checkers kept when the ledger is empty | No | `28`, `<handoffDir>/admiral-orders.md`, `1` |
 
 ## State file and session record
