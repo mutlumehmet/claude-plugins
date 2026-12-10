@@ -623,7 +623,8 @@ are how a row gets its keys, written the same turn the row is:
    on it, so it prints under **Waiting on you** either way. Any other carried row whose topic is
    outside your fleet's label, or that another fleet built or will act on, is not yours even when
    its Owner cell names your fleet: it gets `owner: <the fleet whose label covers it>`, and you
-   offer once to move it there ("Reply yes to move these N rows to <fleet>"); move it only on the
+   offer once to move it there ("Reply yes to move these N rows to <fleet>, so each fleet's state
+   answer lists its own rows"); move it only on the
    person's yes. A row with no open-items id gets `owner: owner not recorded`.
    Why: on 6 Dec 2026 a sync orchestrator answered "what is the state?" with "11 older questions
    carried over from the last handover", 9 of them other fleets' topics, and three times
@@ -1026,11 +1027,13 @@ had already said. So a question is non blocking by default:
    up, and an ask inside a status, roll-up or takeover report. Short is fine, one clause each, and it
    holds where a rule says "one line" or where a plain yes/no skips the validator (step 6): those
    limits shorten the goal and reason, they never drop them. Take both from the item's brief, its
-   Promise block or the person's own words, not from the PR title. Example: "Goal: Ryan's team uses
-   Beta on Monday. Reason: staff cannot see Beta today, so this step opens it to them. Action: merge
-   #2404, approve?" Out of scope: a status line or state answer with no ask in it. A PreToolUse hook
+   Promise block or the person's own words, not from the PR title. Example: "Goal: the sales team
+   uses the new screen on Monday. Reason: staff cannot see it today, so this step opens it to them.
+   Action: merge #123, approve?" Out of scope: a status line or state answer with no ask in it. A
+   PreToolUse hook
    (`scripts/goal_reason.py`) refuses a question box whose question text names no goal (the word
-   "goal") or no reason ("reason" or "because"), at most twice in ten minutes, then lets it through;
+   "goal") or no reason ("reason", "because" or "why"), at most twice in ten minutes, then lets it
+   through;
    asks in text replies stay a written rule, because a word count in a long reply cannot tell where
    the ask is. Why: the person, 10 Dec 2026: "you are not reminding me of the reason for the thing
    we are doing. You are just saying, 'I'm going to do this, this, this. Do you approve?' but you

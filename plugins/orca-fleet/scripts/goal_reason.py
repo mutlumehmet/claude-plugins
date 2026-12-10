@@ -11,7 +11,7 @@ this step, what it unblocks) before the action.
 What this checks, and only this: a PreToolUse hook on AskUserQuestion, for the sessions that talk to
 the person (orchestrator, admiral, solo) with a state file. Each question's own text (not only its
 options or previews, which the person reads after the question) must name a goal (the word "goal")
-and a reason (the word "reason" or "because"). A box that misses either on any question is refused
+and a reason (the word "reason", "because" or "why", as in a "Why:" line). A box that misses either on any question is refused
 with the example to copy, at most BOX_MAX times in BOX_WINDOW per session, then let through, so a
 wrong refusal can never stall a session. Asks in plain text replies ("Reply yes to ...") and in
 relayed lines are not checked: words like "goal" in a long reply say nothing reliable about where
@@ -39,9 +39,9 @@ BOX_MAX = 2
 BOX_WINDOW = 10 * 60
 
 GOAL = re.compile(r"(?i)\bgoals?\b")
-REASON = re.compile(r"(?i)\b(?:reasons?|because)\b")
-EXAMPLE = ('"Goal: Ryan\'s team uses Beta on Monday. Reason: staff cannot see Beta today, so this step '
-           'opens it to them. Action: merge #2404, approve?"')
+REASON = re.compile(r"(?i)\b(?:reasons?|because|why)\b")
+EXAMPLE = ('"Goal: the sales team uses the new screen on Monday. Reason: staff cannot see it today, so this step '
+           'opens it to them. Action: merge #123, approve?"')
 
 
 def missing(text):

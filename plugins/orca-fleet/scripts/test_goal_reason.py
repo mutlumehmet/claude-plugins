@@ -12,8 +12,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import goal_reason as gr  # noqa: E402
 
-GOOD = "Goal: Ryan's team uses Beta on Monday. Reason: staff cannot see Beta today. Action: merge #2404, approve?"
-BARE = "Merge #2404 now?"
+GOOD = "Goal: the sales team uses the new screen on Monday. Reason: staff cannot see it today. Action: merge #123, approve?"
+BARE = "Merge #123 now?"
 
 
 def box(*questions):
@@ -23,12 +23,13 @@ def box(*questions):
 class Missing(unittest.TestCase):
     def test_labelled_and_sentence_forms_pass(self):
         self.assertEqual(gr.missing(GOOD), [])
-        self.assertEqual(gr.missing("The goal is a working Beta on Monday; merge #2404 now, because staff cannot see it?"), [])
+        self.assertEqual(gr.missing("The goal is a working new screen on Monday; merge #123 now, because staff cannot see it?"), [])
 
     def test_bare_action_misses_both(self):
         self.assertEqual(gr.missing(BARE), ["goal", "reason"])
-        self.assertEqual(gr.missing("Goal: Beta on Monday. Merge #2404?"), ["reason"])
-        self.assertEqual(gr.missing("Merge #2404, because staff cannot see Beta?"), ["goal"])
+        self.assertEqual(gr.missing("Goal: the new screen on Monday. Merge #123?"), ["reason"])
+        self.assertEqual(gr.missing("Merge #123, because staff cannot see it?"), ["goal"])
+        self.assertEqual(gr.missing("Goal: the new screen on Monday. Why: staff cannot see it. Merge #123?"), [])
 
     def test_only_the_question_text_counts(self):
         tool_input = box(BARE)

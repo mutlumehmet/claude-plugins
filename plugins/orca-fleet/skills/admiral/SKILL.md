@@ -398,7 +398,8 @@ the fleet it belongs to named (keyed `resumes:` when the Admiral's own work stop
 script prints it under **Waiting on you** and "Nothing is waiting" never sits above an open ask.
 Below the script output, give one line per fleet from your last roll-up, labelled with that
 orchestrator's name and the roll-up time, carrying that fleet's open questions for the person, each
-with its goal and reason (each fleet's own state is its orchestrator's answer). These lines go below the script output, never above
+with its goal and reason (each fleet's own state is its orchestrator's answer). These lines go below
+the script output, never above
 it. This answer crosses fleets, so it goes through the validator as in Done when and checked
 answers.
 
@@ -599,8 +600,9 @@ both follows this and makes it work for the fleets:
    yes to ..." line, a merge, release, email or access yes. One clause each is enough; a "one line
    each" list shortens them, never drops them. A relayed ask that arrives without them goes back to
    its sender, or you add them from the item's brief or Promise block before it reaches the person.
-   Example: "Goal: Ryan's team uses Beta on Monday. Reason: staff cannot see Beta today, so this
-   step opens it to them. Action: merge #2404, approve?" A status line with no ask is out of scope.
+   Example: "Goal: the sales team uses the new screen on Monday. Reason: staff cannot see it today,
+   so this
+   step opens it to them. Action: merge #123, approve?" A status line with no ask is out of scope.
    The `goal_reason.py` hook refuses a box whose question text names no goal or no reason (at most
    twice in ten minutes). Why: the person, 10 Dec 2026: "you are not reminding me of the reason for
    the thing we are

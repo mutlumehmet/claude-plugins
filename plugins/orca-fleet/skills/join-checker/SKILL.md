@@ -114,9 +114,10 @@ extend that tooling (the account, route or rule change and what it needs from th
 Recommended; a manual stopgap (the person's own browser, a session checking by hand) is only a later
 choice, labelled "stopgap, one-off". A question that offers a manual route without an "extend the
 tooling" choice or, where the tooling cannot be extended, a "Why not the tooling:" line saying why,
-comes back to you. Then leave a note in the row (`waiting on the person: <question>`) without a
-result, and check the next row. When the whole queue waits on it, send "waiting on the person:
-<question>" before you stop. Sign-in problems still go to the orchestrator in one message, as in
+comes back to you. Then leave a note in the row (`waiting on the person: Goal: <goal>. Reason:
+<reason>. Ask: <question>`) without a result, and check the next row. When the whole queue waits on
+it, send "waiting on the person: Goal: <goal>. Reason: <reason>. Ask: <question>" before you stop.
+Sign-in problems still go to the orchestrator in one message, as in
 Start.
 Answer first: when the person's last input holds a question, answer it as the last text of a turn
 with no tool call after it and open any box in the next turn, or put the whole answer in the

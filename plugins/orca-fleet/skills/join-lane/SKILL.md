@@ -330,7 +330,8 @@ default:
 3. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (on the `orchestrator` or `parent` line, only where the rules
    file lets lanes ask the person). If you must wait, first send your reporter one line: "waiting
-   on the person: <question>", so the orchestrator or Admiral can tell them which window holds it.
+   on the person: Goal: <goal>. Reason: <reason>. Ask: <question>", so the orchestrator or Admiral
+   can tell them which window holds it.
    **Validator gate for plan-shaping questions** (`conduct`, Questions for the person, step 6):
    a question whose answer changes how your work is planned or built (which option gets built,
    data that moves, changes or goes, a production step, an email, a merge with side effects) is
@@ -351,8 +352,9 @@ default:
    person" line, a merge, release, email or access yes), opens with the goal (what we are trying to
    achieve) and the reason (why this step, what it unblocks), then the action. Take both from your
    brief's Promise block or the person's own words. One clause each is enough; "one line" limits
-   shorten them, never drop them. Example: "Goal: Ryan's team uses Beta on Monday. Reason: staff
-   cannot see Beta today, so this step opens it to them. Action: merge #2404, approve?" A report
+   shorten them, never drop them. Example: "Goal: the sales team uses the new screen on Monday.
+   Reason: staff
+   cannot see it today, so this step opens it to them. Action: merge #123, approve?" A report
    or status with no ask is out of scope. Why: the person, 10 Dec 2026: "you are not reminding me of
    the reason for the thing we are
    doing. You are just saying, 'I'm going to do this, this, this. Do you approve?'"
