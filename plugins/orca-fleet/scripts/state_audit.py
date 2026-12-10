@@ -30,6 +30,15 @@ Why: on 9 Dec 2026 an orchestrator wrote "~10:25" for an event at 09:26:25Z and 
 "~18:35" for a commit made at 17:35; both were typed from memory. A row that cannot get its real
 time says "time not recorded" instead.
 
+Incomplete asks: a row under "Waiting on their yes" without all four ask keys (what:, step:,
+asked:, last told:; see ask_gate.py) is listed as MISSING ASK KEYS and counts like a missing message
+(exit 1, no --mark). Rows the file held when the gate first met it are recorded once
+(`~/.config/orca-strator/ask-gate-baseline/`) and not counted, like hand-typed times; a row written
+or edited later is judged. A complete row whose last told: is older than the project's askGate.maxAgeHours
+(default 24) is listed as STALE ASK, not counted: the gate in ask_gate.py stops sleep, hand-over,
+park and release on it. Why: an ask held only in a state file, with no decision page and no
+reminder, went unasked for three days while its session slept.
+
 Exit code: 0 when nothing is missing, 1 when something is, 2 on a usage problem.
 """
 
@@ -48,6 +57,7 @@ import reporting  # noqa: E402
 import session_record as sr  # noqa: E402
 import state_hook  # noqa: E402
 import offers  # noqa: E402
+import ask_gate  # noqa: E402
 import transcript  # noqa: E402
 
 
@@ -110,7 +120,8 @@ def time_baseline(path, state_text, base_dir=None):
     return set(keys)
 
 
-def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_reader=transcript.turns, baseline=None):
+def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_reader=transcript.turns, baseline=None,
+          ask_baseline=None):
     """{messages, cited, missing: [...], no_ask: [...]} for one session record."""
     msgs = []
     for sid, frm, until in windows(rec, since):
@@ -130,9 +141,13 @@ def audit(rec, state_text, since=None, reader=transcript.his_messages, turn_read
         offer_miss, why_built = offers.audit_turns(tns, state_text)
     no_ask_body = next((b for h, b in state_hook.sections(state_text) if h.lower().startswith("reviewed")), "")
     no_ask = [m for m in msgs if m["id"] in no_ask_body]
+    people = ask_gate.sa.person_names(rec.get("cwd"))
+    held = ask_gate.held_rows(state_text, rec.get("name"), people, baseline=ask_baseline)
     return {"messages": len(msgs), "cited": len(msgs) - len(missing), "missing": missing, "no_ask": no_ask,
             "offers_unrecorded": offer_miss, "built_after_why": why_built,
-            "hand_typed_times": hand_typed_times(state_text, baseline)}
+            "hand_typed_times": hand_typed_times(state_text, baseline),
+            "incomplete_waiting": [h for h in held if h["missing"]],
+            "stale_waiting": [h for h in held if h["stale"] and not h["missing"]]}
 
 
 def hook_errors(since_epoch):
@@ -165,22 +180,30 @@ def one(a):
         print(f"Cannot read {path}: {e.strerror}", file=sys.stderr)
         return 2
     since = transcript.parse_time(a.since).timestamp() if a.since else None
-    res = audit(rec, text, since, baseline=time_baseline(path, text))
+    res = audit(rec, text, since, baseline=time_baseline(path, text),
+                ask_baseline=ask_gate.baseline_for(path, text, rec.get("name"),
+                                                   ask_gate.sa.person_names(rec.get("cwd"))))
     errs = hook_errors(since or rec.get("lastAuditAt"))
-    bad = bool(res["missing"] or res["hand_typed_times"])  # offers and why-builds are listed for fixing, not counted as missing
+    bad = bool(res["missing"] or res["hand_typed_times"] or res["incomplete_waiting"])  # offers and why-builds are listed for fixing, not counted as missing
     if a.mark and not bad:  # a miss stays listed until the file cites it
         sr.update(sid, lastAuditAt=int(time.time()))
     if a.json:
         print(json.dumps(dict(res, state_file=path, hook_errors=errs), indent=1))
     else:
         print(f"State audit {sid[:8]} ({path}): {res['messages']} message(s), {res['cited']} cited, "
-              f"{len(res['missing'])} missing" + (f", {len(res['hand_typed_times'])} hand-typed time(s)."
-                                                    if res["hand_typed_times"] else "."))
+              f"{len(res['missing'])} missing" + (f", {len(res['hand_typed_times'])} hand-typed time(s)"
+                                                    if res["hand_typed_times"] else "")
+              + (f", {len(res['incomplete_waiting'])} incomplete waiting row(s)." if res["incomplete_waiting"] else "."))
         for m in res["missing"]:
             print(f"  MISSING {m['id']} {m['at']} [{m['kind']}] {m['text'][:200]!r}")
         for n, line in res["hand_typed_times"]:
             print(f"  HAND-TYPED TIME line {n}: {line[:200]!r}: replace the ~time with one from the clock "
                   "(date -u +%FT%TZ, or a tool's timestamp), or write 'time not recorded'")
+        for h in res["incomplete_waiting"]:
+            print(f"  MISSING ASK KEYS {ask_gate.describe(h)}: a Waiting on their yes row needs what:, step:, "
+                  "asked: (decision channel id or link) and last told: (UTC)")
+        for h in res["stale_waiting"]:
+            print(f"  STALE ASK {ask_gate.describe(h)}: remind the person and set last told:")
         for o in res["offers_unrecorded"]:
             print(f"  OFFER NOT RECORDED {o['at']} {o['text'][:200]!r}: no row of the file mentions it: record it (Waiting if still open, Decisions if answered)")
         for w in res["built_after_why"]:

@@ -41,6 +41,8 @@ Every yes this session asked for and did not get, and every drafted message not 
 asked at, the exact yes sentence, what is held behind it (draft text or file path), channel and
 recipient, open-items id. A line anywhere else in this note that says "no yes yet", "drafted",
 "not sent" or "waiting" belongs here instead. The successor reads this section first and asks again.
+The same row in the state file carries `what:`, `step:`, `asked:` (decision channel) and `last told:`
+(UTC); `ask_gate.py --check` must exit 0 before this note is finished.
 | Asked at | The exact yes sentence | Held behind it (draft text or file path) | Channel and recipient | Open item |
 |---|---|---|---|---|
 | <18:20> | <"Reply yes to send this reply to Louise on ticket ea7e1f43"> | <draft text, or path> | <support ticket ea7e1f43, Louise> | <S9-1406> |

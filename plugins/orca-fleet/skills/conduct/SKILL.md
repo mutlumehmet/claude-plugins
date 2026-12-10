@@ -849,6 +849,16 @@ the person or the Admiral says so, or your orders do; there is no automatic slee
 
 **`conduct sleep`** (finish or park the step in hand first):
 
+0. **Ask gate:** `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ask_gate.py" --check`. Exit 1 lists each
+   row under `## Waiting on their yes` that lacks `what:`, `step:`, `asked:` (the decision channel
+   id or link) or `last told:` (UTC), or was last told more than `askGate.maxAgeHours` ago (default
+   24). Do not sleep until it exits 0: record the question in the decision channel, remind the
+   person (or tell the Admiral, who re-asks it in its roll-up), set `last told:` from the clock, or
+   move the row to Handed on with `owner:` when another session holds it. A hook refuses the Skill
+   call for `conduct sleep` on the same rows, and an ask is never put off "to later" without a date
+   and a decision channel entry. Why: an orchestrator put an ask off "to a later release" with no
+   date and slept holding it only in its own state file; the release went out without it and the
+   person was not asked again for three days.
 1. Delete your crons (CronList, then CronDelete each). CronList must come back
    empty for this fleet.
 2. Several fleets: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" sleep --fleet <id>`, so
