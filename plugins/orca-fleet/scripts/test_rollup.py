@@ -184,6 +184,10 @@ class Check(unittest.TestCase):
         self.assertIn("in the chat", self.verdict(reply=self.QUIET + "\n- " + self.block[-2]))
         self.assertIn("in the chat", self.verdict(reply=self.QUIET + "\n" + self.orders.splitlines()[0]))
 
+    def test_an_asks_reason_line_may_be_in_both(self):
+        ask = "Goal: staff see the new screen.\nReason: nobody can open it until it ships.\nAction: merge #1?\n"
+        self.assertIsNone(self.verdict(reply=self.QUIET + "\n" + ask, orders=self.orders + ask))
+
     def test_log_rollup_writes_what_the_check_reads(self):
         with tempfile.TemporaryDirectory() as t:
             cfg = Path(t) / ".claude" / "orca-strator.json"

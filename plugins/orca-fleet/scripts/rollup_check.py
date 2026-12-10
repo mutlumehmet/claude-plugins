@@ -23,7 +23,8 @@ message, task notification or compaction summary never starts a roll-up by its w
    line starting "Order" or "Reason" that names its account (the id or the label, as a whole word)
    or, for a session line, the session; for a STALE line, a line that says "stale". One line answers
    one ACTION line.
-4. Not in the chat: the reply repeats no line of the block and none of those Order or Reason lines.
+4. Not in the chat: the reply repeats no line of the block and none of those Order or Reason lines
+   (an ask's own "Reason:" line may stand in both).
 
 Why: on 8 and 9 Dec 2026 the Admiral's roll-ups narrowed the seat command with grep and cut until
 the MOVE suffixes vanished, and four accounts sat past the weekly move line with nobody moved. So
@@ -258,7 +259,7 @@ def check(reply, run):
                 f"'{unanswered[0][:160]}'. At the end of {path}, below the block, give each ACTION its own line "
                 "starting 'Order' (the move you sent, to whom) or 'Reason' (why not now), naming its account or "
                 "session as a whole word. Not in the chat.")
-    private = {_norm(l) for l in block + orders} - {""}
+    private = {_norm(l) for l in block + [orders[i] for i in used]} - {""}
     if any(_norm(l) in private for l in reply.splitlines()):
         return (f"The seat block or its Order and Reason lines are in the chat. They are in the log already: send the "
                 f"roll-up again without them, with one short line 'full seat check: {path}'.")
