@@ -28,7 +28,12 @@ CLOSED, RESOLVED, DROPPED, followed by a space, `:` or `~`) is left out.
 <!-- - <open-items id or new> | <their exact words> | asked <UTC time> (msg <id>) | open / answered <time> -->
 
 ## Waiting on their yes
-<!-- - <exact yes sentence> | what waits (draft path or PR) | asked <time> | resumes: <item, only if our work stops> | <open-items id> -->
+<!-- - <exact yes sentence> | what: <one plain sentence: what the person is asked> | step: <the next action once answered> | asked: <decision channel id or link> | last told: <UTC time, e.g. 2026-12-10T12:45Z> | what waits (draft path or PR) | asked <time> | resumes: <item, only if our work stops> | <open-items id>
+Every row here needs the four ask keys what:, step:, asked: and last told: (each a whole | field).
+ask_gate.py refuses conduct sleep, hand-over, fleets.py park and a release command while a row
+lacks one, or was last told more than askGate.maxAgeHours ago (default 24); state_audit.py lists a
+row without them as MISSING ASK KEYS. Never put an ask off "to later" without a date and a decision
+channel entry. After reminding the person: ask_gate.py --told <this file> "<text in the row>". -->
 
 ## Work in flight
 <!-- - <plan or step> | status | next step | <open-items id> -->

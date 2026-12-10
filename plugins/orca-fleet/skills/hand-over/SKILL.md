@@ -16,6 +16,14 @@ hands over only when the person asks, a seat move fails or the trial is stopped.
 
 ## 1. Write the note (always)
 
+- **Ask gate first:** `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ask_gate.py" --check`. Exit 1
+  lists each row under `## Waiting on their yes` in your state file that lacks `what:`, `step:`,
+  `asked:` (the decision channel id or link) or `last told:` (UTC), or was last told more than
+  `askGate.maxAgeHours` ago (default 24). Fix each before the note: record the question in the
+  decision channel, remind the person (a lane: through its reporter), set `last told:` from the
+  clock (`date -u +%FT%TZ`), or move the row to Handed on with `owner:`. A hook refuses the Skill
+  call for `hand-over` on the same rows. Why: an ask the person was never re-asked survived only in
+  a state file while its session slept, and nothing stopped it.
 - Find your role: admiral, orchestrator, lane or checker (from how this session was started, or its name).
 - Copy `${CLAUDE_PLUGIN_ROOT}/templates/handoff-<role>.md` and fill every section from the files
   and the conversation. Exact ids, branches, shas, PR numbers, paths and commands; nothing from

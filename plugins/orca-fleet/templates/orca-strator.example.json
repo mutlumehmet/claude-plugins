@@ -109,6 +109,10 @@
   },
   "freshnessPlugins": ["orca-move", "orca-peers"],
   "maxQueuedBuildsPerLane": 1,
+  "askGate": {
+    "releaseCommands": ["\\bgh\\s+workflow\\s+run\\s+\\S*release\\S*"],
+    "maxAgeHours": 24
+  },
   "singleWriter": [
     {"name": "local-db", "why": "one lane runs the local database stack with branch migrations at a time"}
   ],

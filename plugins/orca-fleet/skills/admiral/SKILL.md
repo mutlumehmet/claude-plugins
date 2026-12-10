@@ -234,6 +234,19 @@ Run `fleets.py list` and `peers --json`. Then:
   note's `## Waiting on the person's yes in this window`, whichever window asked it. Why: a question
   recorded once in a fleet window sat three days with a finished plan behind it, because no roll-up
   repeated it.
+- **Asks held in state files:** run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ask_gate.py" --rollup`.
+  It reads every state file in the project's state folder (sleeping and parked sessions too) and
+  lists each `## Waiting on their yes` row that lacks `what:`, `step:`, `asked:` or `last told:`, or
+  was last told more than `askGate.maxAgeHours` ago (default 24), oldest first, with its age, the
+  session, what is asked and what it holds. Re-ask every listed row in this roll-up, oldest first
+  (`<age>, in <session>: <what>; held: <step>`); a row with no `asked:` also gets its decision
+  channel entry now. Then set its `last told:` with `ask_gate.py --told <state file> "<text from the
+  row>"`, and send the owning session one line naming the keys still missing. Below them it lists
+  the oldest ten rows from before the gate (the install snapshot; `--all` for every one): re-ask each
+  that is still open the same way, or have its session close it with a status word. The roll-up
+  carries the line `asks held: N re-asked, M from before the gate left` (also when both are 0). Why: an orchestrator went to sleep holding an
+  ask only in its own state file, with no decision page; no roll-up read it and the person was not
+  asked again for three days.
 - **Topic board** (when `.claude/orca-strator.json` has `topicBoard`): take the open-items rows
   (`files.openItems`) and the decision channel entries raised or changed since the last roll-up or
   in the last 48 hours, whichever is longer (after a takeover, all open ones), and compare them with
@@ -331,7 +344,8 @@ a compaction or a handover. If it does not exist yet:
 ## `sleep <id>` and `wake <id>`
 
 When the person says to park a fleet that has nothing to build ("sleep the clients fleet"), message
-its orchestrator: "Sleep now: `/orca-fleet:conduct sleep`." To bring it back: "Wake now:
+its orchestrator: "Sleep now: `/orca-fleet:conduct sleep`." Its ask gate refuses while it holds
+an incomplete or untold waiting row; it fixes those first (see `conduct`, `sleep`). To bring it back: "Wake now:
 `/orca-fleet:conduct wake`" (or simply give it work). Wait for its one line and say it in the next
 roll-up. If the orchestrator is gone, there is nothing to sleep: say so. Sleeping is not closing: the
 session, its context, its lanes' notes and its config entry all stay.
@@ -424,7 +438,11 @@ The rules file decides whether a yes given in this window counts, and for what. 
 merge or release the person said yes to here, you carry out yourself (take the merge lock, follow the
 rules file, release the lock, run `item_backlinks.py --pr <N>` and write a line on every item it
 lists (`conduct`, "Every item a merged PR names gets a line"), then tell the fleet's orchestrator
-"merged #N as <sha>, the person's yes in the Admiral window"). Never pass a yes on as a message for another session to act on (a merge, a
+"merged #N as <sha>, the person's yes in the Admiral window"). Before a release, run
+`ask_gate.py --rollup`: every ask it lists that the release could carry (a setting to switch on, a
+step that waits for "the next release") is put to the person now, with its age, or given a date
+and a decision channel entry; the hook also refuses a release command while your own state file
+holds an incomplete or stale waiting row. Never pass a yes on as a message for another session to act on (a merge, a
 release or a send): in its window that is a relayed yes, which never counts. A send batch a lane
 prepared runs in the window that holds the yes (`conduct`, Outward sends).
 Unless the rules file says otherwise, the person's yes to "merge when every check passes" still

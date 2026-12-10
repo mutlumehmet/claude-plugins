@@ -258,6 +258,9 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   first, or ask your reporter. Why: a test record a planned session needed was frozen on an earlier
   order.
 - **Anything new** (a decision, a question, a deferral): a row in the open-items file, same turn.
+  A deferral carries a date or a trigger; one that puts off an ask to the person also gets its
+  decision channel entry and a complete Waiting row (`what:`, `step:`, `asked:`, `last told:`),
+  never "later" alone.
 - **Read the orders** whenever the orchestrator says "orders updated".
 - **Blocked:** tell your reporter what blocks you and what would unblock it, then carry on with
   anything that does not depend on it; stop only when nothing does. On the `orchestrator` or
@@ -397,7 +400,9 @@ half done, add an open-items row for anything unfinished, reply `parked`, and st
 asked closes this window.
 
 **Parking with work left** (closed by "Close now" before the work is done, told to wait for
-something, or parking yourself as your brief says): write your handoff note first
+something, or parking yourself as your brief says): the ask gate (`ask_gate.py --check`, and a hook
+on `fleets.py park`) refuses while your state file holds a waiting row without `what:`, `step:`,
+`asked:` and `last told:`, or one not told in the last 24 hours; fix those first. Write your handoff note first
 (`/orca-fleet:hand-over`, without `start`), then put the lane on the shared parked list:
 
 ```bash
