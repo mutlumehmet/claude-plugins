@@ -219,14 +219,16 @@ Run `fleets.py list` and `peers --json`. Then:
 - **Questions for the person:** every "waiting on the person" or "question for the person" line from
   an orchestrator, lane or checker since the last round, and the open rows in the decision channel
   (see Questions for the person). Check each against the person's own words first and answer any
-  they already settled. Put the rest in the roll-up, one line each: the question, where it is
-  recorded, which window waits on it and what is stuck behind it. A session that peers shows
+  they already settled. Put the rest in the roll-up, one line each: the goal and reason (Questions
+  for the person, step 7), the question, where it is recorded, which window waits on it and what is
+  stuck behind it. A session that peers shows
   `waiting` with no such line: name it too. Read the decision channel itself every round, and the
   `## Waiting on the person` and `## Waiting on the person's yes in this window` sections of each
   orchestrator's newest handoff note; do not rely on lines sent to you. The roll-up carries the line
   `decision channel read: N open` (also when N is 0). A "question for the person" line arrives with
-  its `Checked:` line (see Questions for the person, step 1); one without it goes back to its
-  sender. A "waiting on the person" line points to a question already sent and is never bounced. A
+  its `Checked:` line (see Questions for the person, step 1) and its `Goal:` and `Reason:` (step 7);
+  one without them goes back to its sender. A "waiting on the person" line points to a question
+  already sent and is never bounced. A
   roll-up without the `decision channel read` line is not finished. Every open row is repeated in
   every roll-up and every takeover report until the person answers or drops
   it, oldest first, with its age and what is held behind it (`asked 3 days ago, in <window>:
@@ -304,8 +306,9 @@ a compaction or a handover. If it does not exist yet:
   `stateFile.standingYesKinds`, with your session id and the time), a decision, a rule learned. Cite
   each of their messages by its 8-character id. The open-items file stays the master; link its ids.
 - A message of theirs that holds no ask still gets cited, under "Reviewed, no ask".
-- **Every offer leaves a row.** An offer in your reply ("Reply yes to X", "Say go and I'll Y") is
-  acted on in the same turn, or written before the reply ends as a row under Waiting on their yes
+- **Every offer leaves a row.** An offer in your reply ("Reply yes to X", "Say go and I'll Y")
+  opens with its goal and reason (Questions for the person, step 7), and is acted on in the same
+  turn, or written before the reply ends as a row under Waiting on their yes
   with the offer's words and a key (`resumes:` or `to:`). Writing the row is the fix; deleting the
   offer from the reply is not. A Stop check (`scripts/stop_checks.py`) blocks a reply with an
   unrecorded offer, at most twice, and fails open; quoted text, `>` lines and code blocks (a lane's
@@ -324,7 +327,9 @@ a compaction or a handover. If it does not exist yet:
 ## `start-fleet <id> "<label>" [brief]`
 
 1. Check the id (lowercase, digits, dashes) is not in `fleets` or `fleets.py list`.
-2. Show the person, in one AskUserQuestion, what will be written: the `fleets.<id>` entry (label,
+2. Show the person, in one AskUserQuestion that opens with the goal and reason (Questions for the
+   person, step 7: what the fleet is for, why a new fleet rather than an existing one), what will be
+   written: the `fleets.<id>` entry (label,
    orders file `<handoffDir>/<id>-orders.md`, cron minutes offset from the other fleets so crons do
    not fire together), and the orchestrator brief from `templates/brief.md` (what this fleet builds,
    its Done when list, the lanes to start first, the rules file). Write them after the yes; create the orders file from the template.
@@ -392,8 +397,9 @@ Every open decision-channel row the person owes goes in your state file's Waitin
 the fleet it belongs to named (keyed `resumes:` when the Admiral's own work stops on it), so the
 script prints it under **Waiting on you** and "Nothing is waiting" never sits above an open ask.
 Below the script output, give one line per fleet from your last roll-up, labelled with that
-orchestrator's name and the roll-up time, carrying that fleet's open questions for the person (each
-fleet's own state is its orchestrator's answer). These lines go below the script output, never above
+orchestrator's name and the roll-up time, carrying that fleet's open questions for the person, each
+with its goal and reason (each fleet's own state is its orchestrator's answer). These lines go below
+the script output, never above
 it. This answer crosses fleets, so it goes through the validator as in Done when and checked
 answers.
 
@@ -425,7 +431,8 @@ are how a row gets its keys, written the same turn the row is:
    on it, so it prints under **Waiting on you** either way. Any other carried row whose topic falls
    under a fleet's label, or that a fleet built or will act on, is not yours even when its Owner
    cell names the Admiral: it gets `owner: <the fleet whose label covers it>`, and you offer once to
-   move it there ("Reply yes to move these N rows to <fleet>"); move it only on the person's yes. A
+   move it there ("Reply yes to move these N rows to <fleet>, so each fleet's state answer lists its
+   own rows"); move it only on the person's yes. A
    row with no open-items id gets `owner: owner not recorded`.
    Why: on 6 Dec 2026 a sync orchestrator answered "what is the state?" with "11 older questions
    carried over from the last handover", 9 of them other fleets' topics, and three times
@@ -572,7 +579,8 @@ both follows this and makes it work for the fleets:
    `.claude/orca-strator.json` when set (a description of where the project keeps questions for
    the person, for example a database or an inbox file), else the decision list the rules file
    names, else the open-items file. Record a question there so the person can answer without
-   opening any window: the question, the choices, your recommendation and why, what waits on it.
+   opening any window: the goal and reason (step 7), the question, the choices, your recommendation
+   and why, what waits on it.
    Then carry on with everything that does not depend on it, and raise it in the roll-up.
 4. **Open a box only** when nothing else can move until the answer, or when the person is talking
    with you in this window right now (the Admiral window is often where they are, so this is more
@@ -585,6 +593,20 @@ both follows this and makes it work for the fleets:
    question, answer it as the last text of a turn with no tool call after it, and open any box in
    the next turn, or put the whole answer in the recommended option's preview (see `conduct`,
    Questions for the person, step 7). In focus view, text before a tool call is never shown.
+7. **Goal and reason first, then the action** (`conduct`, Questions for the person, step 8). Every
+   ask you put to the person, and every ask you relay or repeat in a roll-up or takeover report,
+   opens with the goal (what we are trying to achieve) and the reason (why this step, what it
+   unblocks), then the action: a box (in each question's own text), an option's preview, a "Reply
+   yes to ..." line, a merge, release, email or access yes. One clause each is enough; a "one line
+   each" list shortens them, never drops them. A relayed ask that arrives without them goes back to
+   its sender, or you add them from the item's brief or Promise block before it reaches the person.
+   Example: "Goal: the sales team uses the new screen on Monday. Reason: staff cannot see it today,
+   so this
+   step opens it to them. Action: merge #123, approve?" A status line with no ask is out of scope.
+   The `goal_reason.py` hook refuses a box whose question text names no goal or no reason (at most
+   twice in ten minutes). Why: the person, 10 Dec 2026: "you are not reminding me of the reason for
+   the thing we are
+   doing. You are just saying, 'I'm going to do this, this, this. Do you approve?'"
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,
