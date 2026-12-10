@@ -120,7 +120,7 @@ def check_offers(data, ctx):
         return None
     listed = "; ".join(f'"{o["text"][:120]}"' for o in missing[:3])
     return (f"Offer not recorded: {listed}. Before the turn ends, act on it now, or write a row under "
-            f"'## Waiting on their yes' in {path} with the offer's words and a key (resumes: <your item>, "
+            f"'## Waiting on their yes' in {path} with the offer's bold yes phrase word for word (its words, if none is bold) and a key (resumes: <your item>, "
             "or to: <session>). Writing the row is the fix; deleting the offer from the reply is not.")
 
 

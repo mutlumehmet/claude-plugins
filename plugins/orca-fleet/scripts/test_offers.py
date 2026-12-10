@@ -66,6 +66,50 @@ class Find(unittest.TestCase):
         self.assertEqual(offers.unrecorded("Reply **yes to all four**, or say which to change.", st), [])
         self.assertEqual(offers.unrecorded("Reply yes to build the tag panel now.", st), [])
 
+    SAVED = "## Waiting on their yes\n- {}Reply **yes to the release merge hold** whenever you like | what: hold merges | {}\n"
+
+    def test_reworded_repeat_with_the_same_bold_phrase_is_recorded(self):
+        for done in ("", "DONE 23:52 their yes. "):
+            st = self.SAVED.format(done, "resumes: merge hold")
+            for reply in ("Reply **yes to the release merge hold** and it will include the 60-minute cap.",
+                          "Reply **Yes to the release merge-hold** for a quieter afternoon.",
+                          "Still open. Say **yes to the `release` merge hold** if you want every lane to pause."):
+                self.assertEqual(len(offers.find_offers(reply)), 1, reply)
+                self.assertEqual(offers.unrecorded(reply, st), [], reply)
+
+    def test_new_bold_phrase_still_blocks(self):
+        st = self.SAVED.format("", "resumes: merge hold")
+        for reply in ("Reply **yes to the weekend merge hold** and I start it.",
+                      "Reply **yes to the release merge holder** and I start it.",
+                      "Reply **yes to the release merge hold and the deploy freeze** for both.",
+                      "Reply **no to the release merge hold** and I drop it.",
+                      "Reply **yes to the release merge hold** and I merge #12."):
+            self.assertEqual(len(offers.unrecorded(reply, st)), 1, reply)
+        both = "Reply **yes to the release merge hold** to start. Reply **yes to the seat tidy up** and I close them."
+        self.assertEqual([o["phrase"][3] for o in offers.unrecorded(both, st)], ["seat"])
+
+    def test_bold_phrase_row_needs_a_key_a_waiting_heading_and_one_field(self):
+        reply = "Reply **yes to the release merge hold** and I start it."
+        self.assertEqual(len(offers.unrecorded(reply, self.SAVED.format("", "asked 10:00"))), 1)
+        self.assertEqual(len(offers.unrecorded(reply, "## Decisions\n- yes to the release merge hold | resumes: x\n")), 1)
+        self.assertEqual(len(offers.unrecorded(reply, "## Waiting on their yes\n- yes to the release | merge hold | resumes: x\n")), 1)
+
+    def test_bold_phrase_with_a_number_or_dot(self):
+        st = "## Waiting on their yes\n- yes to merge #12 (tool 0.5.8) | resumes: merge\n"
+        self.assertEqual(offers.unrecorded("Reply **yes to merge #12 (tool 0.5.8)** and I will.", st), [])
+        self.assertEqual(len(offers.unrecorded("Reply **yes to merge #1** and I will.", st)), 1)
+        self.assertEqual(len(offers.unrecorded("Reply **yes to merge #13 (tool 0.5.8)** and I will.", st)), 1)
+
+    def test_no_bold_or_a_general_phrase_falls_back_to_the_sentence(self):
+        st = "## Waiting on their yes\n- yes to rename the status column | resumes: rename\n- yes to go | owner: x\n"
+        for reply in ("Reply yes to rename the status column.", "Reply **yes** to rename the status column."):
+            self.assertIsNone(offers.find_offers(reply)[0]["phrase"])
+            self.assertEqual(offers.unrecorded(reply, st), [], reply)
+        for reply in ("Reply **yes** to delete the status rows.", "Reply yes to delete the status rows.",
+                      "Reply **yes to it** and I delete the status rows.", "Reply **yes to go** and I delete the rows."):
+            self.assertIsNone(offers.find_offers(reply)[0]["phrase"], reply)
+            self.assertEqual(len(offers.unrecorded(reply, st)), 1, reply)
+
     def test_prose_is_not_a_key(self):
         st = "## Waiting on their yes\n- yes to rename the column, then go to: lunch\n"
         self.assertEqual(len(offers.unrecorded("Reply yes to rename the column.", st)), 1)
@@ -151,6 +195,11 @@ class Stop(unittest.TestCase):
     def test_recorded_offer_and_no_offer_pass(self):
         self.assertIsNone(self.stop("Reply yes to merge #12 when CI is green."))
         self.assertIsNone(self.stop("Merged, nothing to ask."))
+
+    def test_reworded_repeat_passes_the_stop_and_a_new_phrase_blocks(self):
+        self.state.write_text(STATE.replace("## Decisions", "- **yes to the tag panel** | DONE | resumes: panel\n## Decisions"))
+        self.assertIsNone(self.stop("Reply **yes to the tag panel** whenever it suits."))
+        self.assertIn("bold yes phrase", self.stop("Reply **yes to the tag filter** whenever it suits, or to keep it."))
 
     def test_lanes_checkers_and_unregistered_pass(self):
         for rec in ({"role": "lane", "stateFile": str(self.state)}, {"name": "Checker H #2", "stateFile": str(self.state)},

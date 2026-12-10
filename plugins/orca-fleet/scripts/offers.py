@@ -12,9 +12,16 @@ What counts as an offer (the method, so a count can be repeated): in the reply's
 fenced code blocks, outside lines starting with `>`, and outside text in double quotes (a quoted
 lane's offer, a draft, a skill's wording), a sentence matching OFFER: "Reply <word or two> to /
 and / if <action>", or "Say <word> to / and <action>". The action is the words after it up to the
-end of the sentence. An offer is recorded when a row under a "Waiting on" heading of the state file
-carries a key and contains the action's first KEY_WORDS significant words (case, punctuation and
-filler words ignored), or contains the offer's own reply word and at least half of those words.
+end of the sentence.
+
+When an offer is recorded: a row under a "Waiting on" heading of the state file (open or DONE)
+carries a key and matches the offer. An offer whose yes phrase is bold ("Reply **yes to the tag
+panel** and ...") matches a row that holds that phrase, word for word in one `|` field (case,
+markdown and punctuation ignored), plus every #id, PR number or item id in the rest of its
+sentence: so a reworded repeat of a saved offer passes, and a new phrase does not. An offer with no
+such phrase (no bold, or under PHRASE_WORDS significant words after the reply word, like "**yes**"
+or "**yes to merge**", too general to name one offer) matches a row that holds the first KEY_WORDS
+significant words of its action and every number in it.
 
 Usage (by hand, for a count over a transcript):
     offers.py --text "<reply>" [--state-file <path>]
@@ -44,6 +51,8 @@ STATE_BLOCK_ROW = re.compile(r"\(no resumes: key yet\)")  # a row of the state b
 KEY = re.compile(r"(?im)(?:^[\s*-]*|[|(]\s*)\**(?:resumes|to|owner)\**\s*:")  # a field: line start, after | or (
 ROW_START = re.compile(r"^\s*[-*]\s")
 KEY_WORDS = 4
+PHRASE_WORDS = 2  # significant words a bold yes phrase needs after its reply word
+ID = re.compile(r"#\d+|\bPR\s*#?\d+|\b[A-Z]+\d*-\d+|\b[A-Z]\d+\b")
 FILLER = {"the", "a", "an", "to", "and", "i", "me", "my", "your", "you", "it", "this", "that", "these",
           "those", "of", "for", "on", "in", "now", "then", "will", "please", "so", "both", "with", "or", "ll", "d", "ve", "s", "re", "m"}
 WORD = re.compile(r"#?[a-z0-9]+")
@@ -62,16 +71,36 @@ def words(text):
     return [w for w in WORD.findall((text or "").lower()) if w not in FILLER]
 
 
+def tokens(text):
+    """Every word, filler included, lower case, no markdown or punctuation ("#12" reads as "12")."""
+    return re.findall(r"[a-z0-9]+", re.sub(r"['\u2019]", "", (text or "").lower()))
+
+
+def yes_phrase(text, start):
+    """The tokens of the bold text that opens with the reply word at `start`, or None when that word
+    does not open a bold span or the span is too general to name one offer."""
+    if text[start - 2:start] != "**" or text[start - 3:start - 2] == "*":
+        return None
+    end = text.find("**", start)
+    if end < 0 or "\n\n" in text[start:end]:
+        return None
+    phrase = text[start:end]
+    return tokens(phrase) if len(words(phrase)) > PHRASE_WORDS else None  # the reply word is one
+
+
 def find_offers(reply):
-    """[{word, action, key, numbers}] for every offer in the reply's own text."""
+    """[{word, action, key, numbers, phrase, ids}] for every offer in the reply's own text."""
     out = []
-    for m in OFFER.finditer(visible_text(reply)):
+    text = visible_text(reply)
+    for m in OFFER.finditer(text):
         action = ACTION_END.split(m.group("action"))[0].strip()
         ws = words(action)
         key = ws[:KEY_WORDS]
         if key:
             out.append({"word": m.group("word").lower(), "action": action, "key": key,
-                        "numbers": {w for w in ws if NUMBER.search(w)}, "text": m.group(0).strip()})
+                        "numbers": {w for w in ws if NUMBER.search(w)}, "text": m.group(0).strip(),
+                        "phrase": yes_phrase(text, m.start("word")),
+                        "ids": {t for i in ID.findall(action) for t in tokens(i) if NUMBER.search(t)}})
     return out
 
 
@@ -95,15 +124,27 @@ def waiting_rows(state_text):
     return _rows(state_text, True)
 
 
-def matches(offer, row):
+def holds_phrase(offer, row):
+    """The row holds the offer's bold yes phrase inside one `|` field, and the offer's ids anywhere."""
+    want = " " + " ".join(offer["phrase"]) + " "
+    return (any(want in " " + " ".join(tokens(field)) + " " for field in row.split("|"))
+            and offer["ids"] <= set(tokens(row)))
+
+
+def holds_words(offer, row):
     """The row holds every key word of the offer as a whole word, and every number or #id in the
     offer's action (so #12 never matches a row about #13)."""
     have = set(words(row))
     return all(w in have for w in offer["key"]) and offer["numbers"] <= have
 
 
+def matches(offer, row):
+    """By the bold yes phrase when the offer has one, else by the words of its sentence."""
+    return holds_phrase(offer, row) if offer["phrase"] else holds_words(offer, row)
+
+
 def recorded(offer, rows):
-    """Recorded for the Stop check: a keyed row that matches."""
+    """Recorded for the Stop check: a keyed row, open or DONE, that matches."""
     return any(KEY.search(row) and matches(offer, row) for row in rows)
 
 
@@ -120,7 +161,8 @@ def audit_turns(turns, state_text):
     offers_missing, why_built = [], []
     for t in turns:
         for o in find_offers(t.get("final") or ""):
-            if not any(matches(o, r) for r in rows):
+            # Past replies: a row saved under the older, whole-sentence match still counts.
+            if not any(matches(o, r) or holds_words(o, r) for r in rows):
                 offers_missing.append({"at": t.get("final_at") or t.get("at"), "text": o["text"]})
         if built_after_why(t):
             why_built.append({"at": t.get("at"), "text": (t.get("prompt") or "")[:200]})
