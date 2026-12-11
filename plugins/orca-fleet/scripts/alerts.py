@@ -25,10 +25,16 @@ owner's state file has either
 
 Stop check (stop_checks.py, "alerts"): an owner's round reply is blocked while a row is not acked.
 A round reply is a turn that ran one of the configured commands or alerts.py, or whose prompt is a
-status round or a loop (`conduct status`, "status round", a /loop or "loop" prompt). The Stop check
-never runs a check itself (a check may take minutes): it reads the rows the turn's own runs printed
-and the rows stored by the last `alerts.py run` (STORE_DIR, one file per project; `run` reuses a
-check's rows for CACHE_SECONDS unless --force).
+status round or a loop (`conduct status`, "status round", a /loop command or an "<name> loop:"
+prompt; skill text loaded in the turn does not count). The Stop check never runs a check itself (a
+check may take minutes): it adds the rows the turn's own runs printed to the rows stored by the last
+`alerts.py run` (STORE_DIR, one file per project, behind a file lock; `run` reuses a check's rows for
+CACHE_SECONDS unless --force). Only `alerts.py run` drops a row the check no longer prints, because
+only it sees the exit code: a filtered or failed run in the turn never clears a row.
+
+A receipt is a state line that names the id, is not a Kept line, records an action (a `#<n>`, a
+`to:` or a word such as sent, merged, recorded, corrected, fixed, moved, done) and gives no excuse
+("expected", "known", "as before", "no corrections").
 
 Overdue: a row not acked within its check's `overdueHours` (default 4) since it first showed is
 OVERDUE. `alerts.py overdue` prints `OVERDUE <id> <owner> <hours>h <text>`; the Admiral's roll-up
@@ -38,14 +44,17 @@ Why: a drift check printed the same stage mismatches every round; an orchestrato
 as "expected, no corrections", and eight items kept a wrong stage until the person noticed one by
 hand. A written rule in a skill was not enough, so the rows are now checked at the reply.
 
-A check that exits non-zero with no ACTION line becomes one row itself (`<check>:check:exit<code>`,
-kind `read`), so a refusal with its reasons as prose is never taken as "nothing to do". A turn that
-runs an owned check with its output thrown away (`>/dev/null`) is held: that check has not been run.
+A check that exits non-zero with no ACTION line, times out or does not start becomes one row itself
+(`<check>:check:<exitN|timeout|error>`, kind `read`), added to the stored rows, so a refusal with its
+reasons as prose is never taken as "nothing to do" and the stored rows keep their clocks. A turn
+whose last run of an owned check threw its standard output away (`>/dev/null`, `&>/dev/null`, or an
+`exec >/dev/null` before it; `2>/dev/null` alone keeps the rows) is held: that check has not been run.
 
-Fails open: an unreadable config, a check that times out or crashes, or an unreadable transcript
-lets the reply through (a crashed check is reported on stderr).
+Fails open: an unreadable config or transcript lets the reply through.
 """
 
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -65,8 +74,15 @@ DEFAULT_TIMEOUT = 60
 WINDOW = 3
 ROW = re.compile(r"^ACTION ([a-z0-9][\w.-]*:[^\s]+) (\S+) (.+?)\s*$", re.M)
 KEPT = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?Kept:(?:\*\*)?\s*(\S+)\s+because\s+(\S+?):(\d+)\b", re.I | re.M)
-ROUND_PROMPT = re.compile(r"\bstatus round\b|\bconduct\s+status\b|<command-args>\s*status\b|(?:^|\s)/loop\b|\bloop\b",
-                          re.I)
+ROUND_PROMPT = re.compile(r"\bstatus round\b|\bconduct\s+status\b|<command-args>\s*status\b|<command-name>/loop\b"
+                          r"|^\s*/loop\b|<<autonomous-loop|\bloop:", re.I | re.M)
+EXCUSE = re.compile(r"\bexpected\b|\bknown\b|\bas before\b|\bno (?:stage )?corrections?\b|\bnothing to do\b", re.I)
+ACTED = re.compile(r"#\d+|\bto:|\b(?:sent|merged|recorded|corrected|fixed|moved|opened|replied|reverted|done|acked)\b",
+                   re.I)
+ANY_KEPT = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*)?Kept:", re.I)
+DISCARD = re.compile(r"(?:&>|(?<![\d&])1?>)\s*/dev/null")
+EXEC_DISCARD = re.compile(r"\bexec\s+(?:&>|1?>)\s*/dev/null")
+SEGMENT_END = re.compile(r"\n|\|\||&&|\||;|(?<![>&])&(?![>&])")
 
 
 def err(msg):
@@ -99,7 +115,7 @@ def owns(check, record):
     import session_record as sr
     name = str((record or {}).get("name") or "")
     role = (record or {}).get("role") or sr.role_of(name)
-    return owner == str(role or "").lower() or owner in name.lower()
+    return owner == str(role or "").lower() or bool(re.search(r"\b" + re.escape(owner) + r"\b", name.lower()))
 
 
 def store_path(root):
@@ -114,62 +130,87 @@ def load_store(root):
         return {}
 
 
+@contextlib.contextmanager
+def locked(root):
+    """Hold the project's store lock across a read, change and write (another session may run too)."""
+    fh = None
+    try:
+        STORE_DIR.mkdir(parents=True, exist_ok=True)
+        fh = open(store_path(root).with_suffix(".lock"), "a")
+        fcntl.flock(fh, fcntl.LOCK_EX)
+    except OSError as e:
+        err(f"no store lock: {e}")
+    try:
+        yield
+    finally:
+        if fh:
+            fh.close()
+
+
 def save_store(root, store):
     try:
         STORE_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = store_path(root).with_suffix(".tmp")
+        tmp = store_path(root).with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(store, indent=1))
         tmp.replace(store_path(root))
     except OSError as e:
         err(f"cannot save {store_path(root)}: {e}")
 
 
-def merge_rows(entry, rows, now):
-    """New rows for one check: keep firstSeen and ackedAt of ids still printed, drop the rest."""
+def merge_rows(entry, rows, now, keep=False):
+    """New rows for one check: keep firstSeen and ackedAt of ids still printed; drop the rest unless keep."""
     old = entry.get("rows") or {}
-    new = {}
+    new = dict(old) if keep else {}
     for r in rows:
         prev = old.get(r["id"]) or {}
         new[r["id"]] = {"kind": r["kind"], "text": r["text"], "firstSeen": prev.get("firstSeen", now),
                         "lastSeen": now, "ackedAt": prev.get("ackedAt")}
     entry["rows"] = new
-    entry["ranAt"] = now
+    if not keep:
+        entry["ranAt"] = now
     return entry
 
 
+def _failed(check, state, text):
+    return [{"id": f"{check['name']}:check:{state}", "kind": "read", "text": f"check {check['name']} {text}"}]
+
+
 def run_check(check, root):
-    """The check's ACTION rows, or None when it could not run."""
+    """(rows, keep): the check's ACTION rows, and whether the stored rows stay (it could not check).
+
+    A check that refuses says why as rows. A non-zero exit with no ACTION line, a timeout or a
+    failure to start is one `<check>:check:<state>` row of kind `read`, added to the rows already
+    stored (their clocks keep running), never a clean result.
+    """
     try:
         res = subprocess.run(check["command"], shell=True, cwd=str(root), capture_output=True, text=True,
                              timeout=float(check.get("timeoutSec") or DEFAULT_TIMEOUT))
+    except subprocess.TimeoutExpired:
+        return _failed(check, "timeout", f"timed out after {check.get('timeoutSec') or DEFAULT_TIMEOUT}s"), True
     except (OSError, subprocess.SubprocessError) as e:
-        err(f"check {check['name']} did not run: {e}")
-        return None
+        return _failed(check, "error", f"did not start: {e}"), True
     rows = parse(res.stdout)
     if res.returncode != 0 and not rows:
-        # A check that refuses must say why as rows; a bare non-zero exit is itself a row to act on.
         tail = " ".join(((res.stderr or "") + " " + (res.stdout or "")).split())[-200:]
-        return [{"id": f"{check['name']}:check:exit{res.returncode}", "kind": "read",
-                 "text": f"check {check['name']} exited {res.returncode} with no ACTION line: {tail}"}]
-    return rows
+        return _failed(check, f"exit{res.returncode}", f"exited {res.returncode} with no ACTION line: {tail}"), True
+    return rows, False
 
 
 def refresh(root, cfg, only=None, now=None, force=False, runner=run_check):
     """The store, with every check (or those in `only`) run unless run in the last CACHE_SECONDS."""
     now = now or time.time()
-    store = load_store(root)
     names = {c["name"] for c in only} if only is not None else None
-    for c in checks(cfg):
-        if names is not None and c["name"] not in names:
-            continue
-        entry = store.get(c["name"]) or {}
-        if not force and entry.get("ranAt") and now - float(entry["ranAt"]) < CACHE_SECONDS:
-            continue
-        rows = runner(c, root)
-        if rows is None:
-            continue
-        store[c["name"]] = merge_rows(entry, rows, now)
-    save_store(root, store)
+    with locked(root):
+        store = load_store(root)
+        due = [c for c in checks(cfg) if (names is None or c["name"] in names) and (
+            force or not (store.get(c["name"]) or {}).get("ranAt")
+            or now - float(store[c["name"]]["ranAt"]) >= CACHE_SECONDS)]
+    results = {c["name"]: runner(c, root) for c in due}  # outside the lock: a check may take minutes
+    with locked(root):
+        store = load_store(root)
+        for name, (rows, keep) in results.items():
+            store[name] = merge_rows(store.get(name) or {}, rows, now, keep=keep)
+        save_store(root, store)
     return store
 
 
@@ -205,8 +246,9 @@ def kept_ok(row_id, kind, kept_words, state_text, root, state_path):
 
 
 def has_receipt(row_id, state_text):
+    """A state line naming the id that records an action: not a Kept line, no excuse, an action word."""
     for line in (state_text or "").splitlines():
-        if row_id in line and not KEPT.match(line):
+        if row_id in line and not ANY_KEPT.match(line) and not EXCUSE.search(line) and ACTED.search(line):
             return True
     return False
 
@@ -271,7 +313,7 @@ def read_turn(transcript_path):
             if not is_result:
                 text = rc._text(content)
                 if d.get("isMeta"):
-                    prompt = prompt + "\n" + text
+                    pass  # a skill body is not the prompt; its words would make every turn a round
                 elif not text.lstrip().startswith(rc.NOT_A_PROMPT):
                     prompt = text
         for c in content if isinstance(content, list) else []:
@@ -289,13 +331,23 @@ def _runs_of(check, cmd):
     return bool(want) and want in cmd
 
 
-DISCARD = re.compile(r"(?:&>|[12]?>)\s*/dev/null")
+def _thrown_away(check, cmd):
+    """True when this call ran the check with its standard output sent to /dev/null."""
+    want = str(check["command"]).strip()
+    before, after = cmd.split(want, 1)
+    if EXEC_DISCARD.search(before):
+        return True
+    return bool(DISCARD.search(SEGMENT_END.split(after, 1)[0]))
 
 
 def discarded(cmds, owned):
-    """Names of owned checks a turn ran with their output thrown away (`>/dev/null`): not run."""
-    return [c["name"] for c in owned for cmd, _ in cmds
-            if _runs_of(c, cmd) and DISCARD.search(cmd.split(str(c["command"]).strip(), 1)[1].split("|")[0].split("&&")[0].split(";")[0])]
+    """Names of owned checks whose LAST run in the turn threw its output away: not run."""
+    out = []
+    for c in owned:
+        runs = [cmd for cmd, _ in cmds if _runs_of(c, cmd)]
+        if runs and _thrown_away(c, runs[-1]):
+            out.append(c["name"])
+    return out
 
 
 def is_round(cmds, prompt, owned):
@@ -339,13 +391,15 @@ def check_reply(data, ctx):
     if thrown:
         return (f"Check {', '.join(sorted(set(thrown)))} ran with its output thrown away (>/dev/null), so it has not "
                 "been run: run it again with its output read, and act on or keep each ACTION row it prints.")
-    store, now = load_store(root), time.time()
-    for c in owned:  # rows the turn's own runs printed are the newest for that check
-        printed = [o for cmd, o in turn[0] if _runs_of(c, cmd)]
-        if printed:
-            store[c["name"]] = merge_rows(store.get(c["name"]) or {}, parse(printed[-1]), now)
-    bad = unacked(store, owned, state_text, root, state_path)
-    save_store(root, store)
+    now = time.time()
+    with locked(root):
+        store = load_store(root)
+        for c in owned:  # rows the turn's own runs printed are added; only `alerts.py run` drops rows
+            printed = [o for cmd, o in turn[0] if _runs_of(c, cmd)]
+            if printed:
+                store[c["name"]] = merge_rows(store.get(c["name"]) or {}, parse(printed[-1]), now, keep=True)
+        bad = unacked(store, owned, state_text, root, state_path)
+        save_store(root, store)
     return message(bad, state_path or "your state file") if bad else None
 
 

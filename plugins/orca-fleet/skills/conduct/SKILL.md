@@ -801,8 +801,9 @@ mismatches every round; an orchestrator logged them twice as "expected, no corre
 round's own prompt said to send them on, and eight items kept a wrong stage until the person
 noticed one of them by hand. When the config has `alertChecks`, run `python3 -I
 "${CLAUDE_PLUGIN_ROOT}/scripts/alerts.py" run` in the round: it runs the project's checks and prints
-their rows as `ACTION <id> <kind> <text>`. A row counts as acted on when a row of your state file
-names its id (the send, PR or correction); the alerts Stop check holds your round reply until every
+their rows as `ACTION <id> <kind> <text>`. A row counts as acted on when a line of your state file
+names its id and records the action (a `#<n>`, a `to:`, or sent, merged, recorded, corrected, fixed,
+moved, done); a line that calls it expected or known never counts; the alerts Stop check holds your round reply until every
 row you own is acted on or kept, and a row left past its `overdueHours` shows as OVERDUE in the
 Admiral's roll-up. A check that refuses prints every blocker it cannot settle itself as an
 `ACTION <id> read <text>` line, never as advice in brackets (`alerts.py` turns a non-zero exit with

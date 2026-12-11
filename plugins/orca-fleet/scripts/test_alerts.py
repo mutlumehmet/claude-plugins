@@ -20,15 +20,15 @@ CHECK = {"name": "drift", "command": CMD, "owner": "orchestrator", "kind": "stag
 # The six rows a drift check printed on the round that logged them as "expected, no stage corrections".
 DRIFT = "\n".join([
     "drift: 6 open rows",
-    "ACTION drift:P101:stage6-unserved-2441 stage revision not recorded: P101 at stage 6 has unserved #2441",
-    "ACTION drift:P62:stage6-unserved-2464 stage revision not recorded: P62 at stage 6 has unserved #2464",
-    "ACTION drift:P83:stage6-unserved-2465 stage revision not recorded: P83 at stage 6 has unserved #2465",
-    "ACTION drift:P132:stage6-unserved-2447 stage revision not recorded: P132 at stage 6 has unserved #2447",
-    "ACTION drift:P84:stage6-unserved-2468 stage revision not recorded: P84 at stage 6 has unserved #2468",
-    "ACTION drift:P85:stage6-unserved-2475 stage revision not recorded: P85 at stage 6 has unserved #2475",
+    "ACTION drift:T1:stage6-unserved-101 stage revision not recorded: T1 at stage 6 has unserved #101",
+    "ACTION drift:T2:stage6-unserved-102 stage revision not recorded: T2 at stage 6 has unserved #102",
+    "ACTION drift:T3:stage6-unserved-103 stage revision not recorded: T3 at stage 6 has unserved #103",
+    "ACTION drift:T4:stage6-unserved-104 stage revision not recorded: T4 at stage 6 has unserved #104",
+    "ACTION drift:T5:stage6-unserved-105 stage revision not recorded: T5 at stage 6 has unserved #105",
+    "ACTION drift:T6:stage6-unserved-106 stage revision not recorded: T6 at stage 6 has unserved #106",
 ])
-LOGGED_AS_EXPECTED = ("- 21:13 UTC issue loop: drift: new rows only merged-not-released round-2 PRs (P101 #2441, "
-                      "P62 #2464, P83 #2465, P132 #2447) and P84/P85 round 1 served with round 2 open: expected, "
+LOGGED_AS_EXPECTED = ("- 21:13 UTC issue loop: drift: new rows only merged-not-released round-2 PRs (T1 #101, "
+                      "T2 #102, T3 #103, T4 #104) and T5/T6 round 1 served with round 2 open: expected, "
                       "no stage corrections. Nothing to tell the person.")
 RULE = ["# Feedback rules", "", "## Revisions", "A merged fix that reopens a ticket records Round+1 and moves the",
         "stage back to the build stage.", "", "## Other", "Nothing about it here.", "", "", "", "", "end"]
@@ -74,7 +74,7 @@ class Base(unittest.TestCase):
 class Parse(unittest.TestCase):
     def test_rows_and_seat_lines(self):
         rows = alerts.parse(DRIFT + "\nACTION MOVE work: 7d 93%\nACTION STALE: x\nACTION none\n")
-        self.assertEqual([r["id"] for r in rows][:2], ["drift:P101:stage6-unserved-2441", "drift:P62:stage6-unserved-2464"])
+        self.assertEqual([r["id"] for r in rows][:2], ["drift:T1:stage6-unserved-101", "drift:T2:stage6-unserved-102"])
         self.assertEqual(len(rows), 6)  # successor.py's upper-case seat lines are not alert rows
         self.assertEqual(rows[0]["kind"], "stage")
 
@@ -83,7 +83,7 @@ class Gate(Base):
     def test_replay_round_logged_as_expected_is_blocked(self):
         reason = self.stop(LOGGED_AS_EXPECTED + "\n")
         self.assertIsNotNone(reason)
-        self.assertIn("drift:P132:stage6-unserved-2447", reason)
+        self.assertIn("drift:T4:stage6-unserved-104", reason)
         self.assertIn("'Expected' is not a reason", reason)
 
     def test_real_kept_lines_pass(self):
@@ -113,7 +113,7 @@ class Gate(Base):
         self.assertIn("state file itself", self.stop(text + "\n"))
 
     def test_not_a_round_or_not_the_owner_passes(self):
-        self.assertIsNone(self.stop("", prompt="what is the state of P91?", command="git status", output="clean"))
+        self.assertIsNone(self.stop("", prompt="what is the state of item 9?", command="git status", output="clean"))
         self.assertIsNone(self.stop("", name="Lane fleet 4 #2 · build"))
 
     def test_rows_from_an_earlier_run_still_count_in_a_status_round(self):
@@ -121,30 +121,67 @@ class Gate(Base):
         reason = self.stop("", prompt="conduct status", command="git status", output="clean")
         self.assertIsNotNone(reason)
 
-    def test_rows_gone_from_the_newest_run_are_dropped(self):
+    def test_only_a_real_run_drops_rows(self):
         self.stop("")
-        self.assertIsNone(self.stop("", output="drift: 0 open rows"))
+        self.assertIsNotNone(self.stop("", output="drift: 0 open rows"))  # turn output only adds
+        self.assertIsNotNone(self.stop("", command=CMD + " | head -0", output=""))
+        cfg = json.loads((self.root / ".claude" / "orca-strator.json").read_text())
+        alerts.refresh(self.root, cfg, force=True, runner=lambda c, r: ([], False))
+        self.assertIsNone(self.stop("", command="git status", output="clean", prompt="conduct status"))
+
+    def test_excuse_or_bare_mention_is_not_a_receipt(self):
+        ids = " ".join(r["id"] for r in alerts.parse(DRIFT))
+        self.assertIsNotNone(self.stop(f"- {ids} expected, no corrections\n"))
+        self.assertIsNotNone(self.stop(f"- {ids}\n"))
+        kept = "\n".join(f"- Kept: {r['id']} because expected" for r in alerts.parse(DRIFT))
+        self.assertIsNotNone(self.stop(kept + "\n"))
+
+    def test_casual_loop_word_is_not_a_round(self):
+        self.assertIsNone(self.stop("", prompt="keep me in the loop on the release", command="git status",
+                                    output="clean"))
 
 
 class Refusals(Base):
     def test_nonzero_exit_without_rows_is_a_row(self):
         check = dict(CHECK, command="echo 'blocked: see notes (fix X first)'; exit 2")
-        rows = alerts.run_check(check, self.root)
+        rows, keep = alerts.run_check(check, self.root)
+        self.assertTrue(keep)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["id"], "drift:check:exit2")
         self.assertEqual(rows[0]["kind"], "read")
         self.assertIn("blocked", rows[0]["text"])
 
     def test_rows_and_clean_exit_pass_through(self):
-        self.assertEqual(alerts.run_check(dict(CHECK, command="exit 0"), self.root), [])
-        rows = alerts.run_check(dict(CHECK, command="printf '%s\\n' 'ACTION drift:P1:s2 stage x'; exit 3"), self.root)
-        self.assertEqual([r["id"] for r in rows], ["drift:P1:s2"])
+        self.assertEqual(alerts.run_check(dict(CHECK, command="exit 0"), self.root), ([], False))
+        rows, keep = alerts.run_check(dict(CHECK, command="printf '%s\\n' 'ACTION drift:X1:s2 stage x'; exit 3"),
+                                      self.root)
+        self.assertEqual(([r["id"] for r in rows], keep), (["drift:X1:s2"], False))
+
+    def test_failed_run_keeps_rows_and_their_clock(self):
+        cfg = json.loads((self.root / ".claude" / "orca-strator.json").read_text())
+        rows = alerts.parse(DRIFT)
+        alerts.refresh(self.root, cfg, now=1000, force=True, runner=lambda c, r: (rows, False))
+        alerts.refresh(self.root, cfg, now=2000, force=True,
+                       runner=lambda c, r: (alerts._failed(c, "exit2", "could not check"), True))
+        store = alerts.load_store(self.root)["drift"]["rows"]
+        self.assertEqual(store[rows[0]["id"]]["firstSeen"], 1000)
+        self.assertIn("drift:check:exit2", store)
 
     def test_output_thrown_away_is_not_run(self):
         reason = self.stop("", command=CMD + " >/dev/null 2>&1; echo $?", output="3")
         self.assertIn("thrown away", reason)
+        self.assertIn("thrown away", self.stop("", command="exec >/dev/null; " + CMD, output=""))
+        acked = "\n".join(f"- {r['id']} sent | to: Lane 7" for r in alerts.parse(DRIFT)) + "\n"
+        self.assertIsNone(self.stop(acked, command=CMD + " 2>/dev/null"))  # stderr only
+        self.assertIsNone(self.stop(acked, command=CMD + "\necho hi >/dev/null"))  # a later line
         self.assertIsNone(self.stop("\n".join(f"- {r['id']} sent | to: Lane 7" for r in alerts.parse(DRIFT)) + "\n",
                                     command=CMD + " | tee /tmp/x"))
+
+
+class Discard(unittest.TestCase):
+    def test_rerun_after_discard_clears(self):
+        self.assertEqual(alerts.discarded([(CMD + " >/dev/null", ""), (CMD, DRIFT)], [CHECK]), [])
+        self.assertEqual(alerts.discarded([(CMD, DRIFT), (CMD + " &>/dev/null", "")], [CHECK]), ["drift"])
 
 
 class Overdue(Base):
