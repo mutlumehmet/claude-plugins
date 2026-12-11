@@ -217,7 +217,7 @@ class Checkers(unittest.TestCase):
         self.assertEqual(lines[-1], "QA queue 5, checkers busy 1 / idle 2")
 
     def test_balanced_prints_no_flag(self):
-        lines, action = self.check(queue=[("IT-1", "Checker A #1"), ("IT-2", "Checker B"), ("IT-3", None)])
+        lines, action = self.check(queue=[("IT-1", "Checker A #1"), ("IT-2", "Checker B"), ("IT-3", "Checker B")])
         self.assertFalse(action)
         self.assertEqual(self.flags(lines), [])
         self.assertEqual(lines[-1], "QA queue 3, checkers busy 2 / idle 1")
@@ -240,8 +240,9 @@ class Checkers(unittest.TestCase):
 
     def test_short_past_three_per_checker(self):
         nine = [(f"IT-{i}", None) for i in range(9)]
-        self.assertFalse(self.check(queue=nine)[1])
-        lines, action = self.check(queue=nine + [("IT-9", None)])
+        busy = [(n, "busy") for n, _ in self.POOL]
+        self.assertFalse(self.check(queue=nine, pool=busy)[1])
+        lines, action = self.check(queue=nine + [("IT-9", None)], pool=busy)
         self.assertTrue(action)
         self.assertEqual(self.flags(lines), ["CHECKER SHORT queue 10, live 3"])
 
@@ -250,9 +251,24 @@ class Checkers(unittest.TestCase):
 
     def test_an_item_in_both_sources_counts_once_and_a_dead_claim_is_free(self):
         lines, action = self.check(queue=[("IT-1", None), ("IT-2", "Checker Z #4")], handed=[("IT-1", "Checker A")])
-        self.assertFalse(action)
-        self.assertEqual(lines, ["not live IT-2: Checker Z #4", "free items: IT-2",
+        self.assertTrue(action)
+        self.assertEqual(lines, ["not live IT-2: Checker Z #4", "CHECKER IDLE Checker B #2, Checker C #1: free items IT-2",
                                  "QA queue 2, checkers busy 1 / idle 2"])
+
+    def test_the_check_in_hand_is_never_the_tail(self):
+        lines, _ = self.check(queue=[("IT-1", None), ("IT-2", None), ("IT-3", "Checker A")],
+                              handed=[("IT-1", "Checker A"), ("IT-2", "Checker A")])
+        self.assertIn("move the tail (IT-2)", "\n".join(lines))
+
+    def test_a_dead_claim_does_not_beat_a_live_hand_over(self):
+        lines, action = self.check(queue=[("IT-1", "Checker Z")], handed=[("IT-1", "Checker A")])
+        self.assertFalse(action, lines)
+        self.assertEqual(lines, ["QA queue 1, checkers busy 1 / idle 2"])
+
+    def test_free_items_with_nobody_idle_are_only_listed(self):
+        lines, action = self.check(queue=[("IT-1", None)], pool=[("Checker A", "busy")])
+        self.assertFalse(action)
+        self.assertIn("free items: IT-1", lines)
 
     def test_unreadable_queue_needs_action(self):
         lines, action = self.check(error="exit 1: boom")
@@ -265,6 +281,7 @@ class Checkers(unittest.TestCase):
         (root / "q.txt").write_text("Queue (2):\n- IT-1 red: no result\n- IT-2 new | checker: Checker A #3\nEnd: none\n")
         self.assertEqual(ll.read_queue("cat q.txt", root), ([("IT-1", None), ("IT-2", "Checker A #3")], None))
         self.assertEqual(ll.read_queue(None, root), ([], None))
+        self.assertEqual(ll.read_queue(r"printf -- '- IT-1 \377\n'", root)[0], [("IT-1", None)])  # not UTF-8
         self.assertIn("exit 3", ll.read_queue("exit 3", root)[1])
 
     def test_reads_checker_fields_on_order_lines(self):
@@ -280,10 +297,11 @@ class Checkers(unittest.TestCase):
         rec = lambda sid, name, status, cwd=root: {"sessionId": sid, "pid": 1, "name": name, "status": status,
                                                    "cwd": str(cwd)}
         recs = [rec("1", "Checker A #1 \u00b7 demo", "idle"), rec("2", "Lane 3", "idle"),
-                rec("3", "Checker B", "busy", other), rec("4", "Checker C", "idle"), rec("5", "Checker D", "waiting")]
+                rec("3", "Checker B", "busy", other), rec("4", "Checker C", "idle"), rec("5", "Checker D", "waiting"),
+                rec("6", "Checker A #2", "busy")]
         with mock.patch.object(ll.fleets, "live_sessions", return_value=recs), \
                 mock.patch.object(ll.fleets, "reporting_of", side_effect=lambda s: {"fleet": "v1"} if s == "4" else {}):
-            self.assertEqual(ll.pool_checkers(root), [("Checker A #1 \u00b7 demo", "idle"), ("Checker D", "waiting")])
+            self.assertEqual(ll.pool_checkers(root), [("Checker A #2", "busy"), ("Checker D", "waiting")])
 
 
 if __name__ == "__main__":

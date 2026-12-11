@@ -775,7 +775,8 @@ is started or moved.
 names to the idle checkers, one each in turn: message the holder ("<items> move to <checker>, drop
 them") and the new checker, and change the `checker:` name on their order lines. You move the checks
 your fleet handed over; the rest of the shared pool is the Admiral's, so send it the line.
-`CHECKER SHORT`: start a checker, or in a project with several fleets send the Admiral the line.
+`CHECKER IDLE`: give each idle checker the next free item; `CHECKER SHORT`: fill the idle checkers
+first, and with none idle start another. For both, in a project with several fleets send the Admiral the line.
 `QUEUE UNREADABLE`: fix `checkers.queueCommand`. A check you hand to a checker goes on an order line
 with `| checker: <name>`, or the script cannot see it. Your status carries its line `QA queue N,
 checkers busy B / idle I`. Why: one checker held fifteen items while two sat idle, and no round
@@ -854,8 +855,10 @@ orders), send: "Nudge from <your name>: carry on with <its next item>, or tell m
 you." A lane over its cap (`maxQueuedBuildsPerLane`, see `lane_load.py`) is not told to carry on
 with the next: move its extra builds to a new or idle lane instead, and nudge it on its current
 one. An idle checker with an empty queue gets work, not a nudge to carry on: the tail of the longest
-checker queue over the cap (`lane_load.py --checkers`, CHECKER UNEVEN), else the next of its `free
-items`; with neither, leave it alone. Never nudge a session that is `waiting` (it is blocked on the
+checker queue over the cap (`lane_load.py --checkers`, CHECKER UNEVEN), else the next free item it
+lists (CHECKER IDLE); with neither, leave it alone. In a project with several fleets the Admiral does
+this for the shared pool, so two sessions never hand out the same item: you do it only for a checker
+that reports to your fleet, and send the Admiral the lines. Never nudge a session that is `waiting` (it is blocked on the
 person). Say nothing to the person unless a lane is blocked.
 
 ## `sleep` and `wake`

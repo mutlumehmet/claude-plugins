@@ -54,6 +54,7 @@ lopsided split passes. It reads:
 Config `checkers.maxQueuedPerChecker` (default 2) is the cap. Output:
   CHECKER UNEVEN <name> holds <n> (cap <c>), idle: <names>: move the tail (<items>)
   CHECKER SHORT queue <n>, live <m>                   more than 3 items per live checker
+  CHECKER IDLE <names>: free items <items>            items nobody holds while a checker is idle
   QUEUE UNREADABLE <reason>                           queueCommand failed
   info: `not live <item>: <name>` (its claimant is gone, so the item is free), `free items: ...`
   QA queue <n>, checkers busy <b> / idle <i>          always, for the status line
@@ -210,7 +211,8 @@ def read_queue(command, root):
     if not command:
         return [], None
     try:
-        r = subprocess.run(command, shell=True, cwd=str(root), capture_output=True, text=True, timeout=QUEUE_TIMEOUT)
+        r = subprocess.run(command, shell=True, cwd=str(root), capture_output=True, text=True, errors="replace",
+                           timeout=QUEUE_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as e:
         return [], f"{type(e).__name__}: {command}"
     if r.returncode != 0:
@@ -246,7 +248,12 @@ def pool_checkers(root):
         if line.get("fleet"):
             continue
         out.append((names.awake(name), rec.get("status") or ""))
-    return out
+    newest = {}  # during a handover both `Checker A #4` and `#5` are live: the successor counts
+    for name, state in out:
+        key = sr.base_slug(name)
+        if key not in newest or (names.parse(name)[1] or 1) > (names.parse(newest[key][0])[1] or 1):
+            newest[key] = (name, state)
+    return list(newest.values())
 
 
 def same_lane(a, b):
@@ -435,23 +442,21 @@ def analyse_checkers(cfg, queue, handed, pool, error=None):
     if error:
         lines.append(f"QUEUE UNREADABLE {error}")
         action = True
-    owner, order = {}, []
-    for item, checker in list(queue) + list(handed):
-        if item not in owner:
-            owner[item] = None
-            order.append(item)
-        owner[item] = owner[item] or checker  # the queue's own claim first, then the order line
     by_slug = {sr.base_slug(n): n for n, _ in pool}
     holds = {n: [] for n, _ in pool}
-    free = []
-    for item in order:
-        name = owner[item] and by_slug.get(sr.base_slug(owner[item]))
-        if name:
-            holds[name].append(item)
-            continue
-        free.append(item)
-        if owner[item]:
-            lines.append(f"not live {item}: {owner[item]}")
+    order = list(dict.fromkeys(i for i, _ in list(queue) + list(handed)))
+    taken = set()
+    for source in (queue, handed):  # a claim (the check in hand) before a handed item, so the tail never holds it
+        for item, checker in source:
+            name = checker and by_slug.get(sr.base_slug(checker))
+            if name and item not in taken:
+                holds[name].append(item)
+                taken.add(item)
+    free = [i for i in order if i not in taken]
+    for item in free:
+        gone = next((c for i, c in list(queue) + list(handed) if i == item and c), None)
+        if gone:
+            lines.append(f"not live {item}: {gone}")
     idle = [n for n, state in pool if state == "idle" and not holds[n]]
     for n, items in holds.items():
         if len(items) > cap and idle:
@@ -461,7 +466,10 @@ def analyse_checkers(cfg, queue, handed, pool, error=None):
     if len(order) > QUEUE_PER_CHECKER * len(pool):
         lines.append(f"CHECKER SHORT queue {len(order)}, live {len(pool)}")
         action = True
-    if free:
+    if free and idle:
+        lines.append(f"CHECKER IDLE {', '.join(idle)}: free items {', '.join(free)}")
+        action = True
+    elif free:
         lines.append(f"free items: {', '.join(free)}")
     count = "?" if error else len(order)
     lines.append(f"QA queue {count}, checkers busy {len(pool) - len(idle)} / idle {len(idle)}")
