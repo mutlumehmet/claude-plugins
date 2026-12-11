@@ -127,6 +127,34 @@ def classify(d):
     return "person", text
 
 
+_TYPED_COMMAND = ("<command-", "<bash-", "<local-command-")
+
+
+def is_person_input(entries, i):
+    """True when entries[i] is the person's own input in this window: what classify() calls
+    "person" (typed, queued, a box answer), a slash or ! command they typed, or a button press a
+    plugin submits on their behalf (origin kind plugin with asUser). A slash command that a
+    scheduled task fired (the entry right after a system scheduled_task_fire) is not theirs."""
+    d = entries[i]
+    kind, _ = classify(d)
+    if kind == "person":
+        return True
+    if kind != "start" or not isinstance(d, dict) or d.get("type") != "user" or d.get("isMeta"):
+        return False
+    o = d.get("origin")
+    if isinstance(o, dict) and o.get("kind") == "plugin" and o.get("asUser"):
+        return True
+    if _origin_kind(d) not in (None, "human"):
+        return False
+    if not _clean(_text_of((d.get("message") or {}).get("content"))).startswith(_TYPED_COMMAND):
+        return False
+    for j in range(i - 1, -1, -1):  # the entry before it, ignoring unreadable or empty ones
+        prev = entries[j]
+        if isinstance(prev, dict) and prev.get("type"):
+            return not (prev.get("type") == "system" and prev.get("subtype") == "scheduled_task_fire")
+    return True
+
+
 def visible_chars(d):
     """Characters of text the session wrote in one assistant entry (thinking and tool calls left out)."""
     if not isinstance(d, dict) or d.get("type") != "assistant" or d.get("isSidechain"):

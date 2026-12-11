@@ -53,8 +53,8 @@ cron), the Ack goes to a log instead of the chat, so a reply to a fleet trigger 
 the text names a changed file or plugin (exit 1, marker kept, when it names none). The Stop check
 then has nothing to ask for. In such a turn an Ack line in the reply still passes, and a block
 points to `--ack`. A turn counts as the person's when the walk back through the transcript meets
-their typed or queued input, a box answer or a slash command they typed before the start of the
-turn; when the transcript cannot be read, it counts as theirs (the Ack stays in the reply, as
+their typed or queued input, a box answer, a slash command they typed (not one a scheduled task
+fired) or a button a plugin pressed for them, before the start of the turn; when the transcript cannot be read, it counts as theirs (the Ack stays in the reply, as
 before). The session comes from CLAUDE_CODE_SESSION_ID, or `--session <id>`.
 
 Cost: with nothing changed it reads one small JSON per session, stats each rules file and reads
@@ -507,9 +507,10 @@ def run(data, here=None, env=None, now=None):
 
 
 def opened_by_person(transcript_path):
-    """True when the current turn holds the person's own input (typed, queued, a box answer or a
-    slash command they typed), False when another session, a task notification or a cron opened it
-    and they wrote nothing since, None when the transcript cannot be read."""
+    """True when the current turn holds the person's own input (typed, queued, a box answer, a slash
+    command they typed or a button a plugin pressed for them), False when another session, a task
+    notification or a scheduled task opened it and they wrote nothing since, None when the
+    transcript cannot be read."""
     if not transcript_path:
         return None
     try:
@@ -517,15 +518,10 @@ def opened_by_person(transcript_path):
         entries = af.read_entries(transcript_path)
     except Exception:
         return None
-    for d in reversed(entries):
-        kind, _ = af.classify(d)
-        if kind == "person":
+    for i in range(len(entries) - 1, -1, -1):
+        if af.is_person_input(entries, i):
             return True
-        if kind == "start":
-            if d.get("type") == "user" and af._origin_kind(d) in (None, "human") and not d.get("isMeta"):
-                text = af._clean(af._text_of((d.get("message") or {}).get("content")))
-                if text.startswith(("<command-", "<bash-", "<local-command-")):
-                    return True  # a slash command or ! command the person typed
+        if af.classify(entries[i])[0] == "start":
             return False
     return None
 
@@ -614,14 +610,17 @@ def check_reply(data, ctx=None, now=None):
 
 def main():
     args = sys.argv[1:]
-    if args and args[0] == "--ack":
+    if args:
         sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
-        rest = args[1:]
+        rest = list(args)
         if "--session" in rest:
             i = rest.index("--session")
             sid = rest[i + 1] if i + 1 < len(rest) else None
             rest = rest[:i] + rest[i + 2:]
-        code, msg = ack_cli(" ".join(rest), sid)
+        if not rest or rest[0] != "--ack":
+            print('usage: freshness.py --ack "<name>: <what I do>" [--session <id>]', file=sys.stderr)
+            return 2
+        code, msg = ack_cli(" ".join(rest[1:]), sid)
         print(msg, file=sys.stderr if code else sys.stdout)
         return code
     t0 = time.time()

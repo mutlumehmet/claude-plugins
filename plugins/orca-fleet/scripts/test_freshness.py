@@ -305,6 +305,39 @@ class QuietAck(Base):
         self.assertIsNone(fr.opened_by_person(str(Path(self.tmp.name) / "missing.jsonl")))
         self.assertIsNone(fr.opened_by_person(""))
 
+    def test_cron_fired_command_is_not_the_person(self):
+        cron = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "system", "subtype": "scheduled_task_fire"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message>"}},
+            self.said("Status round done."))
+        self.assertFalse(fr.opened_by_person(cron))
+
+    def test_button_pressed_for_the_person_counts(self):
+        button = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "origin": {"kind": "plugin", "name": "buttons", "asUser": True},
+             "message": {"content": "Where are we? Give me a status."}},
+            self.said("Status."))
+        self.assertTrue(fr.opened_by_person(button))
+        plugin = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "origin": {"kind": "plugin", "name": "inbox"}, "message": {"content": "a comment"}})
+        self.assertFalse(fr.opened_by_person(plugin))
+
+    def test_main_takes_flags_in_any_order(self):
+        import io
+        env = {"CLAUDE_CODE_SESSION_ID": "s1"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(sys, "stdout", io.StringIO()):
+            with mock.patch.object(sys, "argv", ["freshness.py", "--session", "s1", "--ack", "CLAUDE.md: ok"]):
+                self.assertEqual(fr.main(), 0)
+        self.assertFalse(fr.ack_path("s1").exists())
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            with mock.patch.object(sys, "argv", ["freshness.py", "--session", "s1"]):
+                self.assertEqual(fr.main(), 2)
+            with mock.patch.object(sys, "argv", ["freshness.py", "--bogus"]):
+                self.assertEqual(fr.main(), 2)
+
     def test_peer_turn_block_points_to_ack_cli(self):
         with mock.patch.object(stop_checks, "BUDGET_DIR", Path(self.tmp.name) / "budget"):
             r = self.stop("Structure fleet: plan received, nothing for you.", self.peer_turn())
