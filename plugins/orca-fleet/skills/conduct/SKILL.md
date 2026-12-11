@@ -788,7 +788,7 @@ looked.
 prints under an action heading (or above an "action needed" footer): the scripts above, the delivery
 check, and any check the project runs in its round or loop prompt (a drift or mismatch report, an
 exit-1 list), in a status round and in a nudge round run alone. Each row is either carried out in
-the same round, or kept with a line under `## Kept alert rows` in your state file: `Kept: <row>
+the same round, or kept with a line under `## Kept alert rows` in your state file: `Kept: <id>
 because <rule file:line>`, citing the rule that says to leave it. A rule that already lets a row
 wait counts as that citation: a send held on the person's words (cite the hold), a seat move
 waiting for its quiet point (cite the Seats paragraph, and report it as that paragraph says).
@@ -799,7 +799,12 @@ with the count and the check's name ("drift check: 8 rows not acted on"), inside
 Why: a check that compared each item's recorded stage with what was actually live printed its
 mismatches every round; an orchestrator logged them twice as "expected, no corrections", though the
 round's own prompt said to send them on, and eight items kept a wrong stage until the person
-noticed one of them by hand.
+noticed one of them by hand. When the config has `alertChecks`, run `python3 -I
+"${CLAUDE_PLUGIN_ROOT}/scripts/alerts.py" run` in the round: it runs the project's checks and prints
+their rows as `ACTION <id> <kind> <text>`. A row counts as acted on when a row of your state file
+names its id (the send, PR or correction); the alerts Stop check holds your round reply until every
+row you own is acted on or kept, and a row left past its `overdueHours` shows as OVERDUE in the
+Admiral's roll-up.
 
 Run the delivery check (see Status answers the person may act on) when the config has
 `deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines

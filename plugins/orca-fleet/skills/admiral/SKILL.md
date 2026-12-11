@@ -304,6 +304,11 @@ questions and re-asked asks always need them, so those stay in the chat; the mov
   orders file when the budget allows.
 - **Yourself** past `handover.prepare`: run `/orca-fleet:hand-over`.
 
+When the config has `alertChecks`, run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/alerts.py" overdue` in
+the roll-up. Each `OVERDUE <id> <owner> <hours>h` row is a check's alert row its owner left unacked
+past the check's `overdueHours`: send that owner the order to act on it or write its Kept line, and
+name the id in the roll-up (the seats Stop check holds a roll-up that leaves one out).
+
 Tell the person in the chat at most eight short lines, only what changed since the last roll-up or
 waits on them, plus one short line naming the log once: `full seat check: <path>`. When nothing
 changed and nothing waits on them, one line is enough. Report each
