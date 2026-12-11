@@ -299,23 +299,28 @@ async function windowless($, cfg, lines, now) {
   return out
 }
 
-async function collect($, cfg, now, id) {
+/** Every tick, holding a comment or not: the live mark, the shared list, and the count of comments nobody here can take. */
+async function look($, cfg, now, id) {
   const me = await readJson($, (await root($)) + '/records/' + id + '.json')
   const key = windowKey(me && me.name)
-  if (!key) return
+  if (!key) return null
   await mark($, me, id, now)
   const lines = await openLines($, cfg, now)
   // An alert shown here stays until its comment is no longer open in the list
   for (const c of [...shown.keys()]) if (!lines.some((l) => l.commentId === c)) shown.delete(c)
+  const nobody = await windowless($, cfg, lines, now)
+  const admiral = await newestCollecting($, windowKey(cfg.alert), cfg.folder, now)
+  orphanText = !admiral && nobody.length
+    ? nobody.length + ' Notion comment(s) waiting over 15 minutes with no session of their window and no ' + cfg.alert + ' session here: ' + nobody.map((l) => l.window).join(', ')
+    : ''
+  return { me, key, lines, nobody }
+}
+
+async function collect($, cfg, now, id, { me, key, lines, nobody }) {
   // A window by name, looked up now: whichever session holds the name collects, after a handover or a seat move too
   const newest = await newestCollecting($, key, cfg.folder, now)
   if (!newest || newest.sessionId !== id) return
   const alertKey = windowKey(cfg.alert)
-  const nobody = await windowless($, cfg, lines, now)
-  const admiral = key === alertKey ? newest : await newestCollecting($, alertKey, cfg.folder, now)
-  orphanText = !admiral && nobody.length
-    ? nobody.length + ' Notion comment(s) waiting over 15 minutes with no session of their window and no ' + cfg.alert + ' session here: ' + nobody.map((l) => l.window).join(', ')
-    : ''
   // Its own window first; the alert window also takes what no window here can
   const line = lines.find((l) => l.commentId && !left.has(l.commentId) && windowKey(l.window) === key && takeable(l, now)) ||
     (key === alertKey ? nobody.find((l) => !left.has(l.commentId)) : undefined)
@@ -357,8 +362,10 @@ export async function tick($) {
     if (now < quietUntil) return
     const id = await $.session.id()
     if (job && job.id !== id) job = null
+    // The mark is written on every tick, also while answering, so a busy session still holds its window
+    const seen = await look($, cfg, now, id)
     if (job) await follow($, cfg, now)
-    else await collect($, cfg, now, id)
+    else if (seen) await collect($, cfg, now, id, seen)
     errors = 0
     failingSince = 0
     failText = ''

@@ -314,7 +314,8 @@ test('after a seat move (same name, new id and pid) the moved session collects',
 })
 
 test('two live sessions of a window: only the newest by start time collects', async ($, on) => {
-  const w = world(on, { records: [rec('s-1-abcdefgh', 'Lane apps 7 #4', 11, 9), rec('s-2', 'Lane apps 7 #3', 12, 2)], alive: [11, 12, 99] })
+  // The older session is listed first, so without the sort by start time this session would not collect
+  const w = world(on, { records: [rec('s-2', 'Lane apps 7 #3', 12, 2), rec('s-1-abcdefgh', 'Lane apps 7 #4', 11, 9)], alive: [11, 12, 99] })
   await boot($); await go(w)
   expect(w.prompts.length).toBe(1)
 })
@@ -380,4 +381,26 @@ test('live marks: this session writes its own; marks over a day old are removed,
   expect(mine.name).toBe('Lane apps 7 #3 · label'); expect(mine.startedAt).toBe(1)
   expect(w.disk[ROOT + '/mailbox-live/gone.json']).toBeUndefined()
   expect(w.disk[ROOT + '/mailbox-live/adm.json']).toBeDefined()
+})
+
+test('a session answering a comment keeps its live mark, so its next comment is not passed to the Admiral', async ($, on) => {
+  const w = world(on, { list: [waiting(), waiting({ 'Comment id': 'c-2', url: 'https://n/line2' })] })
+  await boot($); await go(w)
+  expect(w.prompts.length).toBe(1)
+  for (let i = 0; i < 20; i++) await w.clock.advance(60000)
+  const mine = JSON.parse(w.disk[ROOT + '/mailbox-live/s-1-abcdefgh.json'])
+  expect(w.clock.now() - mine.at).toBeLessThan(2 * 60000)
+})
+
+test('the no-window count is kept current on a session that is not the newest of its window', async ($, on) => {
+  const w = world(on, { records: [rec('s-1-abcdefgh', 'Lane apps 7 #3', 11, 1), rec('s-2', 'Lane apps 7 #4', 12, 2)], alive: [11, 12], noAdmiral: true, list: [waiting({ Window: 'Lane gone 3' })] })
+  // The newer session s-2 stays live for the whole test
+  w.disk[ROOT + '/mailbox-live/s-2.json'] = JSON.stringify({ name: 'Lane apps 7 #4', cwd: '/work/app', pid: 12, at: NOW + 3600000, startedAt: 2 })
+  await boot($)
+  for (let i = 0; i < 17; i++) await w.clock.advance(60000)
+  expect(w.prompts).toEqual([])
+  expect(w.status[w.status.length - 1]).toContain('Lane gone 3')
+  w.list[0].State = 'Replied'
+  await go(w)
+  expect(w.status[w.status.length - 1] || '').not.toContain('Lane gone 3')
 })
