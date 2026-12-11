@@ -1,8 +1,8 @@
 // orca-peers mailbox: brings comments waiting in a Notion list to the window they are for.
 //
 // Off unless ~/.config/orca-strator/mailbox.json exists:
-//   { "server": "claude.ai Notion", "list": "collection://<id>", "maker": "<id of the bot that
-//     writes the list>", "owner": "<id of the person whose comments count>", "folder": "<only
+//   { "server": "claude.ai Notion", "list": "collection://<id>", "maker": "bot://<id of the bot
+//     that writes the list>", "owner": "<id of the person whose comments count>", "folder": "<only
 //     sessions inside this folder>", "alert": "<window to tell when a comment gets no answer>",
 //     "rules": "<text added after the fixed warning>" }
 // The list: Window, "Comment id", Page, State (Waiting, Taken, Replied), "Taken by", Reply,
@@ -149,11 +149,13 @@ async function newestLive($, key, folder) {
 const LIVE = 3 * MINUTE
 let firstTick = 0
 let swept = 0
+let madeDir = false
 
 /** Every tick: this session says it collects, under its window name. Old marks of any session go after a day. */
 async function mark($, me, id, now) {
   const dir = (await root($)) + '/mailbox-live'
   firstTick ||= now
+  if (!madeDir) { await $.process.run(['mkdir', '-p', dir]); madeDir = true }
   const temp = dir + '/' + id + '.tmp'
   await $.fs.write(temp, JSON.stringify({ name: me.name, cwd: me.cwd, pid: me.pid, at: now, startedAt: me.lastFreshStartAt || firstTick }))
   await $.process.run(['mv', '-f', temp, dir + '/' + id + '.json'])
@@ -227,6 +229,7 @@ function handOver($, cfg, line, words) {
   const text = [
     mine.tries > 1 ? 'Second try: this Notion comment has no answer yet.' : 'A comment arrived through Notion.',
     WARNING,
+    ...(mine.forWindow ? ['This comment is for ' + mine.forWindow + ', which has no session open on this computer, so it came to ' + cfg.alert + '. After your [' + mine.name + '] tag, start your answer with: Passed to ' + cfg.alert + ': no ' + mine.forWindow + ' session was open.'] : []),
     'Page: ' + line.page,
     'Mailbox line: ' + line.url,
     '',
@@ -283,32 +286,41 @@ async function follow($, cfg, now) {
 
 const stale = (l, now) => { const t = Date.parse(l.takenBy.split(', ').pop()); return !(now - t < 10 * MINUTE) }
 
-/** For the alert window only: comments nobody here takes (their window has no session on this computer). */
-async function unclaimed($, cfg, lines, now, id, key) {
-  if (key !== windowKey(cfg.alert)) return
-  const mine = await newestLive($, key, cfg.folder)
-  if (!mine || mine.sessionId !== id) return
-  const waiting = lines.filter((l) => l.state === 'Waiting' && now - (l.seen || now) > 15 * MINUTE)
-  const orphans = []
-  for (const l of waiting) if (!(await newestLive($, windowKey(l.window), cfg.folder))) orphans.push(l)
-  orphanText = orphans.length
-    ? orphans.length + ' Notion comment(s) waiting over 15 minutes for a window with no session here: ' + orphans.map((l) => l.window).join(', ')
-    : ''
+const takeable = (l, now) => l.state === 'Waiting' || (l.state === 'Taken' && stale(l, now))
+const waitedLong = (l, now) => now - (l.seen || now) > 15 * MINUTE
+
+/** Lines waiting over 15 minutes whose window has no collecting session on this computer. */
+async function windowless($, cfg, lines, now) {
+  const out = []
+  for (const l of lines) {
+    if (!l.commentId || !takeable(l, now) || !waitedLong(l, now)) continue
+    if (!(await newestCollecting($, windowKey(l.window), cfg.folder, now))) out.push(l)
+  }
+  return out
 }
 
 async function collect($, cfg, now, id) {
   const me = await readJson($, (await root($)) + '/records/' + id + '.json')
   const key = windowKey(me && me.name)
   if (!key) return
+  await mark($, me, id, now)
   const lines = await openLines($, cfg, now)
   // An alert shown here stays until its comment is no longer open in the list
   for (const c of [...shown.keys()]) if (!lines.some((l) => l.commentId === c)) shown.delete(c)
-  await unclaimed($, cfg, lines, now, id, key)
-  const line = lines.find((l) => l.commentId && !left.has(l.commentId) && windowKey(l.window) === key &&
-    (l.state === 'Waiting' || stale(l, now)))
-  if (!line) return
-  const newest = await newestLive($, key, cfg.folder)
+  // A window by name, looked up now: whichever session holds the name collects, after a handover or a seat move too
+  const newest = await newestCollecting($, key, cfg.folder, now)
   if (!newest || newest.sessionId !== id) return
+  const alertKey = windowKey(cfg.alert)
+  const nobody = await windowless($, cfg, lines, now)
+  const admiral = key === alertKey ? newest : await newestCollecting($, alertKey, cfg.folder, now)
+  orphanText = !admiral && nobody.length
+    ? nobody.length + ' Notion comment(s) waiting over 15 minutes with no session of their window and no ' + cfg.alert + ' session here: ' + nobody.map((l) => l.window).join(', ')
+    : ''
+  // Its own window first; the alert window also takes what no window here can
+  const line = lines.find((l) => l.commentId && !left.has(l.commentId) && windowKey(l.window) === key && takeable(l, now)) ||
+    (key === alertKey ? nobody.find((l) => !left.has(l.commentId)) : undefined)
+  if (!line) return
+  const forWindow = windowKey(line.window) === key ? '' : line.window
   // The bot keeps one line per comment; two that stay are for a person to sort out
   if (lines.filter((o) => o.commentId === line.commentId).length > 1) return tell($, cfg, { page: line.url, id, commentId: line.commentId }, 'it has two Mailbox lines')
 
@@ -317,7 +329,7 @@ async function collect($, cfg, now, id) {
   if (!fresh || !(fresh.state === 'Waiting' || (fresh.state === 'Taken' && stale(fresh, now)))) return
   // A session wrote an answer and stopped before the bot posted it
   if (fresh.reply) return tell($, cfg, { page: fresh.page, id, commentId: fresh.commentId }, 'its answer is written in the Mailbox but was not posted')
-  job = { commentId: line.commentId, page: fresh.page, id, name: me.name, device: me.device || 'this computer', since: now, tries: 0, ended: false, entered: false }
+  job = { commentId: line.commentId, page: fresh.page, id, name: me.name, device: me.device || 'this computer', since: now, tries: 0, ended: false, entered: false, forWindow }
   try {
     await write($, cfg, fresh, { State: 'Taken', 'Taken by': stamp(now) })
     await new Promise((done) => { $.clock.after(5000, done) })
