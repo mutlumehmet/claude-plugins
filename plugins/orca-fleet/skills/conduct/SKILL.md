@@ -785,16 +785,21 @@ checkers busy B / idle I`. Why: one checker held fifteen items while two sat idl
 looked.
 
 **A check script's alert row is an order, not information.** This covers every row a check
-prints under an action heading: the scripts above, the delivery check, and any check the project
-runs in its round or loop prompt (a drift or mismatch report, an exit-1 list). Each row is either
-carried out in the same round, or kept with a line in your state file: `Kept: <row> because <rule
-file:line>`, citing the rule that says to leave it. "Expected", "known" and "as before" are not
-reasons, and neither is a rule you cannot point to. A round that leaves an alert row with neither
-an action nor a Kept line has something to tell: it may not report "nothing changed" or "nothing to
-tell", and the row goes into the status. Why: a check that compared each item's recorded stage with
-what was actually live printed its mismatches every round; an orchestrator logged them twice as
-"expected, no corrections", though the round's own prompt said to send them on, and eight items
-kept a wrong stage until the person noticed one of them by hand.
+prints under an action heading (or above an "action needed" footer): the scripts above, the delivery
+check, and any check the project runs in its round or loop prompt (a drift or mismatch report, an
+exit-1 list), in a status round and in a nudge round run alone. Each row is either carried out in
+the same round, or kept with a line under `## Kept alert rows` in your state file: `Kept: <row>
+because <rule file:line>`, citing the rule that says to leave it. A rule that already lets a row
+wait counts as that citation: a send held on the person's words (cite the hold), a seat move
+waiting for its quiet point (cite the Seats paragraph, and report it as that paragraph says).
+"Expected", "known" and "as before" are not reasons, and neither is a rule you cannot point to. A
+round that leaves an alert row with neither an action nor a Kept line has something to tell: it
+may not report "nothing changed" or "nothing to tell", and its status carries one line per check
+with the count and the check's name ("drift check: 8 rows not acted on"), inside the six-line limit.
+Why: a check that compared each item's recorded stage with what was actually live printed its
+mismatches every round; an orchestrator logged them twice as "expected, no corrections", though the
+round's own prompt said to send them on, and eight items kept a wrong stage until the person
+noticed one of them by hand.
 
 Run the delivery check (see Status answers the person may act on) when the config has
 `deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines
