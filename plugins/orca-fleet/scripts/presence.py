@@ -11,7 +11,8 @@ window.
 What this checks: a PreToolUse hook on AskUserQuestion, for every session in a project whose
 `.claude/orca-strator.json` has a `questionsLog` key (a project without it is not touched). It reads
 the session's transcript for the person's last input in this window: a typed or queued message, a
-box answer, or a slash or ! command they typed. When that is more than PRESENCE_MINUTES old, the box
+box answer, a slash or ! command they typed (not one a scheduled task fired), or a button a plugin
+pressed for them (`answer_first_hook.is_person_input`). When that is more than PRESENCE_MINUTES old, the box
 is refused, and the refusal names the way out: record the question in the project's decision channel
 with its five parts, say one line, and carry on with the recommended answer (or other work, when the
 work cannot go on without the answer).
@@ -51,7 +52,6 @@ CONFIG_NAME = os.path.join(".claude", "orca-strator.json")
 RULE_REQUIRED = re.compile(
     r"(?i)\brule-required:\s*(?:merge\s+#\d+|release\s+\S+|e-?mail\s+\S+|access\s+\S+)")
 NO_DEFAULT = re.compile(r"(?i)\bno default:\s*\S")
-_COMMAND_PREFIXES = ("<command-", "<bash-", "<local-command-")
 
 
 def err(msg):
@@ -74,19 +74,6 @@ def project_config(cwd):
     return {}
 
 
-def _is_person(d):
-    """True when this transcript entry is the person's own input in this window."""
-    import answer_first_hook as af
-    kind, _ = af.classify(d)
-    if kind == "person":
-        return True
-    if kind == "start" and isinstance(d, dict) and d.get("type") == "user" and not d.get("isMeta") \
-            and af._origin_kind(d) in (None, "human"):
-        text = af._clean(af._text_of((d.get("message") or {}).get("content")))
-        return text.startswith(_COMMAND_PREFIXES)  # a slash or ! command the person typed
-    return False
-
-
 def last_input_at(transcript_path):
     """Epoch seconds of the person's last input in the transcript; 0.0 when the transcript has
     entries but none of theirs; None when it cannot be read."""
@@ -100,9 +87,9 @@ def last_input_at(transcript_path):
         return None
     if not entries:
         return None
-    for d in reversed(entries):
-        if _is_person(d):
-            dt = tr.parse_time(d.get("timestamp"))
+    for i in range(len(entries) - 1, -1, -1):
+        if af.is_person_input(entries, i):
+            dt = tr.parse_time(entries[i].get("timestamp"))
             return dt.timestamp() if dt else None
     return 0.0
 

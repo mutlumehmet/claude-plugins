@@ -83,6 +83,15 @@ class Presence(unittest.TestCase):
             "content": "<command-name>/context</command-name>"}})
         self.assertIsNone(self.ask())
 
+    def test_cron_fired_command_is_not_presence_but_a_button_is(self):
+        self.write(typed(90), {"type": "system", "subtype": "scheduled_task_fire", "timestamp": iso(2)},
+                   {"type": "user", "timestamp": iso(2), "message": {
+                       "content": "<command-message>orca-fleet:conduct</command-message>"}})
+        self.assertIn("90 minutes ago", self.ask())
+        self.write(typed(90), {"type": "user", "timestamp": iso(2), "origin": {
+            "kind": "plugin", "name": "buttons", "asUser": True}, "message": {"content": "Status?"}})
+        self.assertIsNone(self.ask())
+
     def test_rule_required_opens_either_way(self):
         self.write(typed(90), peer(1))
         self.assertIsNone(self.ask(box("Rule-required: merge #1234. Context: x. Why asking: y. Merge?")))
