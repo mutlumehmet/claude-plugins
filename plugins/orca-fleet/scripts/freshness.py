@@ -47,6 +47,16 @@ and writes an Ack marker. The Stop check (`check_reply`, run by stop_checks.py) 
 starting "Ack:" in the reply that names at least one changed file or plugin; at most MAX_BLOCKS
 blocks per marker, then it lets the reply through (fails open).
 
+Quiet Ack: in a turn the person did not open (another session's message, a task notification, a
+cron), the Ack goes to a log instead of the chat, so a reply to a fleet trigger can stay one line:
+`freshness.py --ack "<name>: <what I do>"` appends the line to the state folder's acks.log and clears the marker when
+the text names a changed file or plugin (exit 1, marker kept, when it names none). The Stop check
+then has nothing to ask for. In such a turn an Ack line in the reply still passes, and a block
+points to `--ack`. A turn counts as the person's when the walk back through the transcript meets
+their typed or queued input, a box answer, a slash command they typed (not one a scheduled task
+fired) or a button a plugin pressed for them, before the start of the turn; when the transcript cannot be read, it counts as theirs (the Ack stays in the reply, as
+before). The session comes from CLAUDE_CODE_SESSION_ID, or `--session <id>`.
+
 Cost: with nothing changed it reads one small JSON per session, stats each rules file and reads
 installed_plugins.json: no hashing unless a file's size or mtime moved, no output, no tokens.
 Measured under 0.1 s on 27 files, 1.9 MB.
@@ -84,6 +94,7 @@ SELF = "orca-fleet"
 DEFAULT_RULES = {"*": ["CLAUDE.md"], "admiral": ["@admiralOrders"],
                  "orchestrator": ["@fleetOrders", "@admiralOrders"], "lane": ["@fleetOrders"],
                  "checker": ["@fleetOrders"]}
+ACK_LOG_NAME = "acks.log"
 ACK_LINE = re.compile(r"^\s*(?:[-*>]\s*)?(?:\*\*|__)?ack(?:\*\*|__)?\s*:", re.I | re.M)
 VERSION_RE = re.compile(r"^\d+(\.\d+)*$")
 
@@ -483,7 +494,9 @@ def run(data, here=None, env=None, now=None):
         parts.extend(rlines)
         parts.append("Act on the changed lines above from now on (read the whole file when it says so).")
     parts.append("Your next reply must carry one line starting 'Ack:' that names each changed file or plugin "
-                 "and what you do about it (a Stop check looks for it).")
+                 "and what you do about it (a Stop check looks for it). In a turn the person did not open (another "
+                 "session's message, a task notification, a cron), log it instead and keep the reply short: "
+                 f"python3 -I \"{os.path.abspath(__file__)}\" --ack \"<name>: <what you do>\".")
     try:
         old = _read_json(ack_path(sid), {})
         merged = list(dict.fromkeys((old.get("names") or []) + names))
@@ -491,6 +504,59 @@ def run(data, here=None, env=None, now=None):
     except OSError as e:
         err(f"cannot save the Ack marker: {e}")
     return "\n".join(parts), names
+
+
+def opened_by_person(transcript_path):
+    """True when the current turn holds the person's own input (typed, queued, a box answer, a slash
+    command they typed or a button a plugin pressed for them), False when another session, a task
+    notification or a scheduled task opened it and they wrote nothing since, None when the
+    transcript cannot be read."""
+    if not transcript_path:
+        return None
+    try:
+        import answer_first_hook as af
+        entries = af.read_entries(transcript_path)
+    except Exception:
+        return None
+    for i in range(len(entries) - 1, -1, -1):
+        if af.is_person_input(entries, i):
+            return True
+        if af.classify(entries[i])[0] == "start":
+            return False
+    return None
+
+
+def ack_cli(text, sid, now=None):
+    """`--ack`: log the Ack and clear the marker when it names a change. (exit code, message)."""
+    now = now or time.time()
+    if not sid:
+        return 2, "no session id: set CLAUDE_CODE_SESSION_ID or pass --session <id>"
+    text = " ".join((text or "").split())
+    if not text:
+        return 2, 'nothing to log: --ack "<name>: <what I do>"'
+    p = ack_path(sid)
+    marker = _read_json(p, {}) if p.exists() else {}
+    names = marker.get("names") or []
+    log = STATE_DIR / ACK_LOG_NAME
+    low = text.lower()
+    named = not names or any(n.lower() in low or os.path.basename(n).lower() in low for n in names)
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(f"{stamp} {sid} Ack: {text}\n")
+    except OSError as e:
+        return 2, f"cannot write {log}: {e}"
+    if not names and not marker:
+        return 0, f"logged to {log} (no Ack was pending)"
+    if not named:
+        listed = ", ".join(os.path.basename(n) for n in names)
+        return 1, f"logged, but it names none of {listed}: run --ack again naming them"
+    try:
+        p.unlink()
+    except OSError:
+        pass
+    return 0, f"logged to {log}; the Ack is done, no Ack line needed in the reply"
 
 
 def check_reply(data, ctx=None, now=None):
@@ -534,11 +600,29 @@ def check_reply(data, ctx=None, now=None):
     except OSError:
         pass
     listed = ", ".join(os.path.basename(n) for n in names) or "the change"
+    if opened_by_person(data.get("transcript_path")) is False:
+        return (f"Freshness Ack missing: the hook told this session that {listed} changed. This turn was not "
+                f"opened by the person, so log it instead of writing it in the reply: python3 -I "
+                f"\"{os.path.abspath(__file__)}\" --ack \"{listed}: <what you do>\" (block {blocks} of {MAX_BLOCKS}).")
     return (f"Freshness Ack missing: the hook told this session that {listed} changed. Add one line starting "
             f"'Ack:' naming {listed} and what you do about it (block {blocks} of {MAX_BLOCKS}).")
 
 
 def main():
+    args = sys.argv[1:]
+    if args:
+        sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+        rest = list(args)
+        if "--session" in rest:
+            i = rest.index("--session")
+            sid = rest[i + 1] if i + 1 < len(rest) else None
+            rest = rest[:i] + rest[i + 2:]
+        if not rest or rest[0] != "--ack":
+            print('usage: freshness.py --ack "<name>: <what I do>" [--session <id>]', file=sys.stderr)
+            return 2
+        code, msg = ack_cli(" ".join(rest[1:]), sid)
+        print(msg, file=sys.stderr if code else sys.stdout)
+        return code
     t0 = time.time()
     try:
         data = json.loads(sys.stdin.read() or "{}")

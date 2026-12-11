@@ -127,6 +127,104 @@ def classify(d):
     return "person", text
 
 
+_TYPED_COMMAND = ("<command-", "<bash-", "<local-command-")
+
+
+_CMD_NAME = re.compile(r"<command-(?:name|message)>\s*/?([^<\s]+)")
+_CMD_ARGS = re.compile(r"<command-args>([\s\S]*?)</command-args>")
+FIRE_LOOKBACK = 2000
+
+
+def _command_name(text):
+    m = _CMD_NAME.search(text or "")
+    return m.group(1).lstrip("/").lower() if m else None
+
+
+def _run_key(text):
+    """What a scheduled task's prompt and the command it typed share: the command name and its
+    arguments, whitespace folded (two crons on one command differ by their arguments)."""
+    text = (text or "").strip()
+    name = _command_name(text)
+    if name:
+        m = _CMD_ARGS.search(text)
+        args = " ".join(m.group(1).split()).lower() if m else ""
+    elif text.startswith("/"):
+        name, _, args = text.partition(" ")
+        name, args = name.lstrip("/").lower(), " ".join(args.split()).lower()
+    else:
+        return None
+    return name + " " + args if args else name
+
+
+def _fired_by_schedule(entries, i, key):
+    """True when a scheduled_task_fire whose prompt is this run comes before entries[i] with no other
+    entry of the same run in between. The fire and the entry it types are often apart: bookkeeping
+    lines sit between them, and a fire that lands while the session is busy waits for the turn (or
+    a peer's turn) to end first."""
+    for j in range(i - 1, max(-1, i - 1 - FIRE_LOOKBACK), -1):
+        prev = entries[j]
+        if not isinstance(prev, dict):
+            continue
+        if prev.get("type") == "system" and prev.get("subtype") == "scheduled_task_fire":
+            if _run_key(str(prev.get("prompt") or "")) == key:
+                return True
+        elif prev.get("type") == "user" and not prev.get("isMeta"):
+            if _run_key(_clean(_text_of((prev.get("message") or {}).get("content")))) == key:
+                return False  # that earlier run already used any fire before it
+    return False
+
+
+def _has_image(content):
+    return isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "image" for c in content)
+
+
+def _image_only_by_person(d):
+    """A message of the person's that holds an image and no text (typed or queued)."""
+    if not isinstance(d, dict) or d.get("isSidechain") or d.get("isMeta") or d.get("isCompactSummary"):
+        return False
+    if d.get("type") == "attachment":
+        a = d.get("attachment") or {}
+        return (a.get("type") == "queued_command" and _origin_kind(d, a) == "human"
+                and _has_image(a.get("prompt")))
+    if d.get("type") != "user" or d.get("toolUseResult"):
+        return False
+    content = (d.get("message") or {}).get("content")
+    if not _has_image(content) or _has_tool_result(content):
+        return False
+    return d.get("turnOrigin") == "human" or ("turnOrigin" not in d and _origin_kind(d) in (None, "human"))
+
+
+def is_person_input(entries, i):
+    """True when entries[i] is the person's own input in this window: what classify() calls
+    "person" (typed, queued, a box answer), a slash or ! command they typed, or a button press a
+    plugin submits on their behalf (origin kind plugin with asUser). A slash command that a
+    scheduled task fired is not theirs: the entry says so (turnOrigin "scheduled" or a
+    scheduledFireId); in older transcripts without turnOrigin, a scheduled_task_fire whose prompt
+    is the same command and arguments, not yet used by an earlier run of it, stands in for that."""
+    d = entries[i]
+    if isinstance(d, dict) and (d.get("turnOrigin") == "scheduled" or d.get("scheduledFireId")):
+        return False  # the transcript itself marks a scheduled task's run
+    if _image_only_by_person(d):
+        return True  # a pasted screenshot with no words: classify() skips it, but it is theirs
+    kind, _ = classify(d)
+    if kind == "person":
+        return True
+    if kind != "start" or not isinstance(d, dict) or d.get("type") != "user" or d.get("isMeta"):
+        return False
+    o = d.get("origin")
+    if isinstance(o, dict) and o.get("kind") == "plugin" and o.get("asUser"):
+        return True
+    if _origin_kind(d) not in (None, "human"):
+        return False
+    if not _clean(_text_of((d.get("message") or {}).get("content"))).startswith(_TYPED_COMMAND):
+        return False
+    if "turnOrigin" in d:
+        return True  # the transcript records who opened the turn, and it was not a schedule
+    # Older transcripts carry no turnOrigin: match the command to a scheduled fire's prompt.
+    key = _run_key(_clean(_text_of((d.get("message") or {}).get("content"))))
+    return not (key and _fired_by_schedule(entries, i, key))
+
+
 def visible_chars(d):
     """Characters of text the session wrote in one assistant entry (thinking and tool calls left out)."""
     if not isinstance(d, dict) or d.get("type") != "assistant" or d.get("isSidechain"):

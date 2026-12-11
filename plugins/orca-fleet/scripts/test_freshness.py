@@ -256,6 +256,199 @@ class Ack(Base):
             self.assertIsNone(self.stop("anything"))
 
 
+class QuietAck(Base):
+    """A turn the person did not open: the Ack goes to a log through --ack, not into the reply."""
+
+    def setUp(self):
+        super().setUp()
+        self.call("SessionStart", "startup")
+        (self.root / "CLAUDE.md").write_text("changed\n")
+        self.call()
+        self.tx = Path(self.tmp.name) / "t.jsonl"
+
+    def transcript(self, *entries):
+        self.tx.write_text("".join(json.dumps(e) + "\n" for e in entries))
+        return str(self.tx)
+
+    @staticmethod
+    def said(text):
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+    def peer_turn(self):
+        return self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "origin": {"kind": "peer"}, "isMeta": True,
+             "message": {"content": "<cross-session-message from=\"uds:x\">plan received</cross-session-message>"}},
+            self.said("Structure fleet: plan received, nothing for you."))
+
+    def person_turn(self):
+        return self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "message": {"content": "what changed?"}},
+            self.said("The rules file changed."))
+
+    def stop(self, reply, tx, active=False):
+        return stop_checks.run({"session_id": "s1", "last_assistant_message": reply, "stop_hook_active": active,
+                                "transcript_path": tx})
+
+    def test_opened_by_person(self):
+        self.assertFalse(fr.opened_by_person(self.peer_turn()))
+        self.assertTrue(fr.opened_by_person(self.person_turn()))
+        self.assertTrue(fr.opened_by_person(self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "message": {"content": "<command-name>/context</command-name>"}})))
+        self.assertTrue(fr.opened_by_person(self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "origin": {"kind": "task-notification"}, "message": {"content": "done"}},
+            {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "and the PR?",
+                                                  "origin": {"kind": "human"}}})))
+        self.assertIsNone(fr.opened_by_person(str(Path(self.tmp.name) / "missing.jsonl")))
+        self.assertIsNone(fr.opened_by_person(""))
+
+    def test_cron_fired_command_is_not_the_person(self):
+        cron = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}},
+            self.said("Status round done."))
+        self.assertFalse(fr.opened_by_person(cron))
+        for between in ({"type": "file-history-snapshot"}, {"type": "system", "subtype": "informational"},
+                        {"type": "bridge-session"}):
+            real = self.transcript(
+                {"type": "system", "subtype": "turn_duration"},
+                {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+                {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+                between,
+                {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}},
+                {"type": "user", "message": {"content": [{"type": "text", "text": "skill text"}]}, "isMeta": True})
+            self.assertFalse(fr.opened_by_person(real), between)
+        queued = self.transcript(  # the fire lands mid-turn; a peer turn runs first, then the cron's
+            self.said("working"),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            {"type": "user", "origin": {"kind": "peer"}, "isMeta": True, "message": {"content": "hi"}},
+            self.said("ok"),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "last-prompt"}, {"type": "custom-title"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}})
+        self.assertFalse(fr.opened_by_person(queued))
+        marked = self.transcript(  # current transcripts mark the run itself
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "turnOrigin": "scheduled", "scheduledFireId": "f1",
+             "message": {"content": "check the inbox"}})
+        self.assertFalse(fr.opened_by_person(marked))
+        two_crons = self.transcript(  # status and nudge fire together on one command
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct nudge"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}},
+            self.said("done"),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>nudge</command-args>"}})
+        self.assertFalse(fr.opened_by_person(two_crons))
+        typed_by_person = self.transcript(  # turnOrigin human wins over a queued fire for the same command
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            {"type": "user", "turnOrigin": "human",
+             "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}})
+        self.assertTrue(fr.opened_by_person(typed_by_person))
+        typed_after = self.transcript(
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            self.said("Status round done."),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "file-history-snapshot"},
+            {"type": "user", "message": {"content": "<command-name>/context</command-name>"}})
+        self.assertTrue(fr.opened_by_person(typed_after))
+        same_command_later = self.transcript(
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}},
+            self.said("Status round done."),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}})
+        self.assertTrue(fr.opened_by_person(same_command_later))
+
+    def test_image_only_message_is_the_person(self):
+        img = [{"type": "image", "source": {"type": "base64", "data": "x"}}]
+        pasted = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "turnOrigin": "human", "origin": {"kind": "human"}, "message": {"content": img}})
+        self.assertTrue(fr.opened_by_person(pasted))
+        queued = self.transcript(
+            self.said("working"),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "origin": {"kind": "peer"}, "isMeta": True, "message": {"content": "hi"}},
+            {"type": "attachment", "attachment": {"type": "queued_command", "prompt": img}, "origin": {"kind": "human"}})
+        self.assertTrue(fr.opened_by_person(queued))
+        summary = self.transcript(
+            {"type": "system", "subtype": "compact_boundary"},
+            {"type": "user", "turnOrigin": "human", "isCompactSummary": True, "message": {"content": img}})
+        self.assertFalse(fr.opened_by_person(summary))
+
+    def test_button_pressed_for_the_person_counts(self):
+        button = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "origin": {"kind": "plugin", "name": "buttons", "asUser": True},
+             "message": {"content": "Where are we? Give me a status."}},
+            self.said("Status."))
+        self.assertTrue(fr.opened_by_person(button))
+        plugin = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "origin": {"kind": "plugin", "name": "inbox"}, "message": {"content": "a comment"}})
+        self.assertFalse(fr.opened_by_person(plugin))
+
+    def test_main_takes_flags_in_any_order(self):
+        import io
+        env = {"CLAUDE_CODE_SESSION_ID": "s1"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(sys, "stdout", io.StringIO()):
+            with mock.patch.object(sys, "argv", ["freshness.py", "--session", "s1", "--ack", "CLAUDE.md: ok"]):
+                self.assertEqual(fr.main(), 0)
+        self.assertFalse(fr.ack_path("s1").exists())
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            with mock.patch.object(sys, "argv", ["freshness.py", "--session", "s1"]):
+                self.assertEqual(fr.main(), 2)
+            with mock.patch.object(sys, "argv", ["freshness.py", "--bogus"]):
+                self.assertEqual(fr.main(), 2)
+
+    def test_peer_turn_block_points_to_ack_cli(self):
+        with mock.patch.object(stop_checks, "BUDGET_DIR", Path(self.tmp.name) / "budget"):
+            r = self.stop("Structure fleet: plan received, nothing for you.", self.peer_turn())
+            self.assertIn("--ack", r)
+            self.assertIn("not opened by the person", r)
+
+    def test_person_turn_block_asks_for_reply_line(self):
+        with mock.patch.object(stop_checks, "BUDGET_DIR", Path(self.tmp.name) / "budget"):
+            r = self.stop("The rules file changed.", self.person_turn())
+            self.assertIn("Add one line starting 'Ack:'", r)
+            self.assertNotIn("not opened by the person", r)
+
+    def test_ack_cli_logs_and_clears_then_stop_passes(self):
+        code, msg = fr.ack_cli("CLAUDE.md: following the new rule", "s1", now=1765000000)
+        self.assertEqual(code, 0, msg)
+        self.assertFalse(fr.ack_path("s1").exists())
+        log = (fr.STATE_DIR / fr.ACK_LOG_NAME).read_text()
+        self.assertIn("s1 Ack: CLAUDE.md: following the new rule", log)
+        self.assertIn("2025-12-06T05:46:40Z", log)
+        with mock.patch.object(stop_checks, "BUDGET_DIR", Path(self.tmp.name) / "budget"):
+            self.assertIsNone(self.stop("Structure fleet: plan received, nothing for you.", self.peer_turn()))
+
+    def test_ack_cli_must_name_the_change(self):
+        code, msg = fr.ack_cli("noted", "s1")
+        self.assertEqual(code, 1)
+        self.assertIn("CLAUDE.md", msg)
+        self.assertTrue(fr.ack_path("s1").exists())
+
+    def test_ack_cli_needs_session_and_text(self):
+        self.assertEqual(fr.ack_cli("CLAUDE.md: ok", None)[0], 2)
+        self.assertEqual(fr.ack_cli("   ", "s1")[0], 2)
+
+    def test_ack_line_in_reply_still_passes_in_peer_turn(self):
+        with mock.patch.object(stop_checks, "BUDGET_DIR", Path(self.tmp.name) / "budget"):
+            self.assertIsNone(self.stop("ok\nAck: CLAUDE.md read", self.peer_turn()))
+
+    def test_injected_text_names_the_quiet_route(self):
+        (self.root / "CLAUDE.md").write_text("changed again\n")
+        text, _ = self.call()
+        self.assertIn("--ack", text)
+
+
 class Timing(Base):
     def test_silent_run_under_budget(self):
         for i in range(27):

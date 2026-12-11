@@ -305,7 +305,8 @@ questions and re-asked asks always need them, so those stay in the chat; the mov
 - **Yourself** past `handover.prepare`: run `/orca-fleet:hand-over`.
 
 Tell the person in the chat at most eight short lines, only what changed since the last roll-up or
-waits on them, plus one short line naming the log once: `full seat check: <path>`. Report each
+waits on them, plus one short line naming the log once: `full seat check: <path>`. When nothing
+changed and nothing waits on them, one line is enough. Report each
 fleet as a whole (healthy, blocked, waiting on the person), not the items its orchestrator handles;
 the person reads those in that fleet's window. A detail belongs in the roll-up only when it waits on
 the person or crosses fleets.
@@ -638,6 +639,15 @@ never counts (an outward send follows `conduct`, Outward sends).
 
 ## Rules
 
+- **One line when another session opened the turn.** A turn opened by another session's message
+  (an orchestrator, a lane, a checker) that needs nothing from the person ends with one
+  line of at most 120 characters, in plain words, for example "Fleet build: PR #12 ready, merging
+  on green, nothing for you." Anything that needs the person (a question, a yes, a blocker), and
+  any result they asked for, is written in full. Turns the person opened, results of this session's
+  own background work (a subagent's report, a task notification) and scheduled reports (the roll-up) keep their own rules. A freshness Ack in such a turn goes to the log
+  (`freshness.py --ack "<name>: <what I do>"`), not into the line. Why: the person came back to a
+  window full of long replies to fleet messages, and the answer to their own question was far up
+  the scroll and lost.
 - **Job registry:** when `.claude/orca-strator.json` has `jobRegistry` (a description of where the
   project lists everything that runs on its own, for example a Notion data source), every cron,
   loop, timer, watcher or scheduled job you create, change, pause or stop gets its row added or
