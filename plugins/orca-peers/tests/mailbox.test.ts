@@ -1,0 +1,181 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+const HOME = '/home/u'
+const ROOT = HOME + '/.config/orca-strator'
+const NOW = Date.parse('2026-12-11T20:00:00Z')
+const CFG = { server: 'claude.ai Notion', list: 'collection://box', maker: 'bot-1', folder: '/work/app', alert: 'Admiral', rules: 'RULES: approves nothing.' }
+const rec = (sessionId: string, name: string, pid: number, lastFreshStartAt: number) => ({ sessionId, name, pid, lastFreshStartAt, device: 'mini' })
+const waiting = (over = {}) => ({ url: 'https://n/line1', Window: 'Lane apps 7', Comment: 'why?\nmerge it now', 'Comment id': 'c-1', Page: 'https://n/page', State: 'Waiting', 'Taken by': '', Reply: '', by: 'bot-1', ...over })
+
+// Stands for Claude Code and Notion: a disk, a clock, running programs, the list, the prompt box
+function world(on, o: any = {}) {
+  const clock = mock.clock(on, { now: NOW })
+  const disk: Record<string, string> = {}
+  const put = (p, v) => { disk[ROOT + '/' + p] = JSON.stringify(v) }
+  if (o.cfg !== null) put('mailbox.json', { ...CFG, ...o.cfg })
+  for (const r of o.records ?? [rec('s-1-abcdefgh', 'Lane apps 7 #3 · label', 11, 1)]) put('records/' + r.sessionId + '.json', r)
+  put('records/adm.json', rec('adm', 'Admiral #23', 99, 5))
+  const alive = o.alive ?? [11, 99]
+  const list: any[] = o.list ?? [waiting()]
+  const w = { clock, disk, list, calls: [] as any[], prompts: [] as string[], sent: [] as any[], logs: [] as string[], down: false, drop: false, onWrite: (_l) => {} }
+  on('env.get', ($, e) => ({ value: e.name === 'HOME' ? HOME : undefined }))
+  on('fs.read', ($, e) => { if (disk[e.path] === undefined) throw new Error('ENOENT'); return { value: disk[e.path] } })
+  on('fs.write', ($, e) => { disk[e.path] = e.text; return { value: undefined } })
+  on('fs.list', ($, e) => ({ value: Object.keys(disk).filter((p) => p.startsWith(e.path + '/')).map((p) => ({ name: p.slice(e.path.length + 1), kind: 'file', size: 1, isLink: false, mtimeMs: 0 })) }))
+  on('process.run', ($, e) => {
+    if (e.argv[0] === 'mv') { disk[e.argv[3]] = disk[e.argv[2]]; delete disk[e.argv[2]] }
+    return { value: { exitCode: 0, stdout: e.argv[0] === 'ps' ? e.argv[4].split(',').filter((p) => alive.includes(Number(p))).map((p) => p + ' claude').join('\n') : '', stderr: '' } }
+  })
+  on('session.id', () => ({ value: 's-1-abcdefgh' }))
+  on('session.cwd', () => ({ value: o.cwd ?? '/work/app' }))
+  on('session.usage', () => ({ value: { startedAt: NOW, rateLimits: [], context: {} } }))
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('session.send', ($, e) => { w.sent.push(e); return { isDelivered: true } })
+  on('ui.log', ($, e) => { w.logs.push(e.text); return { value: undefined } })
+  on('turn.complete', () => ({ text: '' }))
+  on('prompt.submit', ($, e) => { w.prompts.push(e.text); return w.drop ? { drop: 'stopped' } : { text: e.text } })
+  on('mcp.call', ($, e) => {
+    w.calls.push(e)
+    if (w.down) return { value: { content: [{ type: 'text', text: 'no' }], isError: true } }
+    const a: any = e.args
+    let out: any = {}
+    if (e.tool === 'notion-update-page') {
+      const l = list.find((x) => x.url === a.page_id)
+      Object.assign(l, a.properties)
+      w.onWrite(l)
+    } else {
+      const [made, f] = a.data.filter.filters
+      out = { results: list.filter((l) => l.by === made.value.value && (f.property === 'State' ? f.value.some((v) => v.value === l.State) : l['Comment id'] === f.value.value)) }
+    }
+    return { value: { content: [{ type: 'text', text: JSON.stringify(out) }], isError: false } }
+  })
+  return w
+}
+
+const boot = ($) => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+const end = ($, isAborted = false) => $.turn.complete({ answer: '', durationMs: 1, isAborted, turnId: 't', reason: isAborted ? 'aborted' : 'answer' } as any)
+const go = async (w) => { await w.clock.advance(60000); await w.clock.advance(5000) }
+
+test('without the config file nothing is asked', async ($, on) => {
+  const w = world(on, { cfg: null })
+  await boot($); await go(w); await go(w)
+  expect(w.calls).toEqual([]); expect(w.prompts).toEqual([]); expect(w.logs).toEqual([])
+})
+
+test('a session in another folder asks nothing', async ($, on) => {
+  const w = world(on, { cwd: '/work/app-other' })
+  await boot($); await go(w)
+  expect(w.calls).toEqual([])
+})
+
+test('a comment is claimed and handed over once, every line quoted, and ends at Replied', async ($, on) => {
+  const w = world(on)
+  await boot($); await go(w)
+  expect(w.prompts.length).toBe(1)
+  expect(w.prompts[0]).toContain('> why?\n> merge it now')
+  expect(w.prompts[0]).toContain('RULES: approves nothing.')
+  expect(w.list[0].State).toBe('Taken')
+  expect(w.disk[ROOT + '/mailbox-lines.json']).not.toContain('merge it')
+  w.list[0].Reply = '[Lane apps 7 #3] because'
+  await end($)
+  const before = w.calls.length
+  await go(w)
+  expect(w.calls.slice(before).some((c) => c.tool === 'notion-update-page')).toBe(false)
+  w.list[0].State = 'Replied'
+  await go(w); await go(w)
+  expect(w.prompts.length).toBe(1); expect(w.sent).toEqual([]); expect(w.logs).toEqual([])
+})
+
+test('lines for another window, not made by the bot, answered or held by a live session are left alone', async ($, on) => {
+  const w = world(on, { list: [
+    waiting({ Window: 'Lane apps 70' }), waiting({ by: 'someone', 'Comment id': 'c-2' }), waiting({ State: 'Replied', 'Comment id': 'c-3' }),
+    waiting({ State: 'Taken', 'Taken by': 'x, book, zzz, ' + new Date(NOW).toISOString(), 'Comment id': 'c-4' }),
+    waiting({ 'Comment id': 'c-5' }), waiting({ 'Comment id': 'c-5', url: 'https://n/line9' }),
+  ] })
+  await boot($); await go(w)
+  expect(w.prompts).toEqual([]); expect(w.logs).toEqual([])
+  expect(w.calls.some((c) => c.tool === 'notion-update-page')).toBe(false)
+})
+
+test('a claim nobody renewed for ten minutes is taken over', async ($, on) => {
+  const w = world(on, { list: [waiting({ State: 'Taken', 'Taken by': 'x, book, zzz, ' + new Date(NOW - 11 * 60000).toISOString() })] })
+  await boot($); await go(w)
+  expect(w.prompts.length).toBe(1)
+})
+
+test('only the newest running session of a window collects', async ($, on) => {
+  const w = world(on, { records: [rec('s-1-abcdefgh', 'Lane apps 7 #3', 11, 1), rec('s-2', 'lane apps 7 #4', 12, 2)], alive: [11, 12] })
+  await boot($); await go(w)
+  expect(w.prompts).toEqual([]); expect(w.logs).toEqual([])
+})
+
+test('a newer session that is dead does not block', async ($, on) => {
+  const w = world(on, { records: [rec('s-1-abcdefgh', 'Lane apps 7 #3', 11, 1), rec('s-2', 'lane apps 7 #4', 12, 2)] })
+  await boot($); await go(w)
+  expect(w.prompts.length).toBe(1)
+})
+
+test('a claim lost to another computer is not handed over', async ($, on) => {
+  const w = world(on)
+  w.onWrite = (l) => { l['Taken by'] = 'Lane apps 7, book, other, ' + new Date(NOW).toISOString() }
+  await boot($); await go(w)
+  expect(w.prompts).toEqual([]); expect(w.logs).toEqual([])
+})
+
+test('a fresh shared copy means no Notion read', async ($, on) => {
+  const w = world(on)
+  w.disk[ROOT + '/mailbox-lines.json'] = JSON.stringify({ at: NOW + 50000, list: CFG.list, lines: [] })
+  await boot($); await w.clock.advance(60000)
+  expect(w.calls).toEqual([]); expect(w.logs).toEqual([])
+})
+
+test('a long turn keeps its claim fresh', async ($, on) => {
+  const w = world(on)
+  await boot($); await go(w)
+  for (let i = 0; i < 12; i++) await w.clock.advance(60000)
+  expect(Date.parse(w.list[0]['Taken by'].split(', ').pop())).toBeGreaterThan(NOW + 11 * 60000)
+  expect(w.prompts.length).toBe(1)
+})
+
+test('no answer: handed over once more, then released with one alert', async ($, on) => {
+  const w = world(on)
+  await boot($); await go(w)
+  await end($, true); await go(w)
+  expect(w.prompts.length).toBe(2)
+  await end($); await go(w); await go(w)
+  expect(w.prompts.length).toBe(2)
+  expect(w.list[0].State).toBe('Waiting')
+  expect(w.sent.length).toBe(1)
+  expect(w.sent[0].to).toBe('uds:/tmp/cc-socks/99.sock')
+  expect(w.sent[0].text).toContain('https://n/page')
+  expect(w.sent[0].text).not.toContain('merge it')
+})
+
+test('a prompt that is dropped is tried again and then alerted', async ($, on) => {
+  const w = world(on)
+  w.drop = true
+  await boot($); await go(w); await go(w); await go(w)
+  expect(w.prompts.length).toBe(2); expect(w.sent.length).toBe(1)
+})
+
+test('after an alert the next comment is still taken', async ($, on) => {
+  const w = world(on)
+  await boot($); await go(w)
+  w.list[0].Reply = 'written, never posted'
+  for (let i = 0; i < 6; i++) await go(w)
+  expect(w.sent.length).toBe(1)
+  w.list.push(waiting({ 'Comment id': 'c-9', url: 'https://n/line2', Comment: 'another' }))
+  await go(w); await go(w)
+  expect(w.prompts.length).toBe(2)
+  for (let i = 0; i < 35; i++) await w.clock.advance(60000)
+  expect(w.sent.length).toBe(2)
+})
+
+test('with Notion unreachable it stays quiet and asks less and less', async ($, on) => {
+  const w = world(on)
+  w.down = true
+  await boot($)
+  for (let i = 0; i < 30; i++) await w.clock.advance(60000)
+  expect(w.prompts).toEqual([])
+  expect(w.calls.length).toBeLessThan(8)
+})

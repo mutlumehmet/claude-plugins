@@ -1,4 +1,4 @@
 {
-  "description": "orca-peers hooks module: saves this session's own context reading for /peers in every account",
+  "description": "orca-peers hooks module: saves this session's own context reading for /peers in every account, and (when configured) brings Notion mailbox comments to their window",
   "modules": ["./register.js"]
 }

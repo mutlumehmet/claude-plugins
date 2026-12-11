@@ -3,7 +3,10 @@
 // account shows the number Claude Code itself measured. Before this, peers.py estimated
 // the fill from the transcript against a guessed window (200k unless the model name said
 // otherwise), which read 1M-window sessions two to five times too high and ordered
-// handovers that were not needed (3 November 2026). Nothing else: no UI, no command.
+// handovers that were not needed (3 November 2026).
+// It also starts mailbox.js (off unless ~/.config/orca-strator/mailbox.json exists). No UI, no command.
+
+import { start, turnEnded } from './mailbox.js'
 
 let dir = null
 let id = null
@@ -31,12 +34,18 @@ async function save($, context) {
 
 export function register(on) {
   on('session.start', async ($, e, next) => {
+    start($)
     try {
       const usage = await $.session.usage()
       await save($, usage && usage.context)
     } catch {
       // a session with no reading yet, or a sandbox without a home: the next measure writes it
     }
+    return next(e)
+  })
+
+  on('turn.complete', ($, e, next) => {
+    turnEnded(e)
     return next(e)
   })
 
