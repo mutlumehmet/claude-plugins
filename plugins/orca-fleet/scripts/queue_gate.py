@@ -19,9 +19,10 @@ The lane's current work is, among the open rows of `## Work in flight` in its st
 MERGED, DROPPED, CLOSED and MOVED rows left out): every id in a started row (started, building, in
 progress, on it; "not started" is not), and the first id of every row. A mention further along a log
 row is history. A message whose ids are all current work goes through (a correction, an answer, a
-follow-up), and so does one led by a current id that names at most one other item in passing
-("IT-9: rebase, IT-8 merged first"). One led by a current id that adds two or more new items is an
-order of new work (the 11 Dec case named one item the lane held and nine it did not).
+follow-up), and so does one led by a current id that names at most one other item as news only
+("IT-9: rebase, IT-8 merged first": the clause naming it reports merged, done, PASS, live... and
+orders nothing). "IT-9 looks good, now build IT-8" is an order of new work. A log row that starts
+with TOLD, SENT, REPLIED, ANSWERED, ASKED, DONE or MERGED makes no id current by leading it.
 
 The lane is BUSY when its Work in flight has a started row, or when peers shows it busy (the
 session's live `status`) and it has any open row. A lane busy with no rows at all is a new lane on
@@ -30,7 +31,7 @@ its brief, and a lane whose state file cannot be read is unknown: both let the s
 A busy lane's order is REFUSED (exit 2) unless the message has a line `waits: <reason>` with one of
 the reasons lane_load.py allows, in their exact form: `overlap <branch>` (naming a branch),
 `single-writer: <name>` (merge-lock, fixture, production, or a `singleWriter` name from the config),
-`hold: <rule>` citing the rule (a file:line, a link or a date), `budget`, `seat`. A free text reason
+`hold: <rule>` citing the rule (a file:line or a link), `budget`, `seat`. A free text reason
 ("lane is busy", "hold: lane is busy", "kept serial") is not one: it is the excuse the miss was made of. The way out
 is to start a new lane, or to send to an idle one.
 
@@ -71,8 +72,7 @@ ALLOWED_WAITS = "overlap <branch>, single-writer: <name>, hold: <rule>, budget, 
 REASON = ("Queue gate: {lane} is busy ({why}). This order names {items}, which {verb} not the lane's "
           "current work. Start a new lane for {them} (or send to an idle one) and tell the person which lane "
           "took it. If it truly must wait for this lane, add a line `waits: <reason>` with one of: "
-          + ALLOWED_WAITS + " (overlap names the branch, hold: cites its rule as file:line, a link or a "
-          "date). 'lane is busy' is not a reason. News with no work in it starts with `FYI:`. "
+          + ALLOWED_WAITS + " (overlap names the branch, hold: cites its rule as file:line or a link). 'lane is busy' is not a reason. News with no work in it starts with `FYI:`. "
           "(orca-fleet conduct, Parallel by default; maxQueuedBuildsPerLane is {cap}.)")
 
 
@@ -157,13 +157,31 @@ def fleet_cap(cfg, fleet):
     return (cap if isinstance(cap, int) and cap >= 0 else 0), lane_load.writer_names(cfg.get("singleWriter"))
 
 
-CITED = re.compile(r"\S+\.\w+:\d+|\S+#\S+|\b\d{1,2}\s+[A-Z][a-z]{2}\b|\b\d{4}-\d{2}-\d{2}\b")
-BRANCHLIKE = re.compile(r"\S+/\S+")
+CITED = re.compile(r"[\w./-]+\.\w+:\d+|https?://\S+|\S+#\S+")
+NEWS = re.compile(r"(?i)\b(?:merged|done|pass(?:ed)?|fail(?:ed)?|partly|closed|live|released|shipped|landed|"
+                  r"dropped|withdrawn|parked|answered|told|sent)\b")
+WORK = re.compile(r"(?i)\b(?:take|build|start|next|then|do|fix|add|pick\s+up|work\s+on|implement|correct|"
+                  r"rebase|queue|after\s+(?:it|that|this)|also|and\s+now|now)\b")
+LOG_LEAD = re.compile(r"(?i)^\W*(?:TOLD|SENT|REPLIED|ANSWERED|ASKED|DONE|MERGED)\b")
+
+
+def is_branch(token):
+    """A branch-like token, as item_backlinks reads one: `a/b` with a digit or a hyphen, or a known prefix."""
+    import item_backlinks
+    return bool(re.search(r"[\d-]", token)) or token.startswith(item_backlinks.BRANCH_PREFIXES)
+
+
+def in_passing(item, message):
+    """True when every clause naming the item reports news about it ("IT-8 merged first", "IT-8 is
+    done") and orders nothing ("now build IT-8", "take IT-8 after it")."""
+    import lane_load
+    clauses = [c for c in re.split(r"[.;,:\n]|\band\b", message) if lane_load.id_in(item, c)]
+    return bool(clauses) and all(NEWS.search(c) and not WORK.search(c) for c in clauses)
 
 
 def wait_ok(value, writers):
     """lane_load's reasons, held to their exact form here: `overlap` names the branch it overlaps,
-    `hold:` cites its rule (a file:line, a link, or a date). Otherwise `hold: lane is busy` would carry
+    `hold:` cites its rule (a file:line or a link; a date alone is not a rule). Otherwise `hold: lane is busy` would carry
     the very excuse the gate refuses."""
     import lane_load
     v = (value or "").strip()
@@ -171,7 +189,8 @@ def wait_ok(value, writers):
         return False
     low = v.lower()
     if low.startswith("overlap"):
-        return bool(BRANCHLIKE.search(v))
+        import item_backlinks
+        return any(is_branch(t) for t in item_backlinks.TOKEN.findall(v))
     if low.startswith("hold"):
         return bool(CITED.search(v.split(":", 1)[1]))
     return True
@@ -190,7 +209,7 @@ def current_ids(rows, named, pattern):
             if lane_load.STARTED.search(r) and lane_load.id_in(i, r):
                 out.append(i)
                 break
-            first = item_backlinks.ids_in(r, pattern)[:1]
+            first = [] if LOG_LEAD.match(r.lstrip(" -*")) else item_backlinks.ids_in(r, pattern)[:1]
             if first and first[0] == i:
                 out.append(i)
                 break
@@ -236,8 +255,8 @@ def decide(message, sender, target, cfg, cwd=None):
     new = [i for i in named if i not in current]
     if not new:
         return None  # the lane's own work: a correction, an answer, a follow-up
-    if named[0] in current and len(new) <= MAX_MENTIONS:
-        return None  # led by the lane's own item, with another item named in passing ("IT-9: rebase, IT-8 merged")
+    if named[0] in current and len(new) <= MAX_MENTIONS and all(in_passing(i, message) for i in new):
+        return None  # led by the lane's own item, another named only as news ("IT-9: rebase, IT-8 merged first")
     started_other = [r for r in rows if lane_load.STARTED.search(r)]
     busy = []
     if status == "busy" and rows:  # busy with no recorded work at all: a new lane on its brief

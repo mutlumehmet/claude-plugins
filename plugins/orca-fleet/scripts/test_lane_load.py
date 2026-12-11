@@ -94,7 +94,8 @@ class LaneLoad(unittest.TestCase):
 
     def test_not_started_is_not_started(self):
         for row in ("IT-1 plan | not started, waiting on yes", "PARKED 2 Dec, successor not started",
-                    "IT-2 not yet started", "IT-3 never started"):
+                    "IT-2 not yet started", "IT-3 never started", "IT-5 hasn't started", "IT-6 Not  started",
+                    "IT-7 not-started", "IT-8 has not started"):
             self.assertIsNone(ll.STARTED.search(row), row)
         self.assertIsNotNone(ll.STARTED.search("IT-4 started 10:00, building"))
 

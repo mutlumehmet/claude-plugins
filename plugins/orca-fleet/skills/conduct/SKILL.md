@@ -287,10 +287,10 @@ busy lane while the person waited.
 
 **The queue gate enforces it at the send** (`scripts/queue_gate.py`, PreToolUse hook on SendMessage).
 An order from you or the Admiral to a lane (a message naming the project's item ids, none of them the
-lane's current work, or led by its own item but adding two or more new ones) is refused while the
+lane's current work, or led by its own item but adding one that is not named only as news) is refused while the
 lane is busy (a started row in its `## Work in flight`, or peers shows `busy` and it has open rows),
 unless the message carries `waits: <reason>` from the list above in its exact form (`overlap` names
-the branch, `hold:` cites its rule as file:line, a link or a date). Free text ("lane is busy", "hold:
+the branch, `hold:` cites its rule as file:line or a link). Free text ("lane is busy", "hold:
 lane is busy") is not a reason. The way through is the rule itself: start a new lane, or send to an
 idle one, and tell the person which lane took it. Current work is any id in a started row and the
 first id of each open row. An answer or correction about the lane's own item, a message with no
