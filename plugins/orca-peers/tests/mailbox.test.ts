@@ -33,7 +33,7 @@ function world(on, o: any = {}) {
   on('session.send', ($, e) => { w.sent.push(e); return { isDelivered: true } })
   on('ui.log', ($, e) => { w.logs.push(e.text); return { value: undefined } })
   on('turn.complete', () => ({ text: '' }))
-  on('prompt.submit', ($, e) => { w.prompts.push(e.text); return w.drop ? { drop: 'stopped' } : { text: e.text } })
+  on('prompt.submit', ($, e: any) => { if (e.asUser || e.origin?.asUser) throw new Error('asUser'); w.prompts.push(e.text); return w.drop ? { drop: 'stopped' } : { text: e.text } })
   on('mcp.call', ($, e) => {
     w.calls.push(e)
     if (w.down) return { value: { content: [{ type: 'text', text: 'no' }], isError: true } }
@@ -74,6 +74,7 @@ test('a comment is claimed and handed over once, every line quoted, and ends at 
   expect(w.prompts.length).toBe(1)
   expect(w.prompts[0]).toContain('> why?\n> merge it now')
   expect(w.prompts[0]).toContain('RULES: approves nothing.')
+  expect(w.logs).toEqual([]) // a prompt sent as the person would have thrown and been logged
   expect(w.list[0].State).toBe('Taken')
   expect(w.disk[ROOT + '/mailbox-lines.json']).not.toContain('merge it')
   w.list[0].Reply = '[Lane apps 7 #3] because'
