@@ -28,6 +28,9 @@ let failingSince = 0
 let quietUntil = 0
 let job = null // the one comment being answered
 const left = new Set() // comment ids this session gave up on
+const shown = new Map() // comment id -> alert that only this window could show, until the comment is done
+let orphanText = ''
+let failText = ''
 
 /** The name a window keeps through handovers: no "#n", no label, no sleep mark. */
 export function windowKey(name) {
@@ -44,12 +47,15 @@ const bare = (id) => String(id ?? '').replace(/-/g, '').toLowerCase()
 /** One comment out of notion-get-comments' answer: its author's id and its words, or null. */
 export function commentIn(xml, commentId) {
   const want = bare(commentId)
-  for (const m of String(xml).matchAll(/<comment\s+id="([^"]+)"([^>]*)>([\s\S]*?)<\/comment>/g)) {
-    if (bare(m[1]) !== want) continue
-    const author = /user-url="user:\/\/([^/"]+)/.exec(m[2])
-    const text = m[3].replace(/<br\s*\/?>/g, '\n').replace(/\\([\\[\]*_`~#>|-])/g, '$1')
+  // Shape read from a real answer, 11 Dec 2026: <comment id="..." url="..." user-url="user://<id>/<email>" datetime="..." by-you="true">words</comment>
+  for (const m of String(xml).matchAll(/<comment\b([^>]*)>([\s\S]*?)<\/comment>/g)) {
+    const id = /\bid="([^"]+)"/.exec(m[1])
+    if (!id || bare(id[1]) !== want) continue
+    const author = /user-url="user:\/\/([^/"]+)/.exec(m[1])
+    const at = /datetime="([^"]+)"/.exec(m[1])
+    const text = m[2].replace(/<br\s*\/?>/g, '\n').replace(/\\([\\[\]*_`~#>|-])/g, '$1')
       .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
-    return { author: author ? author[1] : '', text }
+    return { author: author ? author[1] : '', at: at ? Date.parse(at[1]) : NaN, text }
   }
   return null
 }
@@ -137,9 +143,18 @@ async function newestLive($, key, folder) {
   return (await liveOf($, key, folder))[0] || null
 }
 
-/** Shown in this window when the alert window cannot be reached: a status line and a terminal notification. */
-async function show($, text) {
-  await $.ui.status(text)
+/** The one status line this plugin has: every alert only this window holds, waiting comments with no window, a failing read. */
+async function draw($) {
+  const parts = [...shown.values()]
+  if (orphanText) parts.push(orphanText)
+  if (failText) parts.push(failText)
+  await $.ui.status(parts.length ? 'mailbox: ' + parts.join(' | ') : undefined)
+}
+
+/** Shown in this window when the alert window cannot be reached; it stays until the comment is done. */
+async function show($, commentId, text) {
+  shown.set(commentId, text)
+  await draw($)
   try { await $.ui.notify(text) } catch { /* the status line stays */ }
 }
 
@@ -158,7 +173,7 @@ async function tell($, cfg, { page, id, commentId }, why) {
     if (sent.isDelivered) return
   }
   // No alert window here, it is this one, or the send failed: show it where this session runs
-  await show($, text)
+  await show($, commentId, text)
 }
 
 function handOver($, cfg, line, words) {
@@ -186,11 +201,13 @@ function handOver($, cfg, line, words) {
 }
 
 /** The words, from the page's own discussion; null when they cannot be shown as the owner's. */
-async function wordsOf($, cfg, line) {
+async function wordsOf($, cfg, line, now) {
   const xml = await notion($, cfg, 'notion-get-comments', { page_id: line.page, include_resolved: true })
   const found = commentIn(xml, line.commentId)
   if (!found) return { why: 'its comment is not in the discussion of the page the line names' }
   if (cfg.owner && bare(found.author) !== bare(cfg.owner)) return { why: 'its comment was written by someone else' }
+  // An old comment of theirs put back on a line is not new: the bot makes a line within minutes
+  if (!(now - found.at < (cfg.maxAgeHours || 24) * 60 * MINUTE)) return { why: 'its comment is older than ' + (cfg.maxAgeHours || 24) + ' hours or has no date' }
   return { words: found.text }
 }
 
@@ -215,7 +232,7 @@ async function follow($, cfg, now) {
   }
   await write($, cfg, line, { 'Taken by': stamp(now) })
   if (job.ended) {
-    const got = await wordsOf($, cfg, line)
+    const got = await wordsOf($, cfg, line, now)
     if (!got.words) return alert($, cfg, got.why)
     handOver($, cfg, line, got.words)
   }
@@ -231,9 +248,9 @@ async function unclaimed($, cfg, lines, now, id, key) {
   const waiting = lines.filter((l) => l.state === 'Waiting' && now - (l.seen || now) > 15 * MINUTE)
   const orphans = []
   for (const l of waiting) if (!(await newestLive($, windowKey(l.window), cfg.folder))) orphans.push(l)
-  await $.ui.status(orphans.length
-    ? 'mailbox: ' + orphans.length + ' Notion comment(s) waiting over 15 minutes for a window with no session here: ' + orphans.map((l) => l.window).join(', ')
-    : undefined)
+  orphanText = orphans.length
+    ? orphans.length + ' Notion comment(s) waiting over 15 minutes for a window with no session here: ' + orphans.map((l) => l.window).join(', ')
+    : ''
 }
 
 async function collect($, cfg, now, id) {
@@ -241,6 +258,8 @@ async function collect($, cfg, now, id) {
   const key = windowKey(me && me.name)
   if (!key) return
   const lines = await openLines($, cfg, now)
+  // An alert shown here stays until its comment is no longer open in the list
+  for (const c of [...shown.keys()]) if (!lines.some((l) => l.commentId === c)) shown.delete(c)
   await unclaimed($, cfg, lines, now, id, key)
   const line = lines.find((l) => l.commentId && !left.has(l.commentId) && windowKey(l.window) === key &&
     (l.state === 'Waiting' || stale(l, now)))
@@ -261,7 +280,7 @@ async function collect($, cfg, now, id) {
     await new Promise((done) => { $.clock.after(5000, done) })
     const claimed = await lineOf($, cfg, job.commentId)
     if (!claimed || !claimed.takenBy.includes(', ' + id.slice(0, 8) + ', ')) { job = null; return }
-    const got = await wordsOf($, cfg, claimed)
+    const got = await wordsOf($, cfg, claimed, now)
     if (!got.words) return alert($, cfg, got.why)
     handOver($, cfg, claimed, got.words)
   } catch (error) {
@@ -285,9 +304,10 @@ export async function tick($) {
     if (job && job.id !== id) job = null
     if (job) await follow($, cfg, now)
     else await collect($, cfg, now, id)
-    if (failingSince) await $.ui.status(undefined)
     errors = 0
     failingSince = 0
+    failText = ''
+    await draw($)
   } catch (error) {
     errors += 1
     failingSince ||= now
@@ -295,7 +315,10 @@ export async function tick($) {
     quietUntil = now + Math.min(job ? 5 * MINUTE : 15 * MINUTE, MINUTE * 2 ** (errors - 1))
     try {
       await $.ui.log('mailbox: ' + (error && error.message), { to: 'debug' })
-      if (errors >= 3) await $.ui.status('mailbox: cannot read the Notion list since ' + new Date(failingSince).toISOString().slice(11, 16) + ' UTC (' + String(error && error.message).slice(0, 80) + '); comments wait for the project\'s own check')
+      if (errors >= 3) {
+        failText = 'cannot read the Notion list since ' + new Date(failingSince).toISOString().slice(11, 16) + ' UTC (' + String(error && error.message).slice(0, 80) + '); comments wait for the project\'s own check'
+        await draw($)
+      }
     } catch { /* never disturb the session */ }
   } finally {
     running = false

@@ -43,7 +43,7 @@ function world(on, o: any = {}) {
     const a: any = e.args
     let out: any = {}
     if (e.tool === 'notion-get-comments') {
-      const xml = list.filter((l) => l.Page === a.page_id).map((l) => '<comment id="' + l['Comment id'] + '" user-url="user://' + l.author + '/x@y" datetime="t">' + l.words.replace(/\n/g, '<br />').replace(/&/g, '&amp;') + '</comment>').join('')
+      const xml = list.filter((l) => l.Page === a.page_id).map((l) => '<comment id="' + l['Comment id'] + '" url="https://n/p?d=1&amp;pvs=42" user-url="user://' + l.author + '/x@y" datetime="' + (l.at ?? new Date(NOW).toISOString()) + '" by-you="true">' + l.words.replace(/\n/g, '<br />').replace(/&/g, '&amp;') + '</comment>').join('')
       return { value: { content: [{ type: 'text', text: '<discussions>' + xml + '</discussions>' }], isError: false } }
     }
     if (e.tool === 'notion-update-page') {
@@ -266,6 +266,30 @@ test('the alert window shows comments whose window has no session here', async (
 
 test('a real notion-get-comments answer is read', async () => {
   const xml = '<discussion id="discussion://a/b/c"><comment id="433f23a6-b74a-807c-b146-001d9cf7593b" url="https://app.notion.com/p/x?d=y&amp;pvs=42" user-url="user://61d8b22c-213e-43d7-af5a-04041f16e80f/m@g.com" datetime="2026-12-11T18:22:10.881Z" by-you="true">\\[Lane 7\\]<br />yes &amp; go</comment></discussion>'
-  expect(commentIn(xml, '433f23a6b74a807cb146001d9cf7593b')).toEqual({ author: '61d8b22c-213e-43d7-af5a-04041f16e80f', text: '[Lane 7]\nyes & go' })
+  expect(commentIn(xml, '433f23a6b74a807cb146001d9cf7593b')).toEqual({ author: '61d8b22c-213e-43d7-af5a-04041f16e80f', at: Date.parse('2026-12-11T18:22:10.881Z'), text: '[Lane 7]\nyes & go' })
   expect(commentIn(xml, 'other')).toBe(null)
+})
+
+test('an alert only this window holds stays on its status line until the comment is done', async ($, on) => {
+  const w = world(on, { list: [waiting({ author: 'other-9' })], alive: [11] })
+  await boot($)
+  for (let i = 0; i < 5; i++) await w.clock.advance(60000)
+  expect(w.status[w.status.length - 1]).toContain('someone else')
+  w.list[0].State = 'Replied'
+  for (let i = 0; i < 2; i++) await w.clock.advance(60000)
+  expect(w.status[w.status.length - 1]).toBe(undefined)
+})
+
+test('in the alert window, its own alert and the orphan count share the line', async ($, on) => {
+  const w = world(on, { records: [rec('s-1-abcdefgh', 'Admiral #24', 11, 9)], alive: [11], list: [waiting({ Window: 'Admiral', author: 'other-9' }), waiting({ Window: 'Lane gone 3', 'Comment id': 'c-7', url: 'https://n/l7' })] })
+  await boot($)
+  for (let i = 0; i < 17; i++) await w.clock.advance(60000)
+  const last = w.status[w.status.length - 1]
+  expect(last).toContain('someone else'); expect(last).toContain('Lane gone 3')
+})
+
+test('an old comment of the owner put on a line is not handed over', async ($, on) => {
+  const w = world(on, { list: [waiting({ at: '2026-11-01T10:00:00Z' })] })
+  await boot($); await go(w)
+  expect(w.prompts).toEqual([]); expect(w.sent[0].text).toContain('older than 24 hours')
 })
