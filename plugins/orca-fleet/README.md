@@ -58,7 +58,8 @@ migration). Give each its own fleet: add a `fleets` map to the config, start eac
   (`<prefix>/<item id>-<slug>`), and a hook holds a lane's message or reply that reports its own build
   started with no receipt (at most twice per text; quoted stage names and other roles are not read).
 - **The Admiral** starts and closes fleets, gives the person one hourly roll-up, runs the shared
-  checker pool (it adds checkers when the ledger backs up, with no upper limit), breaks a stale lock,
+  checker pool (`lane_load.py --checkers` flags one checker holding a pile while another is idle, and
+  too few checkers for the queue; it adds checkers with no upper limit), breaks a stale lock,
   settles clashes and keeps the person's loops. It never builds and routes through the orchestrators.
 - **Starting and closing sessions.** An orchestrator or the Admiral starts any lane with
   `successor.py` and closes one with `fleets.py close` after asking it to park its work. `close`
@@ -98,6 +99,8 @@ Sessions talk with SendMessage. [`orca-peers`](../orca-peers) finds their addres
 | `handover.prepare`, `handover.start` | Context percent for writing the note and for starting the successor | No | `70` and `85` |
 | `checkers.testAccounts` | Where checkers sign in, and with what | No | |
 | `checkers.setupTooling` | Path (in the repo, absolute or under `~` for tooling in another checkout), or a map from a name to such a path, of the re-runnable setup tooling (accounts, roles, sign-ins) that the system-first check tells sessions to extend; a missing file reads as not built yet | No | |
+| `checkers.queueCommand` | A shell command, run in the project folder, that prints what a checker can test now: one `- <item id> ...` line each, with `| checker: <name>` on an item already claimed. `lane_load.py --checkers` counts it | No | none: only checks handed over on order lines (`checker: <name>`) are counted |
+| `checkers.maxQueuedPerChecker` | Checks one checker may hold while another is idle; over it the tail moves (`lane_load.py --checkers`) | No | `2` |
 | `fleets` | Several fleets: `{ "<id>": { "label", "files": {"orders"}, "crons" } }`; each entry lays its values over the top-level ones | No | one fleet |
 | `defaultFleet` | The fleet of sessions that recorded none (lanes started before the project had fleets) | No | none: such sessions are asked |
 | `files.stateDir` | Where each role's state file lives (see State file below) | No | `<handoffDir>/state` |

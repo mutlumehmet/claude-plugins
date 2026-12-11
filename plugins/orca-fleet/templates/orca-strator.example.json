@@ -62,7 +62,9 @@
   },
   "checkers": {
     "testAccounts": "Use only the test accounts listed in notes/test-accounts.md, on staging, never on previews.",
-    "setupTooling": "scripts/setup-test-accounts.sh"
+    "setupTooling": "scripts/setup-test-accounts.sh",
+    "queueCommand": "scripts/qa-queue.sh",
+    "maxQueuedPerChecker": 2
   },
   "fleets": {
     "v1": {

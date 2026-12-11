@@ -40,6 +40,25 @@ Info lines (no action): `queued <lane>: ...`, `decided <item>: ...`, `no files: 
 Allowed `waits:` values: `overlap ...`, `single-writer: <name>` (merge-lock, fixture <record>,
 production <step>, or a `singleWriter` name), `hold: <rule>`, `budget`, `seat`.
 
+`--checkers` checks the checkers instead (no git): is one checker holding a pile while another is
+idle, and are there too few for the queue? Why: one night a single checker held fifteen items while
+two others sat idle, because the rule compared the queue with the average per checker, which a
+lopsided split passes. It reads:
+  - `checkers.queueCommand` (config, optional): a shell command run in the project folder that prints
+    the queue, one item per `- ` line, the item id first: `- IT-14 ... | checker: Checker A` (the
+    `checker:` field only when a checker has claimed it). Print only items a checker can test now.
+    The config file is trusted like any script in the project.
+  - `checker: <name>` fields on order lines in every orders file (the Admiral's too).
+  - the live checker sessions of this project's shared pool (a checker that reports to one fleet
+    only is left out).
+Config `checkers.maxQueuedPerChecker` (default 2) is the cap. Output:
+  CHECKER UNEVEN <name> holds <n> (cap <c>), idle: <names>: move the tail (<items>)
+  CHECKER SHORT queue <n>, live <m>                   more than 3 items per live checker
+  QUEUE UNREADABLE <reason>                           queueCommand failed
+  info: `not live <item>: <name>` (its claimant is gone, so the item is free), `free items: ...`
+  QA queue <n>, checkers busy <b> / idle <i>          always, for the status line
+Idle means the session is idle and holds nothing.
+
 Exit codes: 0 nothing needs action, 1 something does, 2 no config or a bad argument.
 """
 
@@ -65,6 +84,9 @@ MD_PATH = re.compile(r"(?<![\w/~.])(~?[\w./-]*\.md)\b")
 VALIDATOR_RUN = re.compile(r"(?i)\bvalidator\b[^|]*\b(?:SAFE|ENOUGH|verdict|ran|run)\b")
 GENERIC_WRITERS = ("merge-lock", "fixture", "production")
 ABANDON_HOURS = 24
+DEFAULT_CHECKER_CAP = 2
+QUEUE_PER_CHECKER = 3
+QUEUE_TIMEOUT = 120
 CLAIM_RESOURCES = ("migration",)
 
 
@@ -169,6 +191,61 @@ def read_lane_states(state_dir):
             if inside and re.match(r"^\s*[-*]\s+\S", line) and not DONE_WORDS.match(fields(line)[0]):
                 rows.append(line.strip())
         out[m.group(1)] = rows
+    return out
+
+
+def checker_lines(text):
+    """[(item, checker name or None)] of the `- ` lines in a queue print or an orders file."""
+    out = []
+    for line in re.sub(r"<!--.*?-->", "", text, flags=re.S).splitlines():
+        if re.match(r"^\s*[-*]\s+\S", line):
+            parts = fields(line)
+            if not DONE_WORDS.match(parts[0]):
+                out.append((item_of(parts[0]), field(parts, "checker") or None))
+    return out
+
+
+def read_queue(command, root):
+    """([(item, checker)], None) from `checkers.queueCommand`, or ([], why it could not be read)."""
+    if not command:
+        return [], None
+    try:
+        r = subprocess.run(command, shell=True, cwd=str(root), capture_output=True, text=True, timeout=QUEUE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as e:
+        return [], f"{type(e).__name__}: {command}"
+    if r.returncode != 0:
+        return [], f"exit {r.returncode}: {(r.stderr or r.stdout).strip()[-200:] or command}"
+    return checker_lines(r.stdout), None
+
+
+def read_handed(cfg, root):
+    """[(item, checker)] of every order line with a `checker:` field, in every orders file."""
+    paths = [orders for _, orders, _, _ in fleet_list(cfg)]
+    paths.append((cfg.get("files") or {}).get("orders"))
+    paths.append(((cfg.get("admiral") or {}).get("files") or {}).get("orders"))
+    out = []
+    for rel in dict.fromkeys(p for p in paths if p):
+        try:
+            text = (Path(root) / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        out += [(i, c) for i, c in checker_lines(text) if c]
+    return out
+
+
+def pool_checkers(root):
+    """[(name, state)] of the live checkers this project shares; one fleet's own checker is left out."""
+    out = []
+    for rec in fleets.live_sessions():
+        name = fleets.reporting.identity(rec)["name"]
+        if sr.role_of(name) != "checker" or names.asleep(name):
+            continue
+        if str(sr.project_root(rec.get("cwd"))) != str(Path(root).resolve()):
+            continue
+        line = fleets.reporting_of(rec["sessionId"])
+        if line.get("fleet"):
+            continue
+        out.append((names.awake(name), rec.get("status") or ""))
     return out
 
 
@@ -349,6 +426,48 @@ def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"
     return lines, action
 
 
+def analyse_checkers(cfg, queue, handed, pool, error=None):
+    """(lines, needs_action). queue and handed: [(item, checker or None)]; pool: [(name, state)]."""
+    conf = cfg.get("checkers") or {}
+    cap = conf.get("maxQueuedPerChecker", DEFAULT_CHECKER_CAP)
+    cap = cap if isinstance(cap, int) and not isinstance(cap, bool) and cap >= 0 else DEFAULT_CHECKER_CAP
+    lines, action = [], False
+    if error:
+        lines.append(f"QUEUE UNREADABLE {error}")
+        action = True
+    owner, order = {}, []
+    for item, checker in list(queue) + list(handed):
+        if item not in owner:
+            owner[item] = None
+            order.append(item)
+        owner[item] = owner[item] or checker  # the queue's own claim first, then the order line
+    by_slug = {sr.base_slug(n): n for n, _ in pool}
+    holds = {n: [] for n, _ in pool}
+    free = []
+    for item in order:
+        name = owner[item] and by_slug.get(sr.base_slug(owner[item]))
+        if name:
+            holds[name].append(item)
+            continue
+        free.append(item)
+        if owner[item]:
+            lines.append(f"not live {item}: {owner[item]}")
+    idle = [n for n, state in pool if state == "idle" and not holds[n]]
+    for n, items in holds.items():
+        if len(items) > cap and idle:
+            lines.append(f"CHECKER UNEVEN {n} holds {len(items)} (cap {cap}), idle: {', '.join(idle)}: "
+                         f"move the tail ({', '.join(items[cap:])})")
+            action = True
+    if len(order) > QUEUE_PER_CHECKER * len(pool):
+        lines.append(f"CHECKER SHORT queue {len(order)}, live {len(pool)}")
+        action = True
+    if free:
+        lines.append(f"free items: {', '.join(free)}")
+    count = "?" if error else len(order)
+    lines.append(f"QA queue {count}, checkers busy {len(pool) - len(idle)} / idle {len(idle)}")
+    return lines, action
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Lane load: queue caps, start receipts, files: overlaps with open "
                                              "branches, wait reasons and abandoned claims, per fleet. Exit 1 when "
@@ -359,12 +478,19 @@ def main(argv=None):
     ap.add_argument("--base", default="origin/main", help="the default branch ref to diff against")
     ap.add_argument("--fetch", action="store_true", help="run `git fetch --quiet origin` first (off by default)")
     ap.add_argument("--no-fetch", action="store_true", help=argparse.SUPPRESS)  # the default since 0.5.78
+    ap.add_argument("--checkers", action="store_true", help="check the checkers instead: an uneven split, too few")
     a = ap.parse_args(argv)
     root = fleets.command_project(a.project)
     if not fleets.has_config(root):
         print(f"lane_load: no .claude/orca-strator.json in {root}", file=sys.stderr)
         return 2
     cfg = fleets.project_config(root)
+    if a.checkers:
+        queue, error = read_queue((cfg.get("checkers") or {}).get("queueCommand"), root)
+        lines, action = analyse_checkers(cfg, queue, read_handed(cfg, root), pool_checkers(root), error)
+        print("\n".join(lines))
+        print("ACTION NEEDED" if action else "Nothing needs action.")
+        return 1 if action else 0
     claims = fleets.read(fleets.project_dir(root) / "claims.json", {})
     git = Git(os.path.expanduser(a.checkout or root), a.base, fetch=a.fetch)
     lines, action = analyse(cfg, root, git, claims, only=a.fleet, base_branch=a.base.split("/", 1)[-1])

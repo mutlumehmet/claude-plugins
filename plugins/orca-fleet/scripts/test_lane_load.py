@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -196,6 +197,93 @@ class LaneLoad(unittest.TestCase):
                            capture_output=True, text=True, env=env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Nothing needs action.", r.stdout)
+
+
+class Checkers(unittest.TestCase):
+    POOL = [("Checker A #1 \u00b7 demo", "busy"), ("Checker B #2", "idle"), ("Checker C #1", "idle")]
+
+    def check(self, queue=(), handed=(), pool=None, cfg=None, error=None):
+        return ll.analyse_checkers(cfg or {}, list(queue), list(handed), self.POOL if pool is None else pool, error)
+
+    @staticmethod
+    def flags(lines):
+        return [l for l in lines if l.startswith(("CHECKER", "QUEUE"))]
+
+    def test_uneven_names_the_idle_and_the_tail(self):
+        lines, action = self.check(handed=[(f"IT-{i}", "Checker A") for i in range(1, 6)])
+        self.assertTrue(action)
+        self.assertIn("CHECKER UNEVEN Checker A #1 \u00b7 demo holds 5 (cap 2), idle: Checker B #2, Checker C #1: "
+                      "move the tail (IT-3, IT-4, IT-5)", lines)
+        self.assertEqual(lines[-1], "QA queue 5, checkers busy 1 / idle 2")
+
+    def test_balanced_prints_no_flag(self):
+        lines, action = self.check(queue=[("IT-1", "Checker A #1"), ("IT-2", "Checker B"), ("IT-3", None)])
+        self.assertFalse(action)
+        self.assertEqual(self.flags(lines), [])
+        self.assertEqual(lines[-1], "QA queue 3, checkers busy 2 / idle 1")
+
+    def test_empty_queue(self):
+        self.assertEqual(self.check(), (["QA queue 0, checkers busy 1 / idle 2"], False))
+
+    def test_at_the_cap_is_even(self):
+        self.assertFalse(self.check(handed=[("IT-1", "Checker A"), ("IT-2", "Checker A")])[1])
+
+    def test_over_the_cap_with_nobody_idle_is_not_uneven(self):
+        pool = [("Checker A", "busy"), ("Checker B", "busy"), ("Checker C", "waiting")]
+        lines, action = self.check(handed=[(f"IT-{i}", "Checker A") for i in range(5)], pool=pool)
+        self.assertFalse(action, lines)
+
+    def test_cap_from_config_and_a_bad_value(self):
+        handed = [(f"IT-{i}", "Checker A") for i in range(1, 4)]
+        self.assertFalse(self.check(handed=handed, cfg={"checkers": {"maxQueuedPerChecker": 3}})[1])
+        self.assertTrue(self.check(handed=handed, cfg={"checkers": {"maxQueuedPerChecker": "x"}})[1])
+
+    def test_short_past_three_per_checker(self):
+        nine = [(f"IT-{i}", None) for i in range(9)]
+        self.assertFalse(self.check(queue=nine)[1])
+        lines, action = self.check(queue=nine + [("IT-9", None)])
+        self.assertTrue(action)
+        self.assertEqual(self.flags(lines), ["CHECKER SHORT queue 10, live 3"])
+
+    def test_no_checker_at_all_is_short(self):
+        self.assertIn("CHECKER SHORT queue 1, live 0", self.check(queue=[("IT-1", None)], pool=[])[0])
+
+    def test_an_item_in_both_sources_counts_once_and_a_dead_claim_is_free(self):
+        lines, action = self.check(queue=[("IT-1", None), ("IT-2", "Checker Z #4")], handed=[("IT-1", "Checker A")])
+        self.assertFalse(action)
+        self.assertEqual(lines, ["not live IT-2: Checker Z #4", "free items: IT-2",
+                                 "QA queue 2, checkers busy 1 / idle 2"])
+
+    def test_unreadable_queue_needs_action(self):
+        lines, action = self.check(error="exit 1: boom")
+        self.assertTrue(action)
+        self.assertIn("QUEUE UNREADABLE exit 1: boom", lines)
+        self.assertEqual(lines[-1], "QA queue ?, checkers busy 1 / idle 2")
+
+    def test_reads_the_queue_command(self):
+        root, _ = project("")
+        (root / "q.txt").write_text("Queue (2):\n- IT-1 red: no result\n- IT-2 new | checker: Checker A #3\nEnd: none\n")
+        self.assertEqual(ll.read_queue("cat q.txt", root), ([("IT-1", None), ("IT-2", "Checker A #3")], None))
+        self.assertEqual(ll.read_queue(None, root), ([], None))
+        self.assertIn("exit 3", ll.read_queue("exit 3", root)[1])
+
+    def test_reads_checker_fields_on_order_lines(self):
+        root, cfg = project("- IT-1 check | checker: Checker A\n- DONE IT-2 | checker: Checker A\n"
+                            "- IT-3 build | lane: Lane 4\n<!-- - IT-4 x | checker: Checker A -->\n",
+                            cfg={"admiral": {"files": {"orders": "notes/admiral.md"}}})
+        (root / "notes" / "admiral.md").write_text("- IT-5 check | checker: Checker B\n")
+        self.assertEqual(ll.read_handed(cfg, root), [("IT-1", "Checker A"), ("IT-5", "Checker B")])
+
+    def test_pool_is_this_projects_shared_checkers(self):
+        root, _ = project("")
+        other, _ = project("")
+        rec = lambda sid, name, status, cwd=root: {"sessionId": sid, "pid": 1, "name": name, "status": status,
+                                                   "cwd": str(cwd)}
+        recs = [rec("1", "Checker A #1 \u00b7 demo", "idle"), rec("2", "Lane 3", "idle"),
+                rec("3", "Checker B", "busy", other), rec("4", "Checker C", "idle"), rec("5", "Checker D", "waiting")]
+        with mock.patch.object(ll.fleets, "live_sessions", return_value=recs), \
+                mock.patch.object(ll.fleets, "reporting_of", side_effect=lambda s: {"fleet": "v1"} if s == "4" else {}):
+            self.assertEqual(ll.pool_checkers(root), [("Checker A #1 \u00b7 demo", "idle"), ("Checker D", "waiting")])
 
 
 if __name__ == "__main__":
