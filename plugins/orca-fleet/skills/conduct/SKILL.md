@@ -881,7 +881,8 @@ checker queue over the cap (`lane_load.py --checkers`, CHECKER UNEVEN), else the
 lists (CHECKER IDLE); with neither, leave it alone. In a project with several fleets the Admiral does
 this for the shared pool, so two sessions never hand out the same item: you do it only for a checker
 that reports to your fleet, and send the Admiral the lines. Never nudge a session that is `waiting` (it is blocked on the
-person). Say nothing to the person unless a lane is blocked.
+person). Say nothing to the person unless a lane is blocked or an alert row is left with no action and
+no Kept line (see the status round); then say it in one count line per check.
 
 ## `sleep` and `wake`
 
