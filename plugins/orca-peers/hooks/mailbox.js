@@ -92,13 +92,14 @@ async function openLines($, cfg, now) {
 }
 
 /** The newest session of that window that is really running on this computer, or null. */
-async function newestLive($, key) {
+async function newestLive($, key, folder) {
   const dir = (await root($)) + '/records'
   const same = []
   for (const f of await $.fs.list(dir)) {
     if (!f.name.endsWith('.json')) continue
     const r = await readJson($, dir + '/' + f.name)
-    if (r && r.pid && r.sessionId && windowKey(r.name) === key) same.push(r)
+    const inside = !folder || r?.cwd === folder || String(r?.cwd).startsWith(folder + '/')
+    if (r && r.pid && r.sessionId && inside && windowKey(r.name) === key) same.push(r)
   }
   if (!same.length) return null
   const ps = await $.process.run(['ps', '-o', 'pid=,comm=', '-p', same.map((r) => r.pid).join(',')])
@@ -107,9 +108,13 @@ async function newestLive($, key) {
 }
 
 async function alert($, cfg, why) {
-  const { page, id } = job
-  left.add(job.commentId)
+  const { page, id, commentId } = job
   job = null // first: an alert that cannot be sent must not block the next comment
+  return tell($, cfg, { page, id, commentId }, why)
+}
+
+async function tell($, cfg, { page, id, commentId }, why) {
+  left.add(commentId)
   const to = await newestLive($, windowKey(cfg.alert))
   const text = 'orca-peers mailbox: a Notion comment needs a look, ' + why + '. Page: ' + page
   if (!to || to.sessionId === id) {
@@ -173,14 +178,18 @@ async function collect($, cfg, now, id) {
   const lines = await openLines($, cfg, now)
   const stale = (l) => { const t = Date.parse(l.takenBy.split(', ').pop()); return !(now - t < 10 * MINUTE) }
   const line = lines.find((l) => l.commentId && !left.has(l.commentId) && windowKey(l.window) === key &&
-    (l.state === 'Waiting' || stale(l)) && lines.filter((o) => o.commentId === l.commentId).length === 1)
+    (l.state === 'Waiting' || stale(l)))
   if (!line) return
-  const newest = await newestLive($, key)
+  const newest = await newestLive($, key, cfg.folder)
   if (!newest || newest.sessionId !== id) return
+  // The bot keeps one line per comment; two that stay are for a person to sort out
+  if (lines.filter((o) => o.commentId === line.commentId).length > 1) return tell($, cfg, { page: line.url, id, commentId: line.commentId }, 'it has two Mailbox lines')
 
   // The shared copy can be a minute old: look again before claiming
   const fresh = await lineOf($, cfg, line.commentId)
-  if (!fresh || fresh.reply || !(fresh.state === 'Waiting' || (fresh.state === 'Taken' && stale(fresh)))) return
+  if (!fresh || !(fresh.state === 'Waiting' || (fresh.state === 'Taken' && stale(fresh)))) return
+  // A session wrote an answer and stopped before the bot posted it
+  if (fresh.reply) return tell($, cfg, { page: fresh.page, id, commentId: fresh.commentId }, 'its answer is written in the Mailbox but was not posted')
   job = { commentId: line.commentId, page: fresh.page, id, name: me.name, device: me.device || 'this computer', since: now, tries: 0, ended: false, entered: false }
   try {
     await write($, cfg, fresh, { State: 'Taken', 'Taken by': stamp(now) })
@@ -212,14 +221,15 @@ export async function tick($) {
     errors = 0
   } catch (error) {
     errors += 1
-    quietUntil = now + Math.min(15 * MINUTE, MINUTE * 2 ** (errors - 1))
+    // While holding a line, never longer than its claim lasts (ten minutes)
+    quietUntil = now + Math.min(job ? 5 * MINUTE : 15 * MINUTE, MINUTE * 2 ** (errors - 1))
     try { await $.ui.log('mailbox: ' + (error && error.message), { to: 'debug' }) } catch { /* never disturb the session */ }
   } finally {
     running = false
   }
 }
 
-/** Starts the timer only; never waits for Notion. */
+/** Starts the timer only; never waits for Notion. A reload starts afresh: its timers stop with the old module (mods docs, "Timers stop after the module reloads"). */
 export function start($) {
   if (started) return
   started = true

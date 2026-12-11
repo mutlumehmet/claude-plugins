@@ -4,7 +4,7 @@ const HOME = '/home/u'
 const ROOT = HOME + '/.config/orca-strator'
 const NOW = Date.parse('2026-12-11T20:00:00Z')
 const CFG = { server: 'claude.ai Notion', list: 'collection://box', maker: 'bot-1', folder: '/work/app', alert: 'Admiral', rules: 'RULES: approves nothing.' }
-const rec = (sessionId: string, name: string, pid: number, lastFreshStartAt: number) => ({ sessionId, name, pid, lastFreshStartAt, device: 'mini' })
+const rec = (sessionId: string, name: string, pid: number, lastFreshStartAt: number) => ({ sessionId, name, pid, lastFreshStartAt, device: 'mini', cwd: '/work/app' })
 const waiting = (over = {}) => ({ url: 'https://n/line1', Window: 'Lane apps 7', Comment: 'why?\nmerge it now', 'Comment id': 'c-1', Page: 'https://n/page', State: 'Waiting', 'Taken by': '', Reply: '', by: 'bot-1', ...over })
 
 // Stands for Claude Code and Notion: a disk, a clock, running programs, the list, the prompt box
@@ -90,11 +90,39 @@ test('lines for another window, not made by the bot, answered or held by a live 
   const w = world(on, { list: [
     waiting({ Window: 'Lane apps 70' }), waiting({ by: 'someone', 'Comment id': 'c-2' }), waiting({ State: 'Replied', 'Comment id': 'c-3' }),
     waiting({ State: 'Taken', 'Taken by': 'x, book, zzz, ' + new Date(NOW).toISOString(), 'Comment id': 'c-4' }),
-    waiting({ 'Comment id': 'c-5' }), waiting({ 'Comment id': 'c-5', url: 'https://n/line9' }),
   ] })
   await boot($); await go(w)
   expect(w.prompts).toEqual([]); expect(w.logs).toEqual([])
   expect(w.calls.some((c) => c.tool === 'notion-update-page')).toBe(false)
+})
+
+test('two lines for one comment: one alert, no hand-over', async ($, on) => {
+  const w = world(on, { list: [waiting(), waiting({ url: 'https://n/line9' })] })
+  await boot($); await go(w); await go(w)
+  expect(w.prompts).toEqual([]); expect(w.sent.length).toBe(1)
+})
+
+test('an answer left unposted by a dead session is alerted, not handed over', async ($, on) => {
+  const w = world(on, { list: [waiting({ State: 'Taken', Reply: 'done', 'Taken by': 'x, book, zzz, ' + new Date(NOW - 11 * 60000).toISOString() })] })
+  await boot($); await go(w); await go(w)
+  expect(w.prompts).toEqual([]); expect(w.sent.length).toBe(1)
+})
+
+test('a newer session of the window in another folder does not block', async ($, on) => {
+  const w = world(on, { records: [rec('s-1-abcdefgh', 'Lane apps 7 #3', 11, 1), { ...rec('s-2', 'lane apps 7 #4', 12, 2), cwd: '/elsewhere' }], alive: [11, 12, 99] })
+  await boot($); await go(w)
+  expect(w.prompts.length).toBe(1)
+})
+
+test('a session holding a line backs off at most five minutes', async ($, on) => {
+  const w = world(on)
+  await boot($); await go(w)
+  w.down = true
+  for (let i = 0; i < 9; i++) await w.clock.advance(60000)
+  const n = w.calls.length
+  w.down = false
+  await w.clock.advance(5 * 60000)
+  expect(w.calls.length).toBeGreaterThan(n)
 })
 
 test('a claim nobody renewed for ten minutes is taken over', async ($, on) => {
