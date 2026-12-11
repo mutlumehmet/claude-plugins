@@ -174,6 +174,26 @@ def _fired_by_schedule(entries, i, key):
     return False
 
 
+def _has_image(content):
+    return isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "image" for c in content)
+
+
+def _image_only_by_person(d):
+    """A message of the person's that holds an image and no text (typed or queued)."""
+    if not isinstance(d, dict) or d.get("isSidechain") or d.get("isMeta") or d.get("isCompactSummary"):
+        return False
+    if d.get("type") == "attachment":
+        a = d.get("attachment") or {}
+        return (a.get("type") == "queued_command" and _origin_kind(d, a) == "human"
+                and _has_image(a.get("prompt")))
+    if d.get("type") != "user" or d.get("toolUseResult"):
+        return False
+    content = (d.get("message") or {}).get("content")
+    if not _has_image(content) or _has_tool_result(content):
+        return False
+    return d.get("turnOrigin") == "human" or ("turnOrigin" not in d and _origin_kind(d) in (None, "human"))
+
+
 def is_person_input(entries, i):
     """True when entries[i] is the person's own input in this window: what classify() calls
     "person" (typed, queued, a box answer), a slash or ! command they typed, or a button press a
@@ -184,6 +204,8 @@ def is_person_input(entries, i):
     d = entries[i]
     if isinstance(d, dict) and (d.get("turnOrigin") == "scheduled" or d.get("scheduledFireId")):
         return False  # the transcript itself marks a scheduled task's run
+    if _image_only_by_person(d):
+        return True  # a pasted screenshot with no words: classify() skips it, but it is theirs
     kind, _ = classify(d)
     if kind == "person":
         return True

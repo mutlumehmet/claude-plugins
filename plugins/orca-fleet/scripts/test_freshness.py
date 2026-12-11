@@ -365,6 +365,23 @@ class QuietAck(Base):
             {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}})
         self.assertTrue(fr.opened_by_person(same_command_later))
 
+    def test_image_only_message_is_the_person(self):
+        img = [{"type": "image", "source": {"type": "base64", "data": "x"}}]
+        pasted = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "turnOrigin": "human", "origin": {"kind": "human"}, "message": {"content": img}})
+        self.assertTrue(fr.opened_by_person(pasted))
+        queued = self.transcript(
+            self.said("working"),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "origin": {"kind": "peer"}, "isMeta": True, "message": {"content": "hi"}},
+            {"type": "attachment", "attachment": {"type": "queued_command", "prompt": img}, "origin": {"kind": "human"}})
+        self.assertTrue(fr.opened_by_person(queued))
+        summary = self.transcript(
+            {"type": "system", "subtype": "compact_boundary"},
+            {"type": "user", "turnOrigin": "human", "isCompactSummary": True, "message": {"content": img}})
+        self.assertFalse(fr.opened_by_person(summary))
+
     def test_button_pressed_for_the_person_counts(self):
         button = self.transcript(
             {"type": "system", "subtype": "turn_duration"},
