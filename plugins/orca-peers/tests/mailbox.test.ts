@@ -268,6 +268,7 @@ test('a real notion-get-comments answer is read', async () => {
   const xml = '<discussion id="discussion://a/b/c"><comment id="433f23a6-b74a-807c-b146-001d9cf7593b" url="https://app.notion.com/p/x?d=y&amp;pvs=42" user-url="user://61d8b22c-213e-43d7-af5a-04041f16e80f/m@g.com" datetime="2026-12-11T18:22:10.881Z" by-you="true">\\[Lane 7\\]<br />yes &amp; go</comment></discussion>'
   expect(commentIn(xml, '433f23a6b74a807cb146001d9cf7593b')).toEqual({ author: '61d8b22c-213e-43d7-af5a-04041f16e80f', at: Date.parse('2026-12-11T18:22:10.881Z'), text: '[Lane 7]\nyes & go' })
   expect(commentIn(xml, 'other')).toBe(null)
+  expect(commentIn('<comment discussion-id="c-1" id="c-2" datetime="x">w</comment>', 'c-1')).toBe(null)
 })
 
 test('an alert only this window holds stays on its status line until the comment is done', async ($, on) => {

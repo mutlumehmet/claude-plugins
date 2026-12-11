@@ -49,7 +49,7 @@ export function commentIn(xml, commentId) {
   const want = bare(commentId)
   // Shape read from a real answer, 11 Dec 2026: <comment id="..." url="..." user-url="user://<id>/<email>" datetime="..." by-you="true">words</comment>
   for (const m of String(xml).matchAll(/<comment\b([^>]*)>([\s\S]*?)<\/comment>/g)) {
-    const id = /\bid="([^"]+)"/.exec(m[1])
+    const id = /(?:^|\s)id="([^"]+)"/.exec(m[1])
     if (!id || bare(id[1]) !== want) continue
     const author = /user-url="user:\/\/([^/"]+)/.exec(m[1])
     const at = /datetime="([^"]+)"/.exec(m[1])
