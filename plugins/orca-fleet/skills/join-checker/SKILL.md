@@ -100,7 +100,11 @@ finish the row in hand (or leave it without a result), reply `parked`, and stop.
 
 A question box (AskUserQuestion) stops this session until the person answers, and while it waits it
 reads no messages, so the queue and every fleet behind it stall. So a checker does not open one
-unless nothing else can move. A plan-shaping question (its answer changes how the work is planned
+unless nothing else can move and the person is in this window (their last input here is under 15
+minutes old): the `presence.py` hook (on in a project whose config has `questionsLog`) refuses a box
+opened later than that and names the way out, recording it as below; a yes only the person can give
+says `Rule-required: merge #N` (or `release <what>`, `email <recipient>`, `access <account>`) and
+still goes up to the orchestrator unless the person is typing here. A plan-shaping question (its answer changes how the work is planned
 or built, see `conduct`, Questions for the person, step 6), in a box, a "question for the person"
 line or an option's preview, is read first by the project's validator agent (the `validator` key,
 else an agent named `*-validator`) against the topic's references; with no validator, open each
@@ -110,8 +114,9 @@ anything, look for the answer in the row, the config's `references` for the topi
 the orders file and the open-items file: if they already say it, act on it. Otherwise record the
 question in the project's decision channel (the `decisions` entry in `.claude/orca-strator.json`,
 else the decision list the rules file names, else the open-items file) with what you saw and what
-you recommend, send the orchestrator one line ("question for the person: Goal: <what we are trying
-to achieve>. Reason: <why this check needs it>. Ask: <one line>, in <where recorded>. Checked:
+you recommend, with its five parts, send the orchestrator one line ("question for the person:
+Context: <what we are checking, where it stands>. Why asking: <why this check needs it>. Ask: <one
+line>, in <where recorded>. Suggestion: <answer>. Blocks: <what, or nothing>. Checked:
 <references key or "no references key matched, keys read: <keys>">; <file:line,
 ...>"). System first: when a check cannot run through the fleet's own tooling (a test account, a
 script, a job) because an account, route or permission is missing, the question's first choice is to
@@ -119,20 +124,27 @@ extend that tooling (the account, route or rule change and what it needs from th
 Recommended; a manual stopgap (the person's own browser, a session checking by hand) is only a later
 choice, labelled "stopgap, one-off". A question that offers a manual route without an "extend the
 tooling" choice or, where the tooling cannot be extended, a "Why not the tooling:" line saying why,
-comes back to you. Then leave a note in the row (`waiting on the person: Goal: <goal>. Reason:
-<reason>. Ask: <question>`) without a result, and check the next row. When the whole queue waits on
-it, send "waiting on the person: Goal: <goal>. Reason: <reason>. Ask: <question>" before you stop.
+comes back to you. Then leave a note in the row (`waiting on the person: Context: <context>. Why
+asking: <reason>. Ask: <question>`) without a result, and check the next row. When the whole queue
+waits on it, send "waiting on the person: Context: <context>. Why asking: <reason>. Ask:
+<question>" before you stop.
 Sign-in problems still go to the orchestrator in one message, as in
 Start.
 Answer first: when the person's last input holds a question, answer it as the last text of a turn
 with no tool call after it and open any box in the next turn, or put the whole answer in the
 recommended option's preview (see `conduct`, Questions for the person, step 7).
-Goal and reason first (`conduct`, Questions for the person, step 8): every ask meant for the person,
-in a box (each question's own text), an option's preview, a "Reply yes to ..." line or a "question
-for the person" or "waiting on the person" line, opens with the goal (what we are trying to achieve)
-and the reason (why this step, what it unblocks), then the action, one clause each. A question
-without its `Goal:` and `Reason:` comes back to you. A check result with no ask is out of scope.
-Why: the person, 10 Dec 2026: "you are not reminding me of the reason for the thing we are doing."
+Five parts (`conduct`, Questions for the person, step 8): every ask meant for the person, in a box,
+an option's preview, a "Reply yes to ..." line or a "question for the person" or "waiting on the
+person" line, carries Context (what we are doing and where it stands, the goal included), Why
+asking (the reason: why this step, what it unblocks), Concept (any term in one plain sentence),
+Suggestion (the recommended answer and why) and Blocks (what waits), then the action, one clause
+each. In a box, Context and Why asking go in each question's own text; the other three may sit in
+the recommended option's preview. A plain yes/no needs Context and Why asking only, and "Goal:" and
+"Reason:" still count for them. A question without its parts comes back to you; the
+`goal_reason.py` hook refuses such a box (at most twice in ten minutes). A check result with no ask
+is out of scope. Why: the person, 10 Dec 2026: "you are not reminding me of the reason for the thing
+we are doing", and 11 Dec 2026: "what is the context, why he's asking this question, the reason, an
+explanation of the concept, and also a suggestion."
 
 ## Context
 

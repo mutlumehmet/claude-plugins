@@ -273,7 +273,7 @@ sequencing", after work had queued behind busy lanes with no reason written anyw
 4. `budget`: a CI minutes or spend cap the Admiral tracks.
 5. `seat`: no seat with room. First move sessions yourself (`successor.py --seats`, orca-move);
    ask the person only when every seat is at its limit, in one line naming the seats and their
-   numbers, opening with the goal and reason (Questions for the person, step 8). Starting a lane
+   numbers, with its five parts (Questions for the person, step 8). Starting a lane
    stays your own decision (below).
 
 **One queued build per lane** (config `maxQueuedBuildsPerLane`, default 1). The backlog stays per
@@ -818,7 +818,7 @@ them; other fleets' news stays out (see Talking to other fleets). A reply to a s
 another session is not a status: it is one line when it needs nothing from the person (Rules, "One
 line when another session opened the turn"). Open questions for the person
 (yours and your lanes', from the decision channel) go in that status, one line each, so they are
-seen without a box; each line opens with its goal and reason (Questions for the person, step 8).
+seen without a box; each line carries its five parts, one clause each (Questions for the person, step 8).
 
 ## State file
 
@@ -833,7 +833,7 @@ a compaction or a handover. If it does not exist yet:
   each of their messages by its 8-character id. The open-items file stays the master; link its ids.
 - A message of theirs that holds no ask still gets cited, under "Reviewed, no ask".
 - **Every offer leaves a row.** An offer in your reply ("Reply yes to X", "Say go and I'll Y")
-  opens with its goal and reason (Questions for the person, step 8), and is acted on in the same
+  carries its five parts (Questions for the person, step 8), and is acted on in the same
   turn, or written before the reply ends as a row under Waiting on their yes
   holding its bold yes phrase, in bold, word for word ("Reply **yes to the tag panel** and ..."; with no bold
   phrase, the offer's words) and a key (`resumes:` or `to:`). Repeating a saved offer in other words
@@ -972,24 +972,32 @@ had already said. So a question is non blocking by default:
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision
    list the rules file names, else a row in the open-items file. Write it so the person can answer
-   without opening this window: the question, the choices, your recommendation and why, what waits
-   on it, the goal and the reason (step 8), and a `Checked:` line (as in step 5; your own questions
-   carry it too). Send the Admiral
-   (with several fleets) one line: "question for the person: Goal: <what we are trying to achieve>.
-   Reason: <why this step>. Ask: <one line>, in <where recorded>. Checked: <references key or "no
-   references key matched, keys read: <keys>">; <file:line, ...>".
+   without opening this window: the question, the choices, its five parts (step 8: Context, Why
+   asking, Concept, Suggestion with your recommendation and why, Blocks with what waits on it), and
+   a `Checked:` line (as in step 5; your own questions carry it too). Send the Admiral
+   (with several fleets) one line: "question for the person: Context: <what we are doing, where it
+   stands>. Why asking: <why this step>. Ask: <one line>, in <where recorded>. Suggestion: <answer>.
+   Blocks: <what, or nothing>. Checked: <references key or "no references key matched, keys read:
+   <keys>">; <file:line, ...>".
    Then carry on with everything that does not depend on the answer.
-4. **Open a box only** when nothing else can move until the answer, or when the person is talking
-   with you in this window right now, and only after step 6's gate. For a lane's or checker's
+4. **Open a box only** when nothing else can move until the answer, or when the person is in this
+   window (their last input here is under 15 minutes old, checked by a hook), and only after step
+   6's gate. The plugin's `presence.py` (a PreToolUse hook on AskUserQuestion, on in a project whose
+   config has `questionsLog`) refuses a box opened later than that and names the way out: record it
+   as in step 3 and carry on. A yes only the person can give opens at any time when its question
+   says `Rule-required: merge #N` (or `release <what>`, `email <recipient>`, `access <account>`);
+   a question with no answer you may build on says `No default: <why>` and still needs the person
+   present. Why: a box stops the session until it is answered and reads no messages meanwhile; the
+   person, 11 Dec 2026: "it may show a prompt and and the session might be blocked". For a lane's or checker's
    question, step 5 decides. If you must wait, first send the Admiral one line: "waiting
    on the person: <question>", so it can tell them which window holds it.
 5. **Lanes' and checkers' questions come to you the same way, and they come checked.** A lane's
    or checker's "question for the person" must carry a `Checked:` line: the `references` key it used
    (or "no references key matched, keys read: <keys>"), then `file:line` (or query, or URL) for each
-   place it searched, and its `Goal:` and `Reason:` (step 8). Without the `Checked:` line, send it
-   back: "Checked: line missing; search <the references for the topic> and resend." Without the goal
-   or the reason, send it back: "Goal and reason missing: add what we are trying to achieve and why
-   this step, and resend." With it, open the topic's references yourself before
+   place it searched, and its five parts (step 8; `Goal:` and `Reason:` still count for Context and
+   Why asking). Without the `Checked:` line, send it
+   back: "Checked: line missing; search <the references for the topic> and resend." Without a part,
+   send it back: "Five parts missing: add <the missing parts> and resend." With it, open the topic's references yourself before
    anything reaches the person, at least the two likeliest places in them (the lane's search is a
    pointer, not proof, see Core rule). If they answer it, tell the lane and the person in one line.
    Otherwise record it and put it in your next status. One topic per question: never add a lane's
@@ -1014,8 +1022,8 @@ had already said. So a question is non blocking by default:
    and name them in the question.
    A plain yes/no or status question skips the validator: a "Reply yes to <action already
    agreed>", a "carry on or stop?", a state answer, a pointer to where something is. It still
-   follows the Core rule (every fact carries a source or "not checked") and step 8 (goal and reason
-   first). When unsure which kind a
+   follows the Core rule (every fact carries a source or "not checked") and step 8 (Context and
+   Why asking, the two parts a plain yes/no needs). When unsure which kind a
    question is, treat it as plan-shaping.
    Merge, release, email and access yeses the rules file asks for with a box skip the gate for the
    yes itself (they carry their own checks), but every fact their recommendation or preview states
@@ -1042,26 +1050,35 @@ had already said. So a question is non blocking by default:
    answer to such a question in the same turn. Why: three times a session answered the person's
    question in text and opened a box in the same turn; the person saw only the box, never the
    answer.
-8. **Goal and reason first, then the action.** Every ask to the person opens with the goal (what
-   we are trying to achieve, in the person's terms) and the reason (why this step, what it unblocks
-   or fixes), and only then the action. This covers every form an ask takes: a question box (in each
-   question's own text, since the person reads it before any option), an option's preview, a "Reply
-   yes to ..." line, a merge, release, email or access yes, a "question for the person" line relayed
-   up, and an ask inside a status, roll-up or takeover report. Short is fine, one clause each, and it
-   holds where a rule says "one line" or where a plain yes/no skips the validator (step 6): those
-   limits shorten the goal and reason, they never drop them. Take both from the item's brief, its
-   Promise block or the person's own words, not from the PR title. Example: "Goal: the sales team
-   uses the new screen on Monday. Reason: staff cannot see it today, so this step opens it to them.
-   Action: merge #123, approve?" Out of scope: a status line or state answer with no ask in it. A
-   PreToolUse hook
-   (`scripts/goal_reason.py`) refuses a question box whose question text names no goal (the word
-   "goal") or no reason ("reason", "because" or "why"), at most twice in ten minutes, then lets it
-   through;
-   asks in text replies stay a written rule, because a word count in a long reply cannot tell where
-   the ask is. Why: the person, 10 Dec 2026: "you are not reminding me of the reason for the thing
-   we are doing. You are just saying, 'I'm going to do this, this, this. Do you approve?' but you
-   are not saying, 'I'm going to do this, this, this because this. The reason is this, and the goal
-   is this.'"
+8. **Five parts, then the action.** Every ask to the person carries five parts, so they can answer
+   it cold, without the conversation behind it:
+   - **Context**: what we are doing and where it stands, the goal (what we are trying to achieve,
+     in the person's terms) included.
+   - **Why asking**: the reason (why this step, what it unblocks or fixes, why it is theirs to answer).
+   - **Concept**: any technical or business term in it, explained in one plain sentence.
+   - **Suggestion**: the recommended answer and why.
+   - **Blocks**: what waits on the answer, or "nothing, building on the suggestion".
+   This covers every form an ask takes: a question box, an option's preview, a "Reply yes to ..."
+   line, a merge, release, email or access yes, a "question for the person" line relayed up, a
+   decision channel entry, and an ask inside a status, roll-up or takeover report. In a box, Context
+   and Why asking go in each question's own text (the person reads it before any option); Concept,
+   Suggestion and Blocks may go in the recommended option's preview. A plain yes/no ("Reply yes to
+   merge #N") needs Context and Why asking only. Short is fine, one clause each, and it holds where
+   a rule says "one line" or where a plain yes/no skips the validator (step 6): those limits shorten
+   the parts, they never drop them. Take them from the item's brief, its Promise block or the
+   person's own words, not from the PR title. Example: "Context: the sales team needs the new
+   screen by Monday; it is built and checked. Why asking: only you can approve the merge. Merge
+   #123?", with the preview "Concept: a merge puts the change on the test site. Suggestion: merge,
+   the checks are green. Blocks: the Monday demo." "Goal:" and "Reason:" still count as labels for
+   Context and Why asking. Out of scope: a status line or state answer with no ask in it. A
+   PreToolUse hook (`scripts/goal_reason.py`, every role) refuses a question box that misses a part
+   (Context by "context" or "goal", Why asking by "why asking", "reason", "because" or "why",
+   Concept by "concept", Suggestion by "suggest" or "recommend", Blocks by "blocks" or "waits"), at
+   most twice in ten minutes, then lets it through; asks in text replies stay a written rule,
+   because a word count in a long reply cannot tell where the ask is. Why: the person, 10 Dec 2026:
+   "you are not reminding me of the reason for the thing we are doing", and 11 Dec 2026: "what is
+   the context, why he's asking this question, the reason, an explanation of the concept, and also
+   a suggestion."
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,

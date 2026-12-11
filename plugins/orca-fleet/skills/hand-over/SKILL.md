@@ -38,7 +38,7 @@ hands over only when the person asks, a seat move fails or the trial is stopped.
 - **List every yes you are still waiting for (every role).** Each yes this session asked the
   person for and did not get, and each drafted message not sent (an email, a WhatsApp, a ticket
   reply), goes in `## Waiting on the person's yes in this window` (admiral and orchestrator) or
-  under `## Waiting on` (lane): the time asked, the exact yes sentence with its goal and reason
+  under `## Waiting on` (lane): the time asked, the exact yes sentence with its five parts
   (`conduct`, Questions for the person, step 8: the successor never heard them, and asks again
   from this row), what is held behind it
   (the draft text or its file path), channel and recipient, and its open-items id. Before saving,

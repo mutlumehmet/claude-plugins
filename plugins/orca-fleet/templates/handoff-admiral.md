@@ -32,9 +32,9 @@ recipient, open-items id. A line anywhere else in this note that says "no yes ye
 "not sent" or "waiting" belongs here instead. The successor reads this section first and asks again.
 The same row in the state file carries `what:`, `step:`, `asked:` (decision channel) and `last told:`
 (UTC); `ask_gate.py --check` must exit 0 before this note is finished.
-| Asked at | The exact yes sentence, with its goal and reason | Held behind it (draft text or file path) | Channel and recipient | Open item |
+| Asked at | The exact yes sentence, with its five parts (Context, Why asking, Concept, Suggestion, Blocks; a plain yes/no needs the first two) | Held behind it (draft text or file path) | Channel and recipient | Open item |
 |---|---|---|---|---|
-| <18:20> | <"Goal: the reporter knows their bug is fixed. Reason: the fix is live and they are still waiting. Reply yes to send this reply on ticket ea7e1f43"> | <draft text, or path> | <support ticket ea7e1f43, the reporter> | <S9-1406> |
+| <18:20> | <"Context: the reporter's bug is fixed and live. Why asking: they are still waiting, and a reply to them needs your yes. Reply yes to send this reply on ticket ea7e1f43"> | <draft text, or path> | <support ticket ea7e1f43, the reporter> | <S9-1406> |
 
 ## Asked by the person in this window, not finished
 Built from this session's own transcript: every message the person typed since the last note.

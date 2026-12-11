@@ -20,8 +20,8 @@ often copied from a fleet template and may name an orchestrator nobody meant.
    that; any other value is the name of an orchestrator, which is how notes have always been written.
 3. A plain instruction: an orchestrator's "report to me" message, or the person or the brief saying
    who you report to.
-4. Nothing: ask the person with AskUserQuestion, opening with the goal and reason (a lane needs a
-   reporter so its reports and questions reach someone; see Questions for the person). List
+4. Nothing: ask the person with AskUserQuestion, with its five parts (Context and Why asking: a
+   lane needs a reporter so its reports and questions reach someone; see Questions for the person). List
    `independent` first (it messages nobody), then
    each live session from `/orca-peers:peers` whose title says orchestrator. Never assume the
    orchestrator: a project with a running fleet can also have sessions outside it.
@@ -310,12 +310,13 @@ default:
    `decisions` entry in `.claude/orca-strator.json` when set (a description of where the project
    keeps questions for the person, for example a database or an inbox file), else the decision list
    the rules file names, else a row in the open-items file. Write it so the person can answer
-   without opening this window: the goal and the reason (step 5), the question, the choices, your
-   recommendation and why, what waits on it, and a `Checked:` line: the `references` key you used
+   without opening this window: the question, the choices, its five parts (step 5: Context, Why
+   asking, Concept, Suggestion with your recommendation and why, Blocks with what waits on it), and
+   a `Checked:` line: the `references` key you used
    (or "no references key matched, keys
    read: <keys>"), then every place you searched as `file:line` (or query, or URL). Send your
-   reporter: "question for the person: Goal: <what we are trying to achieve>. Reason: <why this
-   step, what it unblocks>. Ask: <one line>, in <where recorded>. Checked: <references key or
+   reporter: "question for the person: Context: <what we are doing, where it stands>. Why asking:
+   <why this step, what it unblocks>. Ask: <one line>, in <where recorded>. Suggestion: <answer>. Checked: <references key or
    "no references key matched, keys read: <keys>">; <file:line, ...>. Blocks: <what, or nothing
    else>." System first: when the work cannot run through the fleet's own tooling (a checker, a
    script, a test account, a job) because an account, route or permission is missing, your first
@@ -324,14 +325,19 @@ default:
    hand) is only a later choice, labelled "stopgap, one-off". A question that offers a manual route
    without an "extend the tooling" choice or, where the tooling cannot be extended, a "Why not the
    tooling:" line saying why, comes back to you. One topic per question. A question without the
-   `Checked:` line, or without its `Goal:` and `Reason:`, comes back to you. Then carry on with
+   `Checked:` line, or without its five parts (`Goal:` and `Reason:` still count for Context and
+   Why asking), comes back to you. Then carry on with
    everything that does not depend on the
    answer.
-3. **Open a box only** when nothing else can move until the answer, or when the person is talking
-   with you in this window right now (on the `orchestrator` or `parent` line, only where the rules
-   file lets lanes ask the person). If you must wait, first send your reporter one line: "waiting
-   on the person: Goal: <goal>. Reason: <reason>. Ask: <question>", so the orchestrator or Admiral
-   can tell them which window holds it.
+3. **Open a box only** when nothing else can move until the answer, or when the person is in this
+   window (their last input here is under 15 minutes old, checked by a hook; on the `orchestrator`
+   or `parent` line, only where the rules file lets lanes ask the person). The `presence.py` hook
+   (on in a project whose config has `questionsLog`) refuses a box opened later than that and names
+   the way out: record it as in step 2 and carry on. A yes only the person can give says
+   `Rule-required: merge #N` (or `release <what>`, `email <recipient>`, `access <account>`) and
+   still goes up to your reporter unless the person is typing here. If you must wait, first send
+   your reporter one line: "waiting on the person: Context: <context>. Why asking: <reason>. Ask:
+   <question>", so the orchestrator or Admiral can tell them which window holds it.
    **Validator gate for plan-shaping questions** (`conduct`, Questions for the person, step 6):
    a question whose answer changes how your work is planned or built (which option gets built,
    data that moves, changes or goes, a production step, an email, a merge with side effects) is
@@ -346,18 +352,25 @@ default:
 4. **Answer first.** When the person's last input holds a question, answer it as the last text of
    a turn with no tool call after it and open any box in the next turn, or put the whole answer in
    the recommended option's preview (see `conduct`, Questions for the person, step 7).
-5. **Goal and reason first, then the action** (`conduct`, Questions for the person, step 8). Every
-   ask that is meant for the person, in whatever form (a box in each question's own text, an
-   option's preview, a "Reply yes to ..." line, a "question for the person" or "waiting on the
-   person" line, a merge, release, email or access yes), opens with the goal (what we are trying to
-   achieve) and the reason (why this step, what it unblocks), then the action. Take both from your
-   brief's Promise block or the person's own words. One clause each is enough; "one line" limits
-   shorten them, never drop them. Example: "Goal: the sales team uses the new screen on Monday.
-   Reason: staff
-   cannot see it today, so this step opens it to them. Action: merge #123, approve?" A report
-   or status with no ask is out of scope. Why: the person, 10 Dec 2026: "you are not reminding me of
-   the reason for the thing we are
-   doing. You are just saying, 'I'm going to do this, this, this. Do you approve?'"
+5. **Five parts, then the action** (`conduct`, Questions for the person, step 8). Every ask that
+   is meant for the person, in whatever form (a box, an option's preview, a "Reply yes to ..."
+   line, a "question for the person" or "waiting on the person" line, a decision channel entry, a
+   merge, release, email or access yes), carries five parts: Context (what we are doing and where
+   it stands, the goal included), Why asking (the reason: why this step, what it unblocks), Concept
+   (any technical or business term in one plain sentence), Suggestion (the recommended answer and
+   why) and Blocks (what waits, or "nothing, building on the suggestion"). In a box, Context and Why
+   asking go in each question's own text; the other three may sit in the recommended option's
+   preview. A plain yes/no needs Context and Why asking only. Take them from your brief's Promise
+   block or the person's own words. One clause each is enough; "one line" limits shorten them,
+   never drop them. "Goal:" and "Reason:" still count as labels for Context and Why asking.
+   Example: "Context: the sales team needs the new screen by Monday; it is built and checked. Why
+   asking: only the person can approve the merge. Merge #123?", with the preview "Concept: a merge
+   puts the change on the test site. Suggestion: merge, the checks are green. Blocks: the Monday
+   demo." A report or status with no ask is out of scope. The `goal_reason.py` hook refuses a box
+   that misses a part (at most twice in ten minutes). Why: the person, 10 Dec 2026: "you are not
+   reminding me of the reason for the thing we are doing", and 11 Dec 2026: "what is the context,
+   why he's asking this question, the reason, an explanation of the concept, and also a
+   suggestion."
 
 This changes how a question is asked, never what needs the person's yes. When the rules file says
 to ask something with a question box (a merge yes, for example), do as it says. Merge, release,
