@@ -784,6 +784,18 @@ with `| checker: <name>`, or the script cannot see it. Your status carries its l
 checkers busy B / idle I`. Why: one checker held fifteen items while two sat idle, and no round
 looked.
 
+**A check script's alert row is an order, not information.** This covers every row a check
+prints under an action heading: the scripts above, the delivery check, and any check the project
+runs in its round or loop prompt (a drift or mismatch report, an exit-1 list). Each row is either
+carried out in the same round, or kept with a line in your state file: `Kept: <row> because <rule
+file:line>`, citing the rule that says to leave it. "Expected", "known" and "as before" are not
+reasons, and neither is a rule you cannot point to. A round that leaves an alert row with neither
+an action nor a Kept line has something to tell: it may not report "nothing changed" or "nothing to
+tell", and the row goes into the status. Why: a check that compared each item's recorded stage with
+what was actually live printed its mismatches every round; an orchestrator logged them twice as
+"expected, no corrections", though the round's own prompt said to send them on, and eight items
+kept a wrong stage until the person noticed one of them by hand.
+
 Run the delivery check (see Status answers the person may act on) when the config has
 `deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines
 when the set of held sends changed since your last report or the person asked (see there).
@@ -814,7 +826,7 @@ Starting and closing lanes.
 End the round with the nudge round (below), so no separate nudge cron is needed.
 
 Give the person a status of at most six lines, and only when something changed in your fleet or something waits on
-them; other fleets' news stays out (see Talking to other fleets). A reply to a single message from
+them (an alert row with no action and no Kept line counts as a change, see above); other fleets' news stays out (see Talking to other fleets). A reply to a single message from
 another session is not a status: it is one line when it needs nothing from the person (Rules, "One
 line when another session opened the turn"). Open questions for the person
 (yours and your lanes', from the decision channel) go in that status, one line each, so they are
