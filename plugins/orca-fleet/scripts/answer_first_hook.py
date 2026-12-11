@@ -131,6 +131,7 @@ _TYPED_COMMAND = ("<command-", "<bash-", "<local-command-")
 
 
 _CMD_NAME = re.compile(r"<command-(?:name|message)>\s*/?([^<\s]+)")
+_CMD_ARGS = re.compile(r"<command-args>([\s\S]*?)</command-args>")
 FIRE_LOOKBACK = 2000
 
 
@@ -140,15 +141,19 @@ def _command_name(text):
 
 
 def _run_key(text):
-    """What a scheduled task's prompt and the entry it typed share: the command name for a slash
-    command, else the whole text, whitespace folded."""
+    """What a scheduled task's prompt and the command it typed share: the command name and its
+    arguments, whitespace folded (two crons on one command differ by their arguments)."""
     text = (text or "").strip()
     name = _command_name(text)
     if name:
-        return "cmd:" + name
-    if text.startswith("/"):
-        return "cmd:" + text.split()[0].lstrip("/").lower()
-    return "txt:" + " ".join(text.split()).lower() if text else None
+        m = _CMD_ARGS.search(text)
+        args = " ".join(m.group(1).split()).lower() if m else ""
+    elif text.startswith("/"):
+        name, _, args = text.partition(" ")
+        name, args = name.lstrip("/").lower(), " ".join(args.split()).lower()
+    else:
+        return None
+    return name + " " + args if args else name
 
 
 def _fired_by_schedule(entries, i, key):
@@ -173,15 +178,14 @@ def is_person_input(entries, i):
     """True when entries[i] is the person's own input in this window: what classify() calls
     "person" (typed, queued, a box answer), a slash or ! command they typed, or a button press a
     plugin submits on their behalf (origin kind plugin with asUser). A slash command that a
-    scheduled task fired, or a plain prompt one typed (a scheduled_task_fire with that prompt, not
-    yet used by an earlier run of it), is not theirs."""
+    scheduled task fired is not theirs: the entry says so (turnOrigin "scheduled" or a
+    scheduledFireId); in older transcripts without turnOrigin, a scheduled_task_fire whose prompt
+    is the same command and arguments, not yet used by an earlier run of it, stands in for that."""
     d = entries[i]
+    if isinstance(d, dict) and (d.get("turnOrigin") == "scheduled" or d.get("scheduledFireId")):
+        return False  # the transcript itself marks a scheduled task's run
     kind, _ = classify(d)
     if kind == "person":
-        if isinstance(d, dict) and d.get("type") == "user" and not d.get("toolUseResult"):
-            key = _run_key(_clean(_text_of((d.get("message") or {}).get("content"))))
-            if key and _fired_by_schedule(entries, i, key):
-                return False  # a scheduled task's plain prompt, not the person's words
         return True
     if kind != "start" or not isinstance(d, dict) or d.get("type") != "user" or d.get("isMeta"):
         return False
@@ -192,6 +196,9 @@ def is_person_input(entries, i):
         return False
     if not _clean(_text_of((d.get("message") or {}).get("content"))).startswith(_TYPED_COMMAND):
         return False
+    if "turnOrigin" in d:
+        return True  # the transcript records who opened the turn, and it was not a schedule
+    # Older transcripts carry no turnOrigin: match the command to a scheduled fire's prompt.
     key = _run_key(_clean(_text_of((d.get("message") or {}).get("content"))))
     return not (key and _fired_by_schedule(entries, i, key))
 
