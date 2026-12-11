@@ -1,8 +1,8 @@
 // orca-peers mailbox: brings comments waiting in a Notion list to the window they are for.
 //
 // Off unless ~/.config/orca-strator/mailbox.json exists:
-//   { "server": "claude.ai Notion", "list": "collection://<id>", "maker": "bot://<id of the bot
-//     that writes the list>", "owner": "<id of the person whose comments count>", "folder": "<only
+//   { "server": "claude.ai Notion", "list": "collection://<id>", "maker": "<id of the bot that
+//     writes the list, bare or as bot://<id>; it is always sent as bot://<id>>", "owner": "<id of the person whose comments count>", "folder": "<only
 //     sessions inside this folder>", "alert": "<window to tell when a comment gets no answer>",
 //     "rules": "<text added after the fixed warning>" }
 // The list: Window, "Comment id", Page, State (Waiting, Taken, Replied), "Taken by", Reply,
@@ -28,6 +28,7 @@ let failingSince = 0
 let quietUntil = 0
 let job = null // the one comment being answered
 const left = new Set() // comment ids this session gave up on
+const readFails = new Map() // comment id -> failed reads of its page's discussion in a row
 const shown = new Map() // comment id -> alert that only this window could show, until the comment is done
 let orphanText = ''
 let failText = ''
@@ -56,6 +57,41 @@ export function pageLink(v) {
 export function windowName(v) {
   const t = String(v ?? '').trim()
   return t.length <= 60 && /^(Admiral|Orchestrator [a-z][a-z0-9-]{0,30}|Lane (?:[a-z][a-z0-9-]{0,30} )?\d{1,4})$/i.test(t) ? t : null
+}
+
+/** The connector may wrap a tool's text in JSON: notion-get-comments returns
+ *  {"suggested_edits_status":"included","text":"<discussions ...>"} (captured live through $.mcp.call, 11 Dec 2026).
+ *  Returns the inner text when the answer is such a wrapper, else the answer as it came (raw XML still works). */
+export function answerText(text) {
+  const t = String(text ?? '')
+  if (!/^\s*\{/.test(t)) return t
+  try {
+    const o = JSON.parse(t)
+    return o && typeof o === 'object' && typeof o.text === 'string' ? o.text : t
+  } catch {
+    return t
+  }
+}
+
+/** Sizes and counts of a get-comments answer, never its words, so a "not found" alert can be diagnosed. */
+export function shapeOf(raw) {
+  const t = String(raw ?? '')
+  const inner = answerText(t)
+  const count = (re) => (inner.match(re) || []).length
+  let kind = 'JSON-wrapped, ' + inner.length + ' inside'
+  if (inner === t) { try { JSON.parse(t); kind = 'JSON with no text field' } catch { kind = 'not wrapped' } }
+  return 'read ' + t.length + ' chars, ' + kind +
+    ', ' + count(/<discussion\b/g) + ' discussion(s), ' + count(/<comment\b/g) + ' comment(s)'
+}
+
+/** The rows of a notion-query-data-sources answer: {"results":[...]} (seen live), or the same inside a JSON text wrapper. */
+export function resultsOf(text) {
+  // Fixed messages only: a parser error would quote the answer's own text, and that text holds list cells
+  const parse = (t) => { try { return JSON.parse(t) } catch { throw new Error('notion-query-data-sources: the answer is not JSON') } }
+  const o = parse(text)
+  const body = o && typeof o === 'object' && !Array.isArray(o.results) && typeof o.text === 'string' ? parse(o.text) : o
+  if (!body || typeof body !== 'object' || !Array.isArray(body.results)) throw new Error('notion-query-data-sources: no results list (keys: ' + Object.keys(o && typeof o === 'object' ? o : {}).join(', ') + ')')
+  return body.results
 }
 
 const bare = (id) => String(id ?? '').replace(/-/g, '').toLowerCase()
@@ -106,7 +142,7 @@ async function rows($, cfg, filter, columns) {
       ] },
     },
   })
-  return JSON.parse(text).results.map((r) => ({
+  return resultsOf(text).map((r) => ({
     url: r.url, window: r.Window || '', commentId: r['Comment id'] || '', page: r.Page || '',
     state: r.State || '', takenBy: r['Taken by'] || '', reply: (r.Reply || '').trim(),
   }))
@@ -265,9 +301,21 @@ function handOver($, cfg, line, words) {
 
 /** The words, from the page's own discussion; null when they cannot be shown as the owner's. */
 async function wordsOf($, cfg, line, now) {
-  const xml = await notion($, cfg, 'notion-get-comments', { page_id: line.page, include_resolved: true })
-  const found = commentIn(xml, line.commentId)
-  if (!found) return { why: 'its comment is not in the discussion of the page the line names' }
+  let raw
+  try {
+    raw = await notion($, cfg, 'notion-get-comments', { page_id: line.page, include_resolved: true })
+    readFails.delete(line.commentId)
+  } catch (error) {
+    // Once may be Notion having a bad minute (rethrown: the claim goes stale and is retaken); twice is alerted,
+    // in fixed words: the error can quote the Page cell, which anyone who can edit the list can write
+    const n = (readFails.get(line.commentId) || 0) + 1
+    readFails.set(line.commentId, n)
+    if (n < 2) throw error
+    readFails.delete(line.commentId)
+    return { why: 'the discussion of the page the line names could not be read, twice' }
+  }
+  const found = commentIn(answerText(raw), line.commentId)
+  if (!found) return { why: 'its comment is not in the discussion of the page the line names (' + shapeOf(raw) + ')' }
   if (cfg.owner && bare(found.author) !== bare(cfg.owner)) return { why: 'its comment was written by someone else' }
   // An old comment of theirs put back on a line is not new: the bot makes a line within minutes
   if (!(now - found.at < (cfg.maxAgeHours || 24) * 60 * MINUTE)) return { why: 'its comment is older than ' + (cfg.maxAgeHours || 24) + ' hours or has no date' }
