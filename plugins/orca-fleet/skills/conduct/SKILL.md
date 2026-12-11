@@ -286,12 +286,17 @@ default was 1 until 12 Dec 2026, and that one allowed build was exactly the orde
 busy lane while the person waited.
 
 **The queue gate enforces it at the send** (`scripts/queue_gate.py`, PreToolUse hook on SendMessage).
-An order from you or the Admiral to a lane (a message naming an item id that is not in the lane's
-open `## Work in flight` rows) is refused while the lane is busy (peers shows `busy`, or it has a
-started row for another item), unless the message carries `waits: <reason>` from the list above.
-Free text ("lane is busy", "kept serial") is not a reason. The way through is the rule itself: start
-a new lane, or send to an idle one, and tell the person which lane took it. A correction to the
-lane's own item, a message with no item id, and a message whose first line starts with `FYI:` pass.
+An order from you or the Admiral to a lane (a message naming the project's item ids, none of them the
+lane's current work, or led by its own item but adding two or more new ones) is refused while the
+lane is busy (a started row in its `## Work in flight`, or peers shows `busy` and it has open rows),
+unless the message carries `waits: <reason>` from the list above in its exact form (`overlap` names
+the branch, `hold:` cites its rule as file:line, a link or a date). Free text ("lane is busy", "hold:
+lane is busy") is not a reason. The way through is the rule itself: start a new lane, or send to an
+idle one, and tell the person which lane took it. Current work is any id in a started row and the
+first id of each open row. An answer or correction about the lane's own item, a message with no
+item id, a lane with no readable state, and a message whose first line starts with `FYI:` (news, no
+work in it) pass. Config `queueGate: {"idPattern": "<regex>"}` names the ids orders carry when the
+item log's pattern does not cover them all.
 Check a draft with `queue_gate.py --check --to <address> --message-file <file>`. Why: the rule
 above was rewritten three times and still failed nine times between 3 Nov and 11 Dec 2026, because
 nothing ran at the moment of the send.

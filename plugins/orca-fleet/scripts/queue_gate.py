@@ -13,19 +13,25 @@ queued build that went wrong. This hook runs on the send itself.
 PreToolUse hook on SendMessage. A message is an ORDER when all hold:
   - the sender is an orchestrator or the Admiral (its session record role, else its name);
   - the target (`to`: a `uds:` address, a session id or a session name) is a live lane;
-  - the message names at least one item id (the config's `itemLog.idPattern`, plus the generic
-    `<letters>-<digits>` form) that is not the lane's current work.
-The lane's current work is every open row of `## Work in flight` in its state file (DONE, MERGED,
-DROPPED, CLOSED and MOVED rows left out); a named id that appears in one of those rows is current
-work, so a correction or a follow-up to the lane's own item always goes through.
+  - the message names item ids (the project's own: `queueGate.idPattern`, else `itemLog.idPattern`,
+    else the generic `<letters>-<digits>` form) and NONE of them is the lane's current work.
+The lane's current work is, among the open rows of `## Work in flight` in its state file (DONE,
+MERGED, DROPPED, CLOSED and MOVED rows left out): every id in a started row (started, building, in
+progress, on it; "not started" is not), and the first id of every row. A mention further along a log
+row is history. A message whose ids are all current work goes through (a correction, an answer, a
+follow-up), and so does one led by a current id that names at most one other item in passing
+("IT-9: rebase, IT-8 merged first"). One led by a current id that adds two or more new items is an
+order of new work (the 11 Dec case named one item the lane held and nine it did not).
 
-The lane is BUSY when peers shows it busy (the session's live `status`), or when its Work in flight
-has a started row (started, building, in progress, on it) for an item the message does not name.
+The lane is BUSY when its Work in flight has a started row, or when peers shows it busy (the
+session's live `status`) and it has any open row. A lane busy with no rows at all is a new lane on
+its brief, and a lane whose state file cannot be read is unknown: both let the send through.
 
 A busy lane's order is REFUSED (exit 2) unless the message has a line `waits: <reason>` with one of
-the reasons lane_load.py allows: `overlap <branch>`, `single-writer: <name>` (merge-lock, fixture,
-production, or a `singleWriter` name from the config), `hold: <rule>`, `budget`, `seat`. A free text
-reason ("lane is busy", "kept serial") is not one: it is the excuse the miss was made of. The way out
+the reasons lane_load.py allows, in their exact form: `overlap <branch>` (naming a branch),
+`single-writer: <name>` (merge-lock, fixture, production, or a `singleWriter` name from the config),
+`hold: <rule>` citing the rule (a file:line, a link or a date), `budget`, `seat`. A free text reason
+("lane is busy", "hold: lane is busy", "kept serial") is not one: it is the excuse the miss was made of. The way out
 is to start a new lane, or to send to an idle one.
 
 Not an order, never read: a message with no item id ("Close now", "orders updated", "reports-to"),
@@ -33,9 +39,11 @@ a message to a checker, another orchestrator or a subagent, and a message whose 
 with `FYI:` (news about an item, with no work in it; an FYI that carries work is the very miss this
 gate exists for).
 
-Config (`.claude/orca-strator.json`): `queueGate: false` switches the gate off for the project. When
-the lane's fleet sets `maxQueuedBuildsPerLane` above 0 (the default is 0), the project has chosen to
-queue and the gate lets the order through. Anything unexpected (no config, no record, a read error)
+Config (`.claude/orca-strator.json`): `queueGate: false` switches the gate off for the project;
+`queueGate: {"idPattern": "<regex>"}` names the ids orders carry when they are not (only) the item
+log's. When the lane's fleet (or, for a lane with no fleet, the top level) sets
+`maxQueuedBuildsPerLane` above 0 (the default is 0), the project has chosen to queue and the gate
+lets the order through. Anything unexpected (no config, no record, a read error)
 lets the send through: the gate never breaks a message on an error of its own.
 
 Usage:
@@ -55,14 +63,16 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 SENDER_ROLES = ("orchestrator", "admiral")
+MAX_MENTIONS = 1  # other items a message led by the lane's own item may name in passing
 WAITS_LINE = re.compile(r"(?im)^\W*waits\s*:\s*(.+?)\s*$")
 FYI_FIRST = re.compile(r"(?i)^\W*fyi\s*:")
 ALLOWED_WAITS = "overlap <branch>, single-writer: <name>, hold: <rule>, budget, seat"
 
-REASON = ("Queue gate: {lane} is busy ({why}). This order names {items}, which {verb} not its current "
-          "work. Start a new lane for {them} (or send to an idle one) and tell the person which lane "
+REASON = ("Queue gate: {lane} is busy ({why}). This order names {items}, which {verb} not the lane's "
+          "current work. Start a new lane for {them} (or send to an idle one) and tell the person which lane "
           "took it. If it truly must wait for this lane, add a line `waits: <reason>` with one of: "
-          + ALLOWED_WAITS + ". Free text such as 'lane is busy' is not a reason. "
+          + ALLOWED_WAITS + " (overlap names the branch, hold: cites its rule as file:line, a link or a "
+          "date). 'lane is busy' is not a reason. News with no work in it starts with `FYI:`. "
           "(orca-fleet conduct, Parallel by default; maxQueuedBuildsPerLane is {cap}.)")
 
 
@@ -77,9 +87,13 @@ def load_config(cwd, session_id):
 
 
 def id_pattern(cfg):
+    """The ids an order names: `queueGate.idPattern`, else `itemLog.idPattern`, else the generic form.
+    Only the project's own ids: the generic `<letters>-<digits>` form also matches ADR-0342, UTF-8 and
+    SHA-256, and would make every answer to a busy lane look like an order."""
     import item_backlinks
-    own = ((cfg or {}).get("itemLog") or {}).get("idPattern")
-    return f"(?:{own})|(?:{item_backlinks.GENERIC_ID})" if own else item_backlinks.GENERIC_ID
+    gate = (cfg or {}).get("queueGate")
+    own = (gate.get("idPattern") if isinstance(gate, dict) else None) or ((cfg or {}).get("itemLog") or {}).get("idPattern")
+    return own or item_backlinks.GENERIC_ID
 
 
 def sender_role(session_id):
@@ -117,6 +131,7 @@ def find_target(to):
 
 
 def state_text(name, record, cwd):
+    """The lane's state file, or None when it cannot be read (the gate then lets the send through)."""
     import session_record as sr
     path = record.get("stateFile")
     if not path:
@@ -125,22 +140,62 @@ def state_text(name, record, cwd):
         except Exception:
             path = None
     try:
-        return Path(path).read_text(encoding="utf-8", errors="replace") if path else ""
+        return Path(path).read_text(encoding="utf-8", errors="replace") if path else None
     except OSError:
-        return ""
+        return None
 
 
 def fleet_cap(cfg, fleet):
     """(cap, single-writer names) for the lane's fleet."""
     import lane_load
-    rows = lane_load.fleet_list(cfg or {}, fleet if fleet and (cfg or {}).get("fleets", {}).get(fleet) else None)
-    if not rows:
-        rows = lane_load.fleet_list(cfg or {})
-    _, _, cap, writers = rows[0] if rows else (None, None, 0, set())
-    return cap, writers
+    cfg = cfg or {}
+    if fleet and (cfg.get("fleets") or {}).get(fleet) is not None:
+        rows = lane_load.fleet_list(cfg, fleet)
+        if rows:
+            return rows[0][2], rows[0][3]
+    cap = cfg.get("maxQueuedBuildsPerLane", 0)  # a lane with no fleet: the top-level cap, never a fleet's
+    return (cap if isinstance(cap, int) and cap >= 0 else 0), lane_load.writer_names(cfg.get("singleWriter"))
+
+
+CITED = re.compile(r"\S+\.\w+:\d+|\S+#\S+|\b\d{1,2}\s+[A-Z][a-z]{2}\b|\b\d{4}-\d{2}-\d{2}\b")
+BRANCHLIKE = re.compile(r"\S+/\S+")
+
+
+def wait_ok(value, writers):
+    """lane_load's reasons, held to their exact form here: `overlap` names the branch it overlaps,
+    `hold:` cites its rule (a file:line, a link, or a date). Otherwise `hold: lane is busy` would carry
+    the very excuse the gate refuses."""
+    import lane_load
+    v = (value or "").strip()
+    if not lane_load.wait_allowed(v, writers):
+        return False
+    low = v.lower()
+    if low.startswith("overlap"):
+        return bool(BRANCHLIKE.search(v))
+    if low.startswith("hold"):
+        return bool(CITED.search(v.split(":", 1)[1]))
+    return True
 
 
 # ---------- deciding ----------
+
+def current_ids(rows, named, pattern):
+    """The named ids that are the lane's current work: in a started row, or the first id of an open
+    row. A mention further along a log row (a TOLD line, a dated note) is history, not current work."""
+    import item_backlinks
+    import lane_load
+    out = []
+    for i in named:
+        for r in rows:
+            if lane_load.STARTED.search(r) and lane_load.id_in(i, r):
+                out.append(i)
+                break
+            first = item_backlinks.ids_in(r, pattern)[:1]
+            if first and first[0] == i:
+                out.append(i)
+                break
+    return out
+
 
 def work_rows(text):
     """Open rows of `## Work in flight`."""
@@ -169,27 +224,35 @@ def decide(message, sender, target, cfg, cwd=None):
         return None
     if FYI_FIRST.match(message.lstrip().split("\n", 1)[0]):
         return None
-    named = item_backlinks.ids_in(message, id_pattern(cfg))
+    pattern = id_pattern(cfg)
+    named = item_backlinks.ids_in(message, pattern)
     if not named:
         return None
-    rows = work_rows(state_text(name, record, cwd))
-    new = [i for i in named if not any(lane_load.id_in(i, r) for r in rows)]
+    text = state_text(name, record, cwd)
+    if text is None:
+        return None  # no readable state: the gate cannot tell current work from new, so it lets it through
+    rows = work_rows(text)
+    current = current_ids(rows, named, pattern)
+    new = [i for i in named if i not in current]
     if not new:
-        return None
-    started_other = [lane_load.item_of(lane_load.fields(r)[0]) for r in rows
-                     if lane_load.STARTED.search(r) and not any(lane_load.id_in(i, r) for i in named)]
+        return None  # the lane's own work: a correction, an answer, a follow-up
+    if named[0] in current and len(new) <= MAX_MENTIONS:
+        return None  # led by the lane's own item, with another item named in passing ("IT-9: rebase, IT-8 merged")
+    started_other = [r for r in rows if lane_load.STARTED.search(r)]
     busy = []
-    if status == "busy":
+    if status == "busy" and rows:  # busy with no recorded work at all: a new lane on its brief
         busy.append("peers shows it busy")
     if started_other:
-        busy.append("started: " + ", ".join(started_other[:4]))
+        heads = [(item_backlinks.ids_in(r, pattern)[:1] or [lane_load.item_of(lane_load.fields(r)[0])])[0]
+                 for r in started_other]
+        busy.append("started: " + ", ".join(heads[:4]))
     if not busy:
         return None
     cap, writers = fleet_cap(cfg, record.get("fleet"))
     if cap and cap > 0:
         return None
     m = WAITS_LINE.search(message)
-    if m and lane_load.wait_allowed(m.group(1), writers):
+    if m and wait_ok(m.group(1), writers):
         return None
     items = ", ".join(new[:6]) + (f" and {len(new) - 6} more" if len(new) > 6 else "")
     return REASON.format(lane=name, why="; ".join(busy), items=items, verb="is" if len(new) == 1 else "are",

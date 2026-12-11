@@ -92,6 +92,12 @@ class LaneLoad(unittest.TestCase):
         lines, action = run(root, cfg, git)
         self.assertIn("OVER CAP Lane 38: 1 queued (cap 0): IT-14", "\n".join(lines))
 
+    def test_not_started_is_not_started(self):
+        for row in ("IT-1 plan | not started, waiting on yes", "PARKED 2 Dec, successor not started",
+                    "IT-2 not yet started", "IT-3 never started"):
+            self.assertIsNone(ll.STARTED.search(row), row)
+        self.assertIsNotNone(ll.STARTED.search("IT-4 started 10:00, building"))
+
     def test_started_without_receipt(self):
         root, cfg = project("- IT-20 x | lane: Lane 40 | files: app/x.ts\n",
                             {"Lane 40": ["IT-20 started 11:00, building the export"]})

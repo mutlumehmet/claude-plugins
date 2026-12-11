@@ -24,7 +24,8 @@ BUSY_STATE = """# State: Lane 33 #3 · ticket replies
 ## Work in flight
 <!-- - <plan or step> | status | next step | <id> -->
 - IT-900 ticket pages rewrite, 103 rows | started 23:30Z | lane/IT-900-pages 4a666ed16 | building row 40 of 103
-- TOLD 02:57 IT-155 on the checker's PASS | to: Orchestrator onboarding #11
+- IT-155 told on the checker's PASS | thread sent | to: Orchestrator onboarding #11
+- TOLD 02:46 IT-81 (and IT-83, IT-99 asked of the board lane) | read back
 - DONE IT-150 withdrawn to Lane 30
 
 ## Drafts not sent
@@ -81,9 +82,25 @@ class Refused(Base):
     def test_id_outside_work_in_flight_is_not_current_work(self):
         self.assertIsNotNone(self.decide("do IT-1", self.lane(BUSY_STATE)))
 
-    def test_one_new_item_among_current_ones(self):
-        why = self.decide("IT-900: also do IT-77", self.lane(BUSY_STATE))
-        self.assertIn("names IT-77, which is not", why)
+    def test_mention_further_along_a_log_row_is_history(self):
+        # the real miss: the busy lane's log rows mentioned some of the ordered items in passing
+        why = self.decide("stage corrections first: IT-83 IT-99", self.lane(BUSY_STATE))
+        self.assertIn("IT-83, IT-99", why)
+
+    def test_led_by_current_item_but_adding_new_work(self):
+        why = self.decide("IT-900 and stage corrections: IT-77 IT-78 IT-79", self.lane(BUSY_STATE))
+        self.assertIn("IT-77, IT-78, IT-79, which are not", why)
+        self.assertIsNotNone(self.decide("IT-77 IT-900 fix both", self.lane(BUSY_STATE)))
+
+    def test_hold_and_overlap_must_be_exact(self):
+        for w in ("hold: lane is busy", "hold: release freeze", "overlapping is fine", "overlap"):
+            self.assertIsNotNone(self.decide(f"take IT-77\nwaits: {w}", self.lane(BUSY_STATE)), w)
+
+    def test_not_started_rows_do_not_make_an_idle_lane_busy(self):
+        state = ("# State: Lane 36\n\n## Work in flight\n- IT-1 plan | not started, waiting on yes\n"
+                 "- PARKED 2 Dec, successor not started\n")
+        self.assertIsNone(self.decide("take IT-77", self.lane(state, status="idle")))
+        self.assertIsNotNone(self.decide("take IT-77", self.lane(state, status="busy")))
 
 
 class Allowed(Base):
@@ -93,14 +110,40 @@ class Allowed(Base):
     def test_same_item_as_current_work(self):
         self.assertIsNone(self.decide("IT-900: skip the archived rows", self.lane(BUSY_STATE)))
 
-    def test_item_in_a_told_row_is_current(self):
+    def test_item_leading_an_open_row_is_current(self):
         self.assertIsNone(self.decide("IT-155 thread got a reply, read it", self.lane(BUSY_STATE)))
 
     def test_waits_overlap(self):
         self.assertIsNone(self.decide("take IT-77\nwaits: overlap with lane/IT-900-pages", self.lane(BUSY_STATE)))
 
+    def test_one_current_item_makes_it_about_the_lanes_work(self):
+        self.assertIsNone(self.decide("IT-900: rebase on main, IT-899 merged first", self.lane(BUSY_STATE)))
+        self.assertIsNone(self.decide("IT-155 thread got a reply, read it", self.lane(BUSY_STATE)))
+
+    def test_answers_with_other_dash_numbers_are_not_orders(self):
+        for m in ("Answer to your question: ADR-0342 Fork B says keep it", "the file is UTF-8, use pbpaste",
+                  "hash with SHA-256", "copy BTL-04 subject line exactly"):
+            self.assertIsNone(self.decide(m, self.lane(BUSY_STATE)), m)
+
+    def test_unreadable_or_empty_state_lets_it_through(self):
+        name, status, rec = self.lane(BUSY_STATE)
+        self.assertIsNone(self.decide("take IT-77", (name, status, dict(rec, stateFile="/nonexistent/x.md"))))
+        self.assertIsNone(self.decide("IT-77: also cover the docs", self.lane(IDLE_STATE, status="busy")))
+
+    def test_lane_with_no_fleet_takes_the_top_level_cap(self):
+        cfg = {"itemLog": CFG["itemLog"], "fleets": {"a": {"maxQueuedBuildsPerLane": 2}, "b": {}}}
+        self.assertIsNotNone(self.decide("take IT-77", self.lane(BUSY_STATE, fleet=None), cfg=cfg))
+        cfg["maxQueuedBuildsPerLane"] = 1
+        self.assertIsNone(self.decide("take IT-77", self.lane(BUSY_STATE, fleet=None), cfg=cfg))
+
+    def test_gate_id_pattern(self):
+        cfg = dict(CFG, queueGate={"idPattern": "IT-[0-9]+|OPS-[0-9]+"})
+        self.assertIsNotNone(self.decide("take OPS-7 next", self.lane(BUSY_STATE), cfg=cfg))
+        self.assertIsNone(self.decide("take OPS-7 next", self.lane(BUSY_STATE)))
+
     def test_other_allowed_waits(self):
-        for w in ("budget", "seat", "hold: release freeze", "single-writer: merge-lock"):
+        for w in ("budget", "seat", "hold: release freeze (rules.md:40)", "hold: freeze until 25 Nov",
+                  "single-writer: merge-lock", "overlap with lane/IT-900-pages"):
             self.assertIsNone(self.decide(f"take IT-77\nwaits: {w}", self.lane(BUSY_STATE)), w)
 
     def test_configured_single_writer(self):

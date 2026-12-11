@@ -80,7 +80,7 @@ import names  # noqa: E402
 import session_record as sr  # noqa: E402
 
 DONE_WORDS = re.compile(r"^\s*(?:DONE|MERGED|DROPPED|CLOSED|MOVED)\b", re.I)
-STARTED = re.compile(r"(?i)\b(?:started|building|in progress|on it)\b")
+STARTED = re.compile(r"(?i)(?<!\bnot )(?<!\bnot yet )(?<!\bnever )\b(?:started|building|in progress|on it)\b")
 SHA = re.compile(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])")
 MD_PATH = re.compile(r"(?<![\w/~.])(~?[\w./-]*\.md)\b")
 VALIDATOR_RUN = re.compile(r"(?i)\bvalidator\b[^|]*\b(?:SAFE|ENOUGH|verdict|ran|run)\b")
