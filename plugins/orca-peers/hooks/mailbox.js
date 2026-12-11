@@ -42,6 +42,9 @@ export function quote(text) {
   return String(text ?? '').split(/\r\n|[\n\r\u2028\u2029]/).map((l) => '> ' + l).join('\n')
 }
 
+/** The connector takes a created-by filter only with the kind in front: bot://<id> (seen live 11 Dec 2026; a bare id is refused). */
+export const makerValue = (maker) => 'bot://' + String(maker ?? '').replace(/^(bot|user):\/\//, '')
+
 const bare = (id) => String(id ?? '').replace(/-/g, '').toLowerCase()
 
 /** One comment out of notion-get-comments' answer: its author's id and its words, or null. */
@@ -85,7 +88,7 @@ async function rows($, cfg, filter, columns) {
     data: {
       mode: 'rows', data_source_url: cfg.list, limit: 100, filter_properties: columns,
       filter: { type: 'group', operator: 'and', filters: [
-        { type: 'property', property: 'Made by', propertyType: 'created_by', operator: 'person_contains', value: { type: 'exact', value: cfg.maker } },
+        { type: 'property', property: 'Made by', propertyType: 'created_by', operator: 'person_contains', value: { type: 'exact', value: makerValue(cfg.maker) } },
         filter,
       ] },
     },
@@ -141,6 +144,46 @@ async function liveOf($, key, folder) {
 
 async function newestLive($, key, folder) {
   return (await liveOf($, key, folder))[0] || null
+}
+
+const LIVE = 3 * MINUTE
+let firstTick = 0
+let swept = 0
+
+/** Every tick: this session says it collects, under its window name. Old marks of any session go after a day. */
+async function mark($, me, id, now) {
+  const dir = (await root($)) + '/mailbox-live'
+  firstTick ||= now
+  const temp = dir + '/' + id + '.tmp'
+  await $.fs.write(temp, JSON.stringify({ name: me.name, cwd: me.cwd, pid: me.pid, at: now, startedAt: me.lastFreshStartAt || firstTick }))
+  await $.process.run(['mv', '-f', temp, dir + '/' + id + '.json'])
+  if (now - swept < 60 * MINUTE) return
+  swept = now
+  for (const f of await $.fs.list(dir)) {
+    if (!f.name.endsWith('.json')) continue
+    const m = await readJson($, dir + '/' + f.name)
+    if (!m || !(now - m.at < 24 * 60 * MINUTE)) await $.process.run(['rm', '-f', dir + '/' + f.name])
+  }
+}
+
+/** Sessions of that window that collect (this version) on this computer now, newest first. A window by name, never by pid. */
+async function collectingOf($, key, folder, now) {
+  const dir = (await root($)) + '/mailbox-live'
+  const same = []
+  for (const f of await $.fs.list(dir)) {
+    if (!f.name.endsWith('.json')) continue
+    const m = await readJson($, dir + '/' + f.name)
+    const inside = m && (m.cwd === folder || String(m.cwd).startsWith(folder + '/'))
+    if (m && m.pid && inside && now - m.at < LIVE && windowKey(m.name) === key) same.push({ ...m, sessionId: f.name.slice(0, -5) })
+  }
+  if (!same.length) return []
+  const ps = await $.process.run(['ps', '-o', 'pid=,comm=', '-p', same.map((m) => m.pid).join(',')])
+  const alive = new Set(ps.stdout.split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m) => m && /claude/i.test(m[2])).map((m) => Number(m[1])))
+  return same.filter((m) => alive.has(Number(m.pid))).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))
+}
+
+async function newestCollecting($, key, folder, now) {
+  return (await collectingOf($, key, folder, now))[0] || null
 }
 
 /** The one status line this plugin has: every alert only this window holds, waiting comments with no window, a failing read. */
