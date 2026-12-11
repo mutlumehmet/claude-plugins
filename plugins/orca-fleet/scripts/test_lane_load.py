@@ -202,8 +202,8 @@ class LaneLoad(unittest.TestCase):
 class Checkers(unittest.TestCase):
     POOL = [("Checker A #1 \u00b7 demo", "busy"), ("Checker B #2", "idle"), ("Checker C #1", "idle")]
 
-    def check(self, queue=(), handed=(), pool=None, cfg=None, error=None):
-        return ll.analyse_checkers(cfg or {}, list(queue), list(handed), self.POOL if pool is None else pool, error)
+    def check(self, queue=(), handed=(), pool=None, cfg=None, error=None, others=()):
+        return ll.analyse_checkers(cfg or {}, list(queue), list(handed), self.POOL if pool is None else pool, error, others)
 
     @staticmethod
     def flags(lines):
@@ -265,6 +265,11 @@ class Checkers(unittest.TestCase):
         self.assertFalse(action, lines)
         self.assertEqual(lines, ["QA queue 1, checkers busy 1 / idle 2"])
 
+    def test_a_live_claim_outside_the_pool_is_taken(self):
+        for who in ("Lane 697 #2", "Checker F #1"):  # a lane testing, or one fleet's own checker
+            lines, action = self.check(queue=[("IT-1", who)], others=["Lane 697 #2 \u00b7 x", "Checker F #1 \u00b7 y"])
+            self.assertEqual((lines, action), (["QA queue 1, checkers busy 1 / idle 2"], False))
+
     def test_free_items_with_nobody_idle_are_only_listed(self):
         lines, action = self.check(queue=[("IT-1", None)], pool=[("Checker A", "busy")])
         self.assertFalse(action)
@@ -301,7 +306,8 @@ class Checkers(unittest.TestCase):
                 rec("6", "Checker A #2", "busy")]
         with mock.patch.object(ll.fleets, "live_sessions", return_value=recs), \
                 mock.patch.object(ll.fleets, "reporting_of", side_effect=lambda s: {"fleet": "v1"} if s == "4" else {}):
-            self.assertEqual(ll.pool_checkers(root), [("Checker A #2", "busy"), ("Checker D", "waiting")])
+            self.assertEqual(ll.pool_checkers(root), ([("Checker A #2", "busy"), ("Checker D", "waiting")],
+                                                      ["Lane 3", "Checker C"]))
 
 
 if __name__ == "__main__":

@@ -236,16 +236,16 @@ def read_handed(cfg, root):
 
 
 def pool_checkers(root):
-    """[(name, state)] of the live checkers this project shares; one fleet's own checker is left out."""
-    out = []
+    """([(name, state)] of the live checkers this project shares, [names of its other live sessions]).
+    One fleet's own checker is among the others: it may hold items, but nobody else gives it work."""
+    out, others = [], []
     for rec in fleets.live_sessions():
         name = fleets.reporting.identity(rec)["name"]
-        if sr.role_of(name) != "checker" or names.asleep(name):
-            continue
         if str(sr.project_root(rec.get("cwd"))) != str(Path(root).resolve()):
             continue
         line = fleets.reporting_of(rec["sessionId"])
-        if line.get("fleet"):
+        if sr.role_of(name) != "checker" or names.asleep(name) or line.get("fleet"):
+            others.append(names.awake(name))
             continue
         out.append((names.awake(name), rec.get("status") or ""))
     newest = {}  # during a handover both `Checker A #4` and `#5` are live: the successor counts
@@ -253,7 +253,7 @@ def pool_checkers(root):
         key = sr.base_slug(name)
         if key not in newest or (names.parse(name)[1] or 1) > (names.parse(newest[key][0])[1] or 1):
             newest[key] = (name, state)
-    return list(newest.values())
+    return list(newest.values()), others
 
 
 def same_lane(a, b):
@@ -433,8 +433,9 @@ def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"
     return lines, action
 
 
-def analyse_checkers(cfg, queue, handed, pool, error=None):
-    """(lines, needs_action). queue and handed: [(item, checker or None)]; pool: [(name, state)]."""
+def analyse_checkers(cfg, queue, handed, pool, error=None, others=()):
+    """(lines, needs_action). queue and handed: [(item, checker or None)]; pool: [(name, state)];
+    others: names of live sessions outside the pool, whose claims count as taken."""
     conf = cfg.get("checkers") or {}
     cap = conf.get("maxQueuedPerChecker", DEFAULT_CHECKER_CAP)
     cap = cap if isinstance(cap, int) and not isinstance(cap, bool) and cap >= 0 else DEFAULT_CHECKER_CAP
@@ -452,6 +453,10 @@ def analyse_checkers(cfg, queue, handed, pool, error=None):
             if name and item not in taken:
                 holds[name].append(item)
                 taken.add(item)
+    elsewhere = {sr.base_slug(n) for n in others}
+    for item, who in list(queue) + list(handed):
+        if who and sr.base_slug(who) in elsewhere:
+            taken.add(item)
     free = [i for i in order if i not in taken]
     for item in free:
         gone = next((c for i, c in list(queue) + list(handed) if i == item and c), None)
@@ -495,7 +500,8 @@ def main(argv=None):
     cfg = fleets.project_config(root)
     if a.checkers:
         queue, error = read_queue((cfg.get("checkers") or {}).get("queueCommand"), root)
-        lines, action = analyse_checkers(cfg, queue, read_handed(cfg, root), pool_checkers(root), error)
+        pool, others = pool_checkers(root)
+        lines, action = analyse_checkers(cfg, queue, read_handed(cfg, root), pool, error, others)
         print("\n".join(lines))
         print("ACTION NEEDED" if action else "Nothing needs action.")
         return 1 if action else 0

@@ -776,7 +776,8 @@ names to the idle checkers, one each in turn: message the holder ("<items> move 
 them") and the new checker, and change the `checker:` name on their order lines. You move the checks
 your fleet handed over; the rest of the shared pool is the Admiral's, so send it the line.
 `CHECKER IDLE`: give each idle checker the next free item; `CHECKER SHORT`: fill the idle checkers
-first, and with none idle start another. For both, in a project with several fleets send the Admiral the line.
+first, and with none idle start another. In a project
+with several fleets both are the Admiral's, whose roll-up prints the same lines.
 `QUEUE UNREADABLE`: fix `checkers.queueCommand`. A check you hand to a checker goes on an order line
 with `| checker: <name>`, or the script cannot see it. Your status carries its line `QA queue N,
 checkers busy B / idle I`. Why: one checker held fifteen items while two sat idle, and no round
