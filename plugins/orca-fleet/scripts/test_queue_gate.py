@@ -94,18 +94,23 @@ class Refused(Base):
 
     def test_one_new_build_behind_the_current_item_is_refused(self):
         for m in ("IT-900 looks good. Next, take IT-62 after it", "thanks for IT-900, now build IT-62",
-                  "IT-900: rebase, and IT-62 merged so do it next"):
+                  "IT-900: rebase, and IT-62 merged so do it next", "IT-900 done, IT-62 answered: build the fix"):
             self.assertIsNotNone(self.decide(m, self.lane(BUSY_STATE)), m)
         for m in ("IT-900: rebase on main, IT-899 merged first", "IT-900: also the archived rows, IT-84 is done",
                   "IT-900 ok; IT-61 PASS on demo"):
             self.assertIsNone(self.decide(m, self.lane(BUSY_STATE)), m)
+
+    def test_led_message_gets_the_rephrase_hint(self):
+        why = self.decide("IT-900: rebase now that IT-80 merged", self.lane(BUSY_STATE))
+        self.assertIn("own item IT-900", why)
+        self.assertIn("say it as news", why)
 
     def test_log_row_led_by_told_is_not_current(self):
         self.assertIsNotNone(self.decide("redo IT-81 please", self.lane(BUSY_STATE + "- TOLD 01:00 IT-81 to orch\n")))
 
     def test_hold_and_overlap_must_be_exact(self):
         for w in ("hold: lane is busy", "hold: release freeze", "overlapping is fine", "overlap",
-                  "hold: lane is busy (11 Dec)", "hold: freeze until 25 Nov", "overlap a/b"):
+                  "hold: lane is busy (11 Dec)", "hold: freeze until 25 Nov", "overlap a/b", "hold: lane#busy"):
             self.assertIsNotNone(self.decide(f"take IT-77\nwaits: {w}", self.lane(BUSY_STATE)), w)
 
     def test_not_started_rows_do_not_make_an_idle_lane_busy(self):

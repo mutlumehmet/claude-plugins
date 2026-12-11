@@ -76,6 +76,12 @@ REASON = ("Queue gate: {lane} is busy ({why}). This order names {items}, which {
           "(orca-fleet conduct, Parallel by default; maxQueuedBuildsPerLane is {cap}.)")
 
 
+LED_REASON = ("Queue gate: this message is about {lane}'s own item {lead}, but it also names {items} in a way "
+              "that reads as new work. If {items} is only news or a dependency, say it as news "
+              "(\"{lead}: rebase, <item> merged first\") or add `waits: <reason>`; if it is new work, start a "
+              "new lane for it.")
+
+
 # ---------- reading (tests replace these) ----------
 
 def load_config(cwd, session_id):
@@ -157,7 +163,7 @@ def fleet_cap(cfg, fleet):
     return (cap if isinstance(cap, int) and cap >= 0 else 0), lane_load.writer_names(cfg.get("singleWriter"))
 
 
-CITED = re.compile(r"[\w./-]+\.\w+:\d+|https?://\S+|\S+#\S+")
+CITED = re.compile(r"[\w./-]+\.\w+:\d+|https?://\S+|[\w./-]+\.\w+#\S+")
 NEWS = re.compile(r"(?i)\b(?:merged|done|pass(?:ed)?|fail(?:ed)?|partly|closed|live|released|shipped|landed|"
                   r"dropped|withdrawn|parked|answered|told|sent)\b")
 WORK = re.compile(r"(?i)\b(?:take|build|start|next|then|do|fix|add|pick\s+up|work\s+on|implement|correct|"
@@ -175,7 +181,7 @@ def in_passing(item, message):
     """True when every clause naming the item reports news about it ("IT-8 merged first", "IT-8 is
     done") and orders nothing ("now build IT-8", "take IT-8 after it")."""
     import lane_load
-    clauses = [c for c in re.split(r"[.;,:\n]|\band\b", message) if lane_load.id_in(item, c)]
+    clauses = [c for c in re.split(r"[.;,\n]|\band\b", message) if lane_load.id_in(item, c)]
     return bool(clauses) and all(NEWS.search(c) and not WORK.search(c) for c in clauses)
 
 
@@ -274,6 +280,8 @@ def decide(message, sender, target, cfg, cwd=None):
     if m and wait_ok(m.group(1), writers):
         return None
     items = ", ".join(new[:6]) + (f" and {len(new) - 6} more" if len(new) > 6 else "")
+    if named[0] in current:
+        return LED_REASON.format(lane=name, lead=named[0], items=items)
     return REASON.format(lane=name, why="; ".join(busy), items=items, verb="is" if len(new) == 1 else "are",
                          them="it" if len(new) == 1 else "them", cap=cap)
 
