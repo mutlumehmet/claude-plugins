@@ -976,13 +976,13 @@ had already said. So a question is non blocking by default:
    asking, Concept, Suggestion with your recommendation and why, Blocks with what waits on it), and
    a `Checked:` line (as in step 5; your own questions carry it too). Send the Admiral
    (with several fleets) one line: "question for the person: Context: <what we are doing, where it
-   stands>. Why asking: <why this step>. Ask: <one line>, in <where recorded>. Suggestion: <answer>.
-   Blocks: <what, or nothing>. Checked: <references key or "no references key matched, keys read:
+   stands>. Why asking: <why this step>. Concept: <a term in one plain sentence, or none>. Ask: <one
+   line>, in <where recorded>. Suggestion: <answer>. Blocks: <what, or nothing>. Checked: <references key or "no references key matched, keys read:
    <keys>">; <file:line, ...>".
    Then carry on with everything that does not depend on the answer.
-4. **Open a box only** when nothing else can move until the answer, or when the person is in this
-   window (their last input here is under 15 minutes old, checked by a hook), and only after step
-   6's gate. The plugin's `presence.py` (a PreToolUse hook on AskUserQuestion, on in a project whose
+4. **Open a box only** while the person is in this window (their last input here is under 15
+   minutes old, checked by a hook), and then only when nothing else can move until the answer or
+   they are talking with you here, and only after step 6's gate. The plugin's `presence.py` (a PreToolUse hook on AskUserQuestion, on in a project whose
    config has `questionsLog`) refuses a box opened later than that and names the way out: record it
    as in step 3 and carry on. A yes only the person can give opens at any time when its question
    says `Rule-required: merge #N` (or `release <what>`, `email <recipient>`, `access <account>`);

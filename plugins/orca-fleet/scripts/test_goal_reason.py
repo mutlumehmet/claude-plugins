@@ -68,6 +68,9 @@ class Missing(unittest.TestCase):
         self.assertTrue(gr.is_yes_no(q("x", opts("Yes, send it", "No"))))
         self.assertFalse(gr.is_yes_no(q("x", opts("List", "Grid"))))
         self.assertFalse(gr.is_yes_no(q("x", opts("Yes", "No", "Later"))))
+        self.assertFalse(gr.is_yes_no(q("x", opts("Send the draft as is", "Send a shorter version"))))
+        self.assertFalse(gr.is_yes_no(q("x", opts("Do the full migration", "Do only the schema"))))
+        self.assertTrue(gr.is_yes_no(q("x", opts('"Merge #52 yourself"', "Wait for my yes"))))
 
     def test_each_question_is_checked(self):
         self.assertEqual([m[0] for m in gr.box_misses(box(FULL, BARE))], [BARE])
@@ -110,6 +113,10 @@ class Hook(unittest.TestCase):
         for role in ("lane", "checker", "admiral", "solo"):
             with mock.patch("session_record.load", lambda sid, r=role: {"role": r, "stateFile": "x"}):
                 self.assertIsNotNone(gr.on_box({"session_id": "s-" + role, "tool_input": box(BARE)}), role)
+
+    def test_checker_without_state_file_is_checked(self):
+        with mock.patch("session_record.load", lambda sid: {"role": "checker"}):
+            self.assertIsNotNone(gr.on_box({"session_id": "s6", "tool_input": box(BARE)}))
 
     def test_sessions_without_state_or_id_are_silent(self):
         with mock.patch("session_record.load", lambda sid: {"role": "orchestrator"}):

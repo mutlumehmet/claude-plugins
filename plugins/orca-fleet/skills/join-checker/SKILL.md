@@ -115,8 +115,8 @@ the orders file and the open-items file: if they already say it, act on it. Othe
 question in the project's decision channel (the `decisions` entry in `.claude/orca-strator.json`,
 else the decision list the rules file names, else the open-items file) with what you saw and what
 you recommend, with its five parts, send the orchestrator one line ("question for the person:
-Context: <what we are checking, where it stands>. Why asking: <why this check needs it>. Ask: <one
-line>, in <where recorded>. Suggestion: <answer>. Blocks: <what, or nothing>. Checked:
+Context: <what we are checking, where it stands>. Why asking: <why this check needs it>. Concept: <a
+term in one plain sentence, or none>. Ask: <one line>, in <where recorded>. Suggestion: <answer>. Blocks: <what, or nothing>. Checked:
 <references key or "no references key matched, keys read: <keys>">; <file:line,
 ...>"). System first: when a check cannot run through the fleet's own tooling (a test account, a
 script, a job) because an account, route or permission is missing, the question's first choice is to

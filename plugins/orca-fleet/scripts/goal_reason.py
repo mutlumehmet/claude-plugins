@@ -15,15 +15,15 @@ reason), Concept (any technical or business term in one plain sentence), Suggest
 answer and why) and Blocks (what waits on the answer, or "nothing, building on the suggestion").
 
 What this checks, and only this: a PreToolUse hook on AskUserQuestion, for every fleet role
-(orchestrator, admiral, lane, checker, solo) with a state file. Context and Why asking must be in each
+(orchestrator, admiral, lane, solo with a state file; a checker, which keeps none, by its role). Context and Why asking must be in each
 question's own text, since the person reads it before any option: Context by the word "context" or
 "goal", Why asking by "why asking", "reason", "because" or "why" (so "Goal:" and "Reason:" still
 count). Concept, Suggestion and Blocks may be in the question text or in the recommended option's
 preview or description (the option labelled "(Recommended)", else the first): Concept by "concept",
 Suggestion by "suggest..." or "recommend...", Blocks by "blocks", "blocking" or "waits". A plain
 yes/no (the question says "Reply yes", carries a `Rule-required:` label, or has two options that
-start with yes/no words such as Yes, No, Merge, Wait, Approve, Hold) needs Context and Why asking
-only. A box that misses a part on any question is refused with the example to copy, at most
+are one yes (Yes, Approve, Merge, OK) and one no (No, Wait, Hold, Not, Cancel, Skip, Stop, Later)) needs
+Context and Why asking only. A box that misses a part on any question is refused with the example to copy, at most
 BOX_MAX times in BOX_WINDOW per session, then let through, so a wrong refusal can never stall a
 session. Asks in plain text replies ("Reply yes to ...") and in
 relayed lines are not checked: words like "goal" in a long reply say nothing reliable about where
@@ -59,8 +59,8 @@ BLOCKS = re.compile(r"(?i)\b(?:blocks?|blocking|waits?)\b")
 IN_QUESTION = (("context", CONTEXT), ("why asking", WHY))
 IN_QUESTION_OR_PREVIEW = (("concept", CONCEPT), ("suggestion", SUGGESTION), ("blocks", BLOCKS))
 YES_NO_TEXT = re.compile(r"(?i)\breply yes\b|\brule-required:")
-YES_NO_WORDS = ("yes", "no", "approve", "merge", "wait", "hold", "send", "ok", "okay", "go", "stop", "skip",
-                "cancel", "don't", "do", "not")
+YES_WORDS = ("yes", "approve", "merge", "ok", "okay")
+NO_WORDS = ("no", "wait", "hold", "not", "don't", "cancel", "skip", "stop", "later")
 EXAMPLE = ('"Context: the sales team needs the new screen by Monday; it is built and checked. Why asking: '
            'only you can approve the merge. Action: merge #123?" with, in the recommended option\'s preview, '
            '"Concept: a merge puts the change on the test site. Suggestion: merge, the checks are green. '
@@ -94,8 +94,9 @@ def is_yes_no(q):
     opts = [o for o in (q.get("options") or []) if isinstance(o, dict)]
     if len(opts) != 2:
         return False
-    first = [re.split(r"[\s,.:(]+", str(o.get("label") or "").strip().lower(), maxsplit=1)[0] for o in opts]
-    return all(w in YES_NO_WORDS for w in first)
+    first = [re.split(r"[\s,.:(]+", str(o.get("label") or "").strip().strip("\"'\u201c\u2018").lower(),
+                      maxsplit=1)[0] for o in opts]
+    return (first[0] in YES_WORDS and first[1] in NO_WORDS) or (first[0] in NO_WORDS and first[1] in YES_WORDS)
 
 
 def box_misses(tool_input):
@@ -135,7 +136,9 @@ def on_box(data):
         return None
     import session_record as sr
     rec = sr.load(sid) or {}
-    if (rec.get("role") or sr.role_of(rec.get("name") or "")) not in TALKS_TO_PERSON or not rec.get("stateFile"):
+    role = rec.get("role") or sr.role_of(rec.get("name") or "")
+    # Checkers keep no state file, so for them the role alone decides.
+    if role not in TALKS_TO_PERSON or (role != "checker" and not rec.get("stateFile")):
         return None
     misses = box_misses(data.get("tool_input"))
     if not misses:

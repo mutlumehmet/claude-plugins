@@ -316,7 +316,8 @@ default:
    (or "no references key matched, keys
    read: <keys>"), then every place you searched as `file:line` (or query, or URL). Send your
    reporter: "question for the person: Context: <what we are doing, where it stands>. Why asking:
-   <why this step, what it unblocks>. Ask: <one line>, in <where recorded>. Suggestion: <answer>. Checked: <references key or
+   <why this step, what it unblocks>. Concept: <a term in one plain sentence, or none>. Ask: <one
+   line>, in <where recorded>. Suggestion: <answer>. Checked: <references key or
    "no references key matched, keys read: <keys>">; <file:line, ...>. Blocks: <what, or nothing
    else>." System first: when the work cannot run through the fleet's own tooling (a checker, a
    script, a test account, a job) because an account, route or permission is missing, your first
@@ -329,9 +330,10 @@ default:
    Why asking), comes back to you. Then carry on with
    everything that does not depend on the
    answer.
-3. **Open a box only** when nothing else can move until the answer, or when the person is in this
-   window (their last input here is under 15 minutes old, checked by a hook; on the `orchestrator`
-   or `parent` line, only where the rules file lets lanes ask the person). The `presence.py` hook
+3. **Open a box only** while the person is in this window (their last input here is under 15
+   minutes old, checked by a hook), and then only when nothing else can move until the answer or
+   they are talking with you here (on the `orchestrator` or `parent` line, only where the rules
+   file lets lanes ask the person). The `presence.py` hook
    (on in a project whose config has `questionsLog`) refuses a box opened later than that and names
    the way out: record it as in step 2 and carry on. A yes only the person can give says
    `Rule-required: merge #N` (or `release <what>`, `email <recipient>`, `access <account>`) and

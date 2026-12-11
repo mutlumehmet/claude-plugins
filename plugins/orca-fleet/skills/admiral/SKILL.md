@@ -607,9 +607,10 @@ both follows this and makes it work for the fleets:
    opening any window: the question, the choices, and its five parts (step 7: Context, Why asking,
    Concept, Suggestion with your recommendation and why, Blocks with what waits on it).
    Then carry on with everything that does not depend on it, and raise it in the roll-up.
-4. **Open a box only** when nothing else can move until the answer, or when the person is in this
-   window (their last input here is under 15 minutes old, checked by a hook; the Admiral window is
-   often where they are, so this is more common here than in a fleet). The `presence.py` hook (on
+4. **Open a box only** while the person is in this window (their last input here is under 15
+   minutes old, checked by a hook; the Admiral window is often where they are, so this is more
+   common here than in a fleet), and then only when nothing else can move until the answer or they
+   are talking with you here. The `presence.py` hook (on
    in a project whose config has `questionsLog`) refuses a box opened later than that and names the
    way out: record it as in step 3 and carry on. A yes only the person can give opens at any time
    when its question says `Rule-required: merge #N` (or `release <what>`, `email <recipient>`,

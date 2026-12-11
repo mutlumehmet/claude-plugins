@@ -8,8 +8,9 @@ person is in another window stalls the session and everyone queued behind it. Me
 2026: 127 boxes in 18 sessions, 31 opened more than 15 minutes after the person's last input in that
 window.
 
-What this checks: a PreToolUse hook on AskUserQuestion, for every session in a project whose
-`.claude/orca-strator.json` has a `questionsLog` key (a project without it is not touched). It reads
+What this checks: a PreToolUse hook on AskUserQuestion, for every fleet role (admiral, orchestrator,
+lane, checker, by the session's orca record) in a project whose `.claude/orca-strator.json` has a
+`questionsLog` key (a project without it, and a session outside the fleet, are not touched). It reads
 the session's transcript for the person's last input in this window: a typed or queued message, a
 box answer, a slash or ! command they typed (not one a scheduled task fired), or a button a plugin
 pressed for them (`answer_first_hook.is_person_input`). When that is more than PRESENCE_MINUTES old, the box
@@ -48,6 +49,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 PRESENCE_MINUTES = 15
+FLEET_ROLES = ("admiral", "orchestrator", "lane", "checker")
 CONFIG_NAME = os.path.join(".claude", "orca-strator.json")
 RULE_REQUIRED = re.compile(
     r"(?i)\brule-required:\s*(?:merge\s+#\d+|release\s+\S+|e-?mail\s+\S+|access\s+\S+)")
@@ -94,6 +96,17 @@ def last_input_at(transcript_path):
     return 0.0
 
 
+def _role(sid):
+    if not sid:
+        return None
+    try:
+        import session_record as sr
+        rec = sr.load(sid) or {}
+        return rec.get("role") or sr.role_of(rec.get("name") or "")
+    except Exception:
+        return None
+
+
 def exempt(tool_input):
     """A box with a Rule-required label for the thing it is for, in any question's text."""
     for q in (tool_input or {}).get("questions") or []:
@@ -123,6 +136,8 @@ def on_box(data, now=None):
     cfg = project_config(data.get("cwd"))
     if "questionsLog" not in cfg:
         return None
+    if _role(data.get("session_id")) not in FLEET_ROLES:
+        return None
     tool_input = data.get("tool_input") or {}
     if exempt(tool_input):
         return None
@@ -135,7 +150,7 @@ def on_box(data, now=None):
         return None
     since = "no input from them in this transcript" if at == 0.0 else f"their last input was {int(minutes)} minutes ago"
     way = (f"Record it in {_channel(cfg)} with its five parts (Context, Why asking, Concept, Suggestion, "
-           "Blocks), tell your reporter in one line, and carry on")
+           "Blocks), say it in one line (to your reporter, or to the person in your next status), and carry on")
     if _no_default(tool_input):
         way += (" with anything that does not depend on the answer: a No default question is never built on, "
                 "so mark it as blocking work")

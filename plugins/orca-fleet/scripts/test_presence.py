@@ -48,8 +48,11 @@ class Presence(unittest.TestCase):
         self.cfg = {"questionsLog": "the questions command", "decisions": "the Questions list in the wiki"}
         (self.root / ".claude" / "orca-strator.json").write_text(json.dumps(self.cfg))
         self.tx = t / "t.jsonl"
+        self.role = mock.patch.object(pr, "_role", lambda sid: "lane")
+        self.role.start()
 
     def tearDown(self):
+        self.role.stop()
         self.tmp.cleanup()
 
     def write(self, *entries):
@@ -125,6 +128,12 @@ class Presence(unittest.TestCase):
         other = Path(self.tmp.name) / "elsewhere"
         other.mkdir()
         self.assertIsNone(self.ask(cwd=other))
+
+    def test_only_fleet_roles(self):
+        self.write(typed(90))
+        for role, refused in (("checker", True), ("orchestrator", True), ("admiral", True), ("solo", False), (None, False)):
+            with mock.patch.object(pr, "_role", lambda sid, r=role: r):
+                self.assertEqual(self.ask() is not None, refused, role)
 
     def test_hook_main_exit_codes(self):
         self.write(typed(1))
