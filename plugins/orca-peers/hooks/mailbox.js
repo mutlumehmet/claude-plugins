@@ -43,7 +43,14 @@ export function quote(text) {
 }
 
 /** The connector takes a created-by filter only with the kind in front: bot://<id> (seen live 11 Dec 2026; a bare id is refused). */
-export const makerValue = (maker) => 'bot://' + String(maker ?? '').replace(/^(bot|user):\/\//, '')
+export const makerValue = (maker) => 'bot://' + String(maker ?? '').replace(/^((bot|user):\/\/)+/, '')
+
+/** A window name as the relay writes it (Admiral, Orchestrator <fleet>, Lane [<fleet> ]<n>), short; anything else is null.
+ *  Anyone who can edit the list can change Window, so only this shape ever enters a prompt or a status line. */
+export function windowName(v) {
+  const t = String(v ?? '').trim()
+  return t.length <= 60 && /^(Admiral|Orchestrator [a-z][a-z0-9-]{0,30}|Lane (?:[a-z][a-z0-9-]{0,30} )?\d{1,4})$/i.test(t) ? t : null
+}
 
 const bare = (id) => String(id ?? '').replace(/-/g, '').toLowerCase()
 
@@ -162,6 +169,8 @@ async function mark($, me, id, now) {
   if (now - swept < 60 * MINUTE) return
   swept = now
   for (const f of await $.fs.list(dir)) {
+    // A .tmp left by a failed move goes after an hour (a fresh one may be another session's write in progress)
+    if (f.name.endsWith('.tmp')) { if (now - f.mtimeMs > 60 * MINUTE) await $.process.run(['rm', '-f', dir + '/' + f.name]); continue }
     if (!f.name.endsWith('.json')) continue
     const m = await readJson($, dir + '/' + f.name)
     if (!m || !(now - m.at < 24 * 60 * MINUTE)) await $.process.run(['rm', '-f', dir + '/' + f.name])
@@ -229,7 +238,9 @@ function handOver($, cfg, line, words) {
   const text = [
     mine.tries > 1 ? 'Second try: this Notion comment has no answer yet.' : 'A comment arrived through Notion.',
     WARNING,
-    ...(mine.forWindow ? ['This comment is for ' + mine.forWindow + ', which has no session open on this computer, so it came to ' + cfg.alert + '. After your [' + mine.name + '] tag, start your answer with: Passed to ' + cfg.alert + ': no ' + mine.forWindow + ' session was open.'] : []),
+    ...(mine.forWindow === undefined ? [] : mine.forWindow
+      ? ['This comment is for ' + mine.forWindow + ', which has no session open on this computer, so it came to ' + cfg.alert + '. After your [' + mine.name + '] tag, start your answer with: Passed to ' + cfg.alert + ': no ' + mine.forWindow + ' session was open.']
+      : ['This comment is for another window (its Window value is not a known window name), so it came to ' + cfg.alert + '. After your [' + mine.name + '] tag, start your answer with: Passed to ' + cfg.alert + ': its window had no session open.']),
     'Page: ' + line.page,
     'Mailbox line: ' + line.url,
     '',
@@ -311,7 +322,7 @@ async function look($, cfg, now, id) {
   const nobody = await windowless($, cfg, lines, now)
   const admiral = await newestCollecting($, windowKey(cfg.alert), cfg.folder, now)
   orphanText = !admiral && nobody.length
-    ? nobody.length + ' Notion comment(s) waiting over 15 minutes with no session of their window and no ' + cfg.alert + ' session here: ' + nobody.map((l) => l.window).join(', ')
+    ? nobody.length + ' Notion comment(s) waiting over 15 minutes with no session of their window and no ' + cfg.alert + ' session here: ' + nobody.map((l) => windowName(l.window) || 'another window').join(', ')
     : ''
   return { me, key, lines, nobody }
 }
@@ -325,7 +336,6 @@ async function collect($, cfg, now, id, { me, key, lines, nobody }) {
   const line = lines.find((l) => l.commentId && !left.has(l.commentId) && windowKey(l.window) === key && takeable(l, now)) ||
     (key === alertKey ? nobody.find((l) => !left.has(l.commentId)) : undefined)
   if (!line) return
-  const forWindow = windowKey(line.window) === key ? '' : line.window
   // The bot keeps one line per comment; two that stay are for a person to sort out
   if (lines.filter((o) => o.commentId === line.commentId).length > 1) return tell($, cfg, { page: line.url, id, commentId: line.commentId }, 'it has two Mailbox lines')
 
@@ -334,12 +344,14 @@ async function collect($, cfg, now, id, { me, key, lines, nobody }) {
   if (!fresh || !(fresh.state === 'Waiting' || (fresh.state === 'Taken' && stale(fresh, now)))) return
   // A session wrote an answer and stopped before the bot posted it
   if (fresh.reply) return tell($, cfg, { page: fresh.page, id, commentId: fresh.commentId }, 'its answer is written in the Mailbox but was not posted')
-  job = { commentId: line.commentId, page: fresh.page, id, name: me.name, device: me.device || 'this computer', since: now, tries: 0, ended: false, entered: false, forWindow }
+  job = { commentId: line.commentId, page: fresh.page, id, name: me.name, device: me.device || 'this computer', since: now, tries: 0, ended: false, entered: false }
   try {
     await write($, cfg, fresh, { State: 'Taken', 'Taken by': stamp(now) })
     await new Promise((done) => { $.clock.after(5000, done) })
     const claimed = await lineOf($, cfg, job.commentId)
     if (!claimed || !claimed.takenBy.includes(', ' + id.slice(0, 8) + ', ')) { job = null; return }
+    // Another window's comment: its name from this fresh read, and only in the known shape (else: '')
+    if (windowKey(claimed.window) !== key) job.forWindow = windowName(claimed.window) || ''
     const got = await wordsOf($, cfg, claimed, now)
     if (!got.words) return alert($, cfg, got.why)
     handOver($, cfg, claimed, got.words)
