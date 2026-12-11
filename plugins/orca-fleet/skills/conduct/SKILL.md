@@ -705,10 +705,11 @@ close it, and before you write "told", "replied", "sent" or "closed" about it. E
 four for the items it lists: write it per channel instead ("chat sent, ticket thread HELD,
 email missing") and get the missing ones sent or marked `Not needed: <the person's words>`. Exit 2
 (no or broken config, or a check that read nothing) is said once in the status, never read as all
-clear. Every status round report you give the person opens with the script's `Held sends:` line
+clear. A status round report you give the person opens with the script's `Held sends:` line
 (holds on every item, whatever its stage, since a held item is the one kept below the told stage)
-and its `held:` lines: for each hold the person's exact words, when they said them and what they
-pressed it on. A state answer still opens with `state_answer.py`'s Waiting on you block (see State
+and its `held:` lines (for each hold the person's exact words, when they said them and what they
+pressed it on) only when the set of held sends changed since your last report, or the person asked
+for it; an unchanged set is left out, so a quiet round stays short. A state answer still opens with `state_answer.py`'s Waiting on you block (see State
 questions); there the `Held sends:` line comes straight after the script output, before anything
 else. A hold covers only the sends the person pressed it on: a "Don't send" on three emails is not a hold on every send, and widening
 it to more items or channels is a question to the person (see Questions for the person), never a
@@ -784,7 +785,8 @@ checkers busy B / idle I`. Why: one checker held fifteen items while two sat idl
 looked.
 
 Run the delivery check (see Status answers the person may act on) when the config has
-`deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines.
+`deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines
+when the set of held sends changed since your last report or the person asked (see there).
 
 Then check the merge queue (messages "ready to merge #N, head <sha>, SAFE") and CI on the default
 branch with `watch-ci` if it is installed. Merge only as the rules file allows, and with several
@@ -812,7 +814,9 @@ Starting and closing lanes.
 End the round with the nudge round (below), so no separate nudge cron is needed.
 
 Give the person a status of at most six lines, and only when something changed in your fleet or something waits on
-them; other fleets' news stays out (see Talking to other fleets). Open questions for the person
+them; other fleets' news stays out (see Talking to other fleets). A reply to a single message from
+another session is not a status: it is one line when it needs nothing from the person (Rules, "One
+line when another session opened the turn"). Open questions for the person
 (yours and your lanes', from the decision channel) go in that status, one line each, so they are
 seen without a box; each line opens with its goal and reason (Questions for the person, step 8).
 
@@ -1098,6 +1102,16 @@ expires with the session like any standing yes.
 
 ## Rules
 
+- **One line when another session opened the turn.** A turn opened by another session's message
+  (a lane, a checker, another fleet, the Admiral) that needs nothing from the person ends with one
+  line of at most 120 characters, in plain words, for example "Fleet build: PR #12 ready, merging
+  on green, nothing for you." Anything that needs the person (a question, a yes, a blocker), and
+  any result they asked for, is written in full. Turns the person opened, results of this session's
+  own background work (a subagent's report, a task notification) and scheduled reports (the status
+  round) keep their own rules. A freshness Ack in such a turn goes to the log
+  (`freshness.py --ack "<name>: <what I do>"`), not into the line. Why: the person came back to a
+  window full of long replies to fleet messages, and the answer to their own question was far up
+  the scroll and lost.
 - **Local pages go through the preview command.** A page on this machine (a local run of the
   app) reaches the person only through the config's `preview.open` command (`<preview.open> <path>`):
   run it, then give only the link it prints, which lands signed in. Never a bare `localhost` or
