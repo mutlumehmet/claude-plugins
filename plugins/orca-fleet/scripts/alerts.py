@@ -38,6 +38,10 @@ Why: a drift check printed the same stage mismatches every round; an orchestrato
 as "expected, no corrections", and eight items kept a wrong stage until the person noticed one by
 hand. A written rule in a skill was not enough, so the rows are now checked at the reply.
 
+A check that exits non-zero with no ACTION line becomes one row itself (`<check>:check:exit<code>`,
+kind `read`), so a refusal with its reasons as prose is never taken as "nothing to do". A turn that
+runs an owned check with its output thrown away (`>/dev/null`) is held: that check has not been run.
+
 Fails open: an unreadable config, a check that times out or crashes, or an unreadable transcript
 lets the reply through (a crashed check is reported on stderr).
 """
@@ -141,10 +145,13 @@ def run_check(check, root):
     except (OSError, subprocess.SubprocessError) as e:
         err(f"check {check['name']} did not run: {e}")
         return None
-    if res.returncode not in (0, 3):
-        err(f"check {check['name']} exited {res.returncode}: {(res.stderr or '')[-300:]}")
-        return None
-    return parse(res.stdout)
+    rows = parse(res.stdout)
+    if res.returncode != 0 and not rows:
+        # A check that refuses must say why as rows; a bare non-zero exit is itself a row to act on.
+        tail = " ".join(((res.stderr or "") + " " + (res.stdout or "")).split())[-200:]
+        return [{"id": f"{check['name']}:check:exit{res.returncode}", "kind": "read",
+                 "text": f"check {check['name']} exited {res.returncode} with no ACTION line: {tail}"}]
+    return rows
 
 
 def refresh(root, cfg, only=None, now=None, force=False, runner=run_check):
@@ -282,6 +289,15 @@ def _runs_of(check, cmd):
     return bool(want) and want in cmd
 
 
+DISCARD = re.compile(r"(?:&>|[12]?>)\s*/dev/null")
+
+
+def discarded(cmds, owned):
+    """Names of owned checks a turn ran with their output thrown away (`>/dev/null`): not run."""
+    return [c["name"] for c in owned for cmd, _ in cmds
+            if _runs_of(c, cmd) and DISCARD.search(cmd.split(str(c["command"]).strip(), 1)[1].split("|")[0].split("&&")[0].split(";")[0])]
+
+
 def is_round(cmds, prompt, owned):
     for cmd, _ in cmds:
         if "alerts.py" in cmd or any(_runs_of(c, cmd) for c in owned):
@@ -319,6 +335,10 @@ def check_reply(data, ctx):
         state_text = Path(state_path).read_text(encoding="utf-8", errors="replace") if state_path else ""
     except OSError:
         state_text = ""
+    thrown = discarded(turn[0], owned)
+    if thrown:
+        return (f"Check {', '.join(sorted(set(thrown)))} ran with its output thrown away (>/dev/null), so it has not "
+                "been run: run it again with its output read, and act on or keep each ACTION row it prints.")
     store, now = load_store(root), time.time()
     for c in owned:  # rows the turn's own runs printed are the newest for that check
         printed = [o for cmd, o in turn[0] if _runs_of(c, cmd)]

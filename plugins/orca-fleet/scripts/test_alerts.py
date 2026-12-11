@@ -126,6 +126,27 @@ class Gate(Base):
         self.assertIsNone(self.stop("", output="drift: 0 open rows"))
 
 
+class Refusals(Base):
+    def test_nonzero_exit_without_rows_is_a_row(self):
+        check = dict(CHECK, command="echo 'blocked: see notes (fix X first)'; exit 2")
+        rows = alerts.run_check(check, self.root)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], "drift:check:exit2")
+        self.assertEqual(rows[0]["kind"], "read")
+        self.assertIn("blocked", rows[0]["text"])
+
+    def test_rows_and_clean_exit_pass_through(self):
+        self.assertEqual(alerts.run_check(dict(CHECK, command="exit 0"), self.root), [])
+        rows = alerts.run_check(dict(CHECK, command="printf '%s\\n' 'ACTION drift:P1:s2 stage x'; exit 3"), self.root)
+        self.assertEqual([r["id"] for r in rows], ["drift:P1:s2"])
+
+    def test_output_thrown_away_is_not_run(self):
+        reason = self.stop("", command=CMD + " >/dev/null 2>&1; echo $?", output="3")
+        self.assertIn("thrown away", reason)
+        self.assertIsNone(self.stop("\n".join(f"- {r['id']} sent | to: Lane 7" for r in alerts.parse(DRIFT)) + "\n",
+                                    command=CMD + " | tee /tmp/x"))
+
+
 class Overdue(Base):
     def test_overdue_after_hours_and_named_in_rollup(self):
         self.stop("")  # stores the rows, none acked

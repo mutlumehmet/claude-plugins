@@ -804,7 +804,11 @@ noticed one of them by hand. When the config has `alertChecks`, run `python3 -I
 their rows as `ACTION <id> <kind> <text>`. A row counts as acted on when a row of your state file
 names its id (the send, PR or correction); the alerts Stop check holds your round reply until every
 row you own is acted on or kept, and a row left past its `overdueHours` shows as OVERDUE in the
-Admiral's roll-up.
+Admiral's roll-up. A check that refuses prints every blocker it cannot settle itself as an
+`ACTION <id> read <text>` line, never as advice in brackets (`alerts.py` turns a non-zero exit with
+no ACTION line into such a row). A hold that cites a refusal is valid only when every blocker is
+final (work not yet shipped). A round that runs a check with its output thrown away (`>/dev/null`,
+exit code only) has not run it, and the alerts Stop check holds that reply.
 
 Run the delivery check (see Status answers the person may act on) when the config has
 `deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines
