@@ -24,8 +24,11 @@ Checks, in order (the first that fails blocks the stop):
 10. seats: an Admiral roll-up has, in the roll-up log file and not in the chat, the whole block of a
    fresh, unpiped `successor.py --seats --rollup --log` run and an Order or Reason line for each of
    its ACTION lines (rollup_check.py); admiral only.
+11. alerts: an owner's status or loop reply is held while an ACTION row of a configured check
+   (`alertChecks`) has neither a receipt in its state file nor a `Kept: <id> because <file:line>` line
+   citing a real rule line (alerts.py); every role that owns a check.
 More checks are added to CHECKS; they share the budget. Order: state, offers, waiting list, system
-first, not live, back-links, receipts, local link, freshness Ack, seats.
+first, not live, back-links, receipts, local link, freshness Ack, seats, alerts.
 
 Budget: at most MAX_BLOCKS blocks in a row. Claude Code sets `stop_hook_active` on a stop that
 follows a block; a stop without it starts the count again. When the budget is spent the stop goes
@@ -164,9 +167,15 @@ def check_seats(data, ctx):
     return rollup_check.check_reply(data, ctx)
 
 
+def check_alerts(data, ctx):
+    import alerts
+    return alerts.check_reply(data, ctx)
+
+
 CHECKS = (("state", check_state), ("offers", check_offers), ("waiting list", check_waiting_list),
           ("system first", check_system_first), ("not live", check_not_live), ("back-links", check_backlinks),
-          ("receipts", check_receipts), ("local link", check_local_link), ("freshness Ack", check_freshness), ("seats", check_seats))
+          ("receipts", check_receipts), ("local link", check_local_link), ("freshness Ack", check_freshness), ("seats", check_seats),
+          ("alerts", check_alerts))
 
 
 def run(data):

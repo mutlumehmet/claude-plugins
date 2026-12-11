@@ -784,6 +784,33 @@ with `| checker: <name>`, or the script cannot see it. Your status carries its l
 checkers busy B / idle I`. Why: one checker held fifteen items while two sat idle, and no round
 looked.
 
+**A check script's alert row is an order, not information.** This covers every row a check
+prints under an action heading (or above an "action needed" footer): the scripts above, the delivery
+check, and any check the project runs in its round or loop prompt (a drift or mismatch report, an
+exit-1 list), in a status round and in a nudge round run alone. Each row is either carried out in
+the same round, or kept with a line under `## Kept alert rows` in your state file: `Kept: <id>
+because <rule file:line>`, citing the rule that says to leave it. A rule that already lets a row
+wait counts as that citation: a send held on the person's words (cite the hold), a seat move
+waiting for its quiet point (cite the Seats paragraph, and report it as that paragraph says).
+"Expected", "known" and "as before" are not reasons, and neither is a rule you cannot point to. A
+round that leaves an alert row with neither an action nor a Kept line has something to tell: it
+may not report "nothing changed" or "nothing to tell", and its status carries one line per check
+with the count and the check's name ("drift check: 8 rows not acted on"), inside the six-line limit.
+Why: a check that compared each item's recorded stage with what was actually live printed its
+mismatches every round; an orchestrator logged them twice as "expected, no corrections", though the
+round's own prompt said to send them on, and eight items kept a wrong stage until the person
+noticed one of them by hand. When the config has `alertChecks`, run `python3 -I
+"${CLAUDE_PLUGIN_ROOT}/scripts/alerts.py" run` in the round: it runs the project's checks and prints
+their rows as `ACTION <id> <kind> <text>`. A row counts as acted on when a line of your state file
+names its id and records the action (a `#<n>`, a `to:`, or sent, merged, recorded, corrected, fixed,
+moved, done); a line that calls it expected or known never counts; the alerts Stop check holds your round reply until every
+row you own is acted on or kept, and a row left past its `overdueHours` shows as OVERDUE in the
+Admiral's roll-up. A check that refuses prints every blocker it cannot settle itself as an
+`ACTION <id> read <text>` line, never as advice in brackets (`alerts.py` turns a non-zero exit with
+no ACTION line into such a row). A hold that cites a refusal is valid only when every blocker is
+final (work not yet shipped). A round that runs a check with its output thrown away (`>/dev/null`,
+exit code only) has not run it, and the alerts Stop check holds that reply.
+
 Run the delivery check (see Status answers the person may act on) when the config has
 `deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines
 when the set of held sends changed since your last report or the person asked (see there).
@@ -814,7 +841,7 @@ Starting and closing lanes.
 End the round with the nudge round (below), so no separate nudge cron is needed.
 
 Give the person a status of at most six lines, and only when something changed in your fleet or something waits on
-them; other fleets' news stays out (see Talking to other fleets). A reply to a single message from
+them (an alert row with no action and no Kept line counts as a change, see above); other fleets' news stays out (see Talking to other fleets). A reply to a single message from
 another session is not a status: it is one line when it needs nothing from the person (Rules, "One
 line when another session opened the turn"). Open questions for the person
 (yours and your lanes', from the decision channel) go in that status, one line each, so they are
@@ -864,7 +891,8 @@ checker queue over the cap (`lane_load.py --checkers`, CHECKER UNEVEN), else the
 lists (CHECKER IDLE); with neither, leave it alone. In a project with several fleets the Admiral does
 this for the shared pool, so two sessions never hand out the same item: you do it only for a checker
 that reports to your fleet, and send the Admiral the lines. Never nudge a session that is `waiting` (it is blocked on the
-person). Say nothing to the person unless a lane is blocked.
+person). Say nothing to the person unless a lane is blocked or an alert row is left with no action and
+no Kept line (see the status round); then say it in one count line per check.
 
 ## `sleep` and `wake`
 

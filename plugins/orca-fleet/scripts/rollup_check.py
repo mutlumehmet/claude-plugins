@@ -25,6 +25,8 @@ message, task notification or compaction summary never starts a roll-up by its w
    one ACTION line.
 4. Not in the chat: the reply repeats no line of the block and none of those Order or Reason lines
    (an ask's own "Reason:" line may stand in both).
+5. Overdue alerts named: every row `alerts.py overdue` lists (a check's ACTION row its owner has not
+   acked within the check's overdueHours) has its id in the reply.
 
 Why: on 8 and 9 Dec 2026 the Admiral's roll-ups narrowed the seat command with grep and cut until
 the MOVE suffixes vanished, and four accounts sat past the weekly move line with nobody moved. So
@@ -288,4 +290,23 @@ def check_reply(data, ctx):
     if not reply.strip() or not is_rollup(reply, prompt):
         return None
     logged = [r for r in runs if "--log" in r[0].split()]  # a later placement read is not the roll-up's run
-    return check(reply, (logged or runs)[-1] if runs else None)
+    return check(reply, (logged or runs)[-1] if runs else None) or overdue_reason(reply, data)
+
+
+def overdue_reason(reply, data):
+    """An alert row left unacked past its check's overdueHours (alerts.py) is named in the roll-up."""
+    import alerts
+    import session_record as sr
+    root = sr.project_root(data.get("cwd") or os.getcwd())
+    if not root:
+        return None
+    try:
+        cfg = json.loads((root / sr.CONFIG_NAME).read_text())
+    except (OSError, ValueError):
+        return None
+    missing = [r for r in alerts.overdue(root, cfg) if r[0] not in reply]
+    if not missing:
+        return None
+    listed = "; ".join(f"{rid} (owner {owner}, {hours}h)" for rid, owner, hours, _ in missing[:5])
+    return (f"OVERDUE alert rows missing from the roll-up: {listed}. Run `alerts.py overdue`, name each id with "
+            "its owner in the roll-up, and send the owner the order to act on it or write its Kept line.")
