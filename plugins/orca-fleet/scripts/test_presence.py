@@ -90,7 +90,10 @@ class Presence(unittest.TestCase):
         self.write(typed(90), {"type": "system", "subtype": "scheduled_task_fire", "timestamp": iso(2),
                     "prompt": "/orca-fleet:conduct status"}, {"type": "file-history-snapshot"},
                    {"type": "user", "timestamp": iso(2), "message": {
-                       "content": "<command-message>orca-fleet:conduct</command-message>"}})
+                       "content": "<command-message>orca-fleet:conduct</command-message><command-args>status</command-args>"}})
+        self.assertIn("90 minutes ago", self.ask())
+        self.write(typed(90), {"type": "user", "timestamp": iso(2), "turnOrigin": "scheduled",
+                               "scheduledFireId": "f1", "message": {"content": "check the inbox"}})
         self.assertIn("90 minutes ago", self.ask())
         self.write(typed(90), {"type": "user", "timestamp": iso(2), "origin": {
             "kind": "plugin", "name": "buttons", "asUser": True}, "message": {"content": "Status?"}})
