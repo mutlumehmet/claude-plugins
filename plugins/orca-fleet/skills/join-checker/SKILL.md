@@ -36,7 +36,10 @@ list` gives its address). If the Admiral started you for one fleet only, its lau
 2. Read the handoff note if one was given, then the ledger (`files.ledger`): every row without a
    result is the queue, oldest first. The order picks what you take next, not whether two checks
    run at once: different items are checked in parallel by different checkers, so never wait for
-   another checker's row unless both touch the same record.
+   another checker's row unless both touch the same record. With several checkers, take only the
+   rows no other checker holds (a `| checker: <name>` in the orders or in the output of the config's
+   `checkers.queueCommand`), and hold at most `checkers.maxQueuedPerChecker` (default 2) at a time.
+   Told "<items> move to <checker>, drop them": drop the ones you have not started.
 3. Find the orchestrator with `/orca-peers:peers` and send one line: "<checker name> here at <your
    uds address>: <n> rows open, starting with #<N>, context <n>%."
    If you started from a handoff note, also message the session that wrote it (named in the
@@ -63,7 +66,9 @@ list` gives its address). If the Admiral started you for one fleet only, its lau
    drifted from the design and from what people asked for.
 3. Write the result in the row: `pass`, or `fail: <what was seen>`. Fill **Compared** with the
    screenshot pair (source and live, paths or links) or the measurement, and "Checked by" with your
-   name. Then run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" check`: exit 1 means a
+   name. If an orders file has a `| checker: <your name>` line for it, start that line with DONE, or
+   you still count as holding it. Then run
+   `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/ledger_check.py" check`: exit 1 means a
    pass is missing its Source or Compared, or a pass against a design says neither "matches
    design" nor a "differs:" with its token or decision; fix the row before you report it.
 4. A fail goes to the orchestrator at once: "#<N> fails on staging: <what was seen>".

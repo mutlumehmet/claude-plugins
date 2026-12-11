@@ -770,6 +770,19 @@ to one of the five reasons or start the work; unclaim each ABANDONED CLAIM (`fle
 Each waiting item in your status carries its `waits:` value; an item with none is not waiting, it
 is started or moved.
 
+**Checker load, every round:** run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/lane_load.py" --checkers`
+(exit 1 when something needs action) and act in the same round. `CHECKER UNEVEN`: move the tail it
+names to the idle checkers, one each in turn: message the holder ("<items> move to <checker>, drop
+them") and the new checker, and change the `checker:` name on their order lines. You move the checks
+your fleet handed over; the rest of the shared pool is the Admiral's, so send it the line.
+`CHECKER IDLE`: give each idle checker the next free item; `CHECKER SHORT`: fill the idle checkers
+first, and with none idle start another. In a project
+with several fleets both are the Admiral's, whose roll-up prints the same lines.
+`QUEUE UNREADABLE`: fix `checkers.queueCommand`. A check you hand to a checker goes on an order line
+with `| checker: <name>`, or the script cannot see it. Your status carries its line `QA queue N,
+checkers busy B / idle I`. Why: one checker held fifteen items while two sat idle, and no round
+looked.
+
 Run the delivery check (see Status answers the person may act on) when the config has
 `deliveries`, and open the status round report you give with its `Held sends:` and `held:` lines.
 
@@ -842,8 +855,12 @@ nudge cron sends it, in a config that still sets `crons.nudge`). For each lane t
 orders), send: "Nudge from <your name>: carry on with <its next item>, or tell me what blocks
 you." A lane over its cap (`maxQueuedBuildsPerLane`, see `lane_load.py`) is not told to carry on
 with the next: move its extra builds to a new or idle lane instead, and nudge it on its current
-one. Never nudge a session that is `waiting` (it is blocked on the person) or a checker with an
-empty queue. Say nothing to the person unless a lane is blocked.
+one. An idle checker with an empty queue gets work, not a nudge to carry on: the tail of the longest
+checker queue over the cap (`lane_load.py --checkers`, CHECKER UNEVEN), else the next free item it
+lists (CHECKER IDLE); with neither, leave it alone. In a project with several fleets the Admiral does
+this for the shared pool, so two sessions never hand out the same item: you do it only for a checker
+that reports to your fleet, and send the Admiral the lines. Never nudge a session that is `waiting` (it is blocked on the
+person). Say nothing to the person unless a lane is blocked.
 
 ## `sleep` and `wake`
 

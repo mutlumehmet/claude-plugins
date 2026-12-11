@@ -14,3 +14,7 @@ MERGED, DROPPED, CLOSED or MOVED is left out):
 `waits:` is one of: `overlap with <branch>`, `single-writer: <name>` (merge-lock, fixture <record>,
 production <step>, or a config `singleWriter` name), `hold: <rule>`, `budget`, `seat`. A lane holds
 at most `maxQueuedBuildsPerLane` (default 1) queued builds behind its current one.
+
+Checks handed to a checker, one line each (`lane_load.py --checkers` counts them; start the line with
+DONE when the check has a result, and change the name when the check moves):
+- <item id> <what to check> | checker: <Checker X>

@@ -283,9 +283,18 @@ questions and re-asked asks always need them, so those stay in the chat; the mov
   number and they build in parallel; merges go in claimed-number order (conduct, The five wait
   reasons). Its ABANDONED CLAIM lines are yours to free when the claimant's fleet is closed
   (`fleets.py unclaim <kind> <number> --by "<your name>"`).
-- **Checker pool:** count ledger rows without a result. More than about five per live checker, or a
-  row waiting over an hour: start another checker (no upper limit; the person says when the machine
-  slows): `successor.py --name "Checker <next letter> · <label>" --reports-to admiral --prompt
+- **Checker pool:** run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/lane_load.py" --checkers` and act
+  on every line in this same round. `CHECKER UNEVEN`: split it now, giving the tail items it names to
+  the idle checkers, one each in turn: message the holder ("<items> move to <checker>, drop them")
+  and the new checker, and change the `checker:` name on their order lines. `CHECKER IDLE`: give each idle checker
+  the next free item. `CHECKER SHORT`, or a check waiting over an hour: give the idle checkers work
+  first, and with none idle start another. `QUEUE UNREADABLE`: fix the command
+  (`checkers.queueCommand`) or count by hand this round. A check you hand to a checker goes on an order line with
+  `| checker: <name>`, or the script cannot see it. Put its `QA queue N, checkers busy B / idle I`
+  line in the roll-up. Ledger rows without a result that the command does not print are work too: add
+  them to N, and give them out the same way.
+  Why: an average per checker passed while one checker held fifteen items and two sat idle.
+  Starting one (no upper limit; the person says when the machine slows): `successor.py --name "Checker <next letter> · <label>" --reports-to admiral --prompt
   "/orca-fleet:join-checker <brief>"` (checkers keep no state file). A queue empty for two rounds: close extra checkers down to
   `checkers.min` (message "Close now", wait for `parked`, then `fleets.py close`).
 - **Budgets:** CI minutes or spend, account limits (`/orca-quota` if installed). Close to a limit:

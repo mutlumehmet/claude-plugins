@@ -22,7 +22,7 @@ Filled from `fleets.py list`, every fleet (asleep and closed ones too) and lanes
 ## Shared
 - Merge lock: <free, or held by whom for which PR>.
 - Claims in flight: <migration 0198 by Lane 38 (v1)>.
-- Checker pool: <Checker A #17 · demo checks, uds:..., queue n rows>.
+- Checker pool: <Checker A #17 · demo checks, uds:..., queue n rows>; last `lane_load.py --checkers`: <its QA queue line>.
 - Budgets: <CI spend, account limits>.
 
 ## Waiting on the person's yes in this window
