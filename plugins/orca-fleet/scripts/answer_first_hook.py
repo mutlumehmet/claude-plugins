@@ -130,14 +130,58 @@ def classify(d):
 _TYPED_COMMAND = ("<command-", "<bash-", "<local-command-")
 
 
+_CMD_NAME = re.compile(r"<command-(?:name|message)>\s*/?([^<\s]+)")
+FIRE_LOOKBACK = 2000
+
+
+def _command_name(text):
+    m = _CMD_NAME.search(text or "")
+    return m.group(1).lstrip("/").lower() if m else None
+
+
+def _run_key(text):
+    """What a scheduled task's prompt and the entry it typed share: the command name for a slash
+    command, else the whole text, whitespace folded."""
+    text = (text or "").strip()
+    name = _command_name(text)
+    if name:
+        return "cmd:" + name
+    if text.startswith("/"):
+        return "cmd:" + text.split()[0].lstrip("/").lower()
+    return "txt:" + " ".join(text.split()).lower() if text else None
+
+
+def _fired_by_schedule(entries, i, key):
+    """True when a scheduled_task_fire whose prompt is this run comes before entries[i] with no other
+    entry of the same run in between. The fire and the entry it types are often apart: bookkeeping
+    lines sit between them, and a fire that lands while the session is busy waits for the turn (or
+    a peer's turn) to end first."""
+    for j in range(i - 1, max(-1, i - 1 - FIRE_LOOKBACK), -1):
+        prev = entries[j]
+        if not isinstance(prev, dict):
+            continue
+        if prev.get("type") == "system" and prev.get("subtype") == "scheduled_task_fire":
+            if _run_key(str(prev.get("prompt") or "")) == key:
+                return True
+        elif prev.get("type") == "user" and not prev.get("isMeta"):
+            if _run_key(_clean(_text_of((prev.get("message") or {}).get("content")))) == key:
+                return False  # that earlier run already used any fire before it
+    return False
+
+
 def is_person_input(entries, i):
     """True when entries[i] is the person's own input in this window: what classify() calls
     "person" (typed, queued, a box answer), a slash or ! command they typed, or a button press a
     plugin submits on their behalf (origin kind plugin with asUser). A slash command that a
-    scheduled task fired (the entry right after a system scheduled_task_fire) is not theirs."""
+    scheduled task fired, or a plain prompt one typed (a scheduled_task_fire with that prompt, not
+    yet used by an earlier run of it), is not theirs."""
     d = entries[i]
     kind, _ = classify(d)
     if kind == "person":
+        if isinstance(d, dict) and d.get("type") == "user" and not d.get("toolUseResult"):
+            key = _run_key(_clean(_text_of((d.get("message") or {}).get("content"))))
+            if key and _fired_by_schedule(entries, i, key):
+                return False  # a scheduled task's plain prompt, not the person's words
         return True
     if kind != "start" or not isinstance(d, dict) or d.get("type") != "user" or d.get("isMeta"):
         return False
@@ -148,11 +192,8 @@ def is_person_input(entries, i):
         return False
     if not _clean(_text_of((d.get("message") or {}).get("content"))).startswith(_TYPED_COMMAND):
         return False
-    for j in range(i - 1, -1, -1):  # the entry before it, ignoring unreadable or empty ones
-        prev = entries[j]
-        if isinstance(prev, dict) and prev.get("type"):
-            return not (prev.get("type") == "system" and prev.get("subtype") == "scheduled_task_fire")
-    return True
+    key = _run_key(_clean(_text_of((d.get("message") or {}).get("content"))))
+    return not (key and _fired_by_schedule(entries, i, key))
 
 
 def visible_chars(d):

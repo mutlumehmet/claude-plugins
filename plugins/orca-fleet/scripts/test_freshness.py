@@ -308,10 +308,50 @@ class QuietAck(Base):
     def test_cron_fired_command_is_not_the_person(self):
         cron = self.transcript(
             {"type": "system", "subtype": "turn_duration"},
-            {"type": "system", "subtype": "scheduled_task_fire"},
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
             {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message>"}},
             self.said("Status round done."))
         self.assertFalse(fr.opened_by_person(cron))
+        for between in ({"type": "file-history-snapshot"}, {"type": "system", "subtype": "informational"},
+                        {"type": "bridge-session"}):
+            real = self.transcript(
+                {"type": "system", "subtype": "turn_duration"},
+                {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+                {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+                between,
+                {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message>"}},
+                {"type": "user", "message": {"content": [{"type": "text", "text": "skill text"}]}, "isMeta": True})
+            self.assertFalse(fr.opened_by_person(real), between)
+        queued = self.transcript(  # the fire lands mid-turn; a peer turn runs first, then the cron's
+            self.said("working"),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            {"type": "user", "origin": {"kind": "peer"}, "isMeta": True, "message": {"content": "hi"}},
+            self.said("ok"),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "last-prompt"}, {"type": "custom-title"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message>"}})
+        self.assertFalse(fr.opened_by_person(queued))
+        plain = self.transcript(
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "check the  inbox"},
+            {"type": "file-history-snapshot"},
+            {"type": "user", "message": {"content": "check the inbox"}})
+        self.assertFalse(fr.opened_by_person(plain))
+        typed_after = self.transcript(
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            self.said("Status round done."),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "file-history-snapshot"},
+            {"type": "user", "message": {"content": "<command-name>/context</command-name>"}})
+        self.assertTrue(fr.opened_by_person(typed_after))
+        same_command_later = self.transcript(
+            {"type": "system", "subtype": "scheduled_task_fire", "prompt": "/orca-fleet:conduct status"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message>"}},
+            self.said("Status round done."),
+            {"type": "system", "subtype": "turn_duration"},
+            {"type": "user", "message": {"content": "<command-message>orca-fleet:conduct</command-message>"}})
+        self.assertTrue(fr.opened_by_person(same_command_later))
 
     def test_button_pressed_for_the_person_counts(self):
         button = self.transcript(
