@@ -321,7 +321,7 @@ a compaction or a handover. If it does not exist yet:
 - **Every offer leaves a row.** An offer in your reply ("Reply yes to X", "Say go and I'll Y")
   opens with its goal and reason (Questions for the person, step 7), and is acted on in the same
   turn, or written before the reply ends as a row under Waiting on their yes
-  holding its bold yes phrase word for word ("Reply **yes to the tag panel** and ..."; with no bold
+  holding its bold yes phrase, in bold, word for word ("Reply **yes to the tag panel** and ..."; with no bold
   phrase, the offer's words) and a key (`resumes:` or `to:`). Repeating a saved offer in other words
   needs no new row while the bold phrase stays the same; give a new offer a new phrase. Writing the row is the fix; deleting the
   offer from the reply is not. A Stop check (`scripts/stop_checks.py`) blocks a reply with an

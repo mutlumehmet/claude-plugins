@@ -16,9 +16,9 @@ end of the sentence.
 
 When an offer is recorded: a row under a "Waiting on" heading of the state file (open or DONE)
 carries a key and matches the offer. An offer whose yes phrase is bold ("Reply **yes to the tag
-panel** and ...") matches a row that holds that phrase, word for word in one `|` field (case,
-markdown and punctuation ignored), plus every #id, PR number or item id in the rest of its
-sentence: so a reworded repeat of a saved offer passes, and a new phrase does not. An offer with no
+panel** and ...") matches a row that holds that whole phrase, word for word, as a bold or quoted
+span or at the end of a `|` field (case, markdown and punctuation ignored), plus every #id, PR or
+lane number or item id in its sentence (other numbers, like "60 minutes", do not count): so a reworded repeat of a saved offer passes, and a new phrase does not. An offer with no
 such phrase (no bold, or under PHRASE_WORDS significant words after the reply word, like "**yes**"
 or "**yes to merge**", too general to name one offer) matches a row that holds the first KEY_WORDS
 significant words of its action and every number in it.
@@ -52,7 +52,12 @@ KEY = re.compile(r"(?im)(?:^[\s*-]*|[|(]\s*)\**(?:resumes|to|owner)\**\s*:")  # 
 ROW_START = re.compile(r"^\s*[-*]\s")
 KEY_WORDS = 4
 PHRASE_WORDS = 2  # significant words a bold yes phrase needs after its reply word
-ID = re.compile(r"#\d+|\bPR\s*#?\d+|\b[A-Z]+\d*-\d+|\b[A-Z]\d+\b")
+# An id: #12, pull/12, "PRs 12 and 13", "lane 12", AB-12 or P12 (two digits up, so M4 or UTF-8 is none).
+NAMED = re.compile(r"(?i)(?:PR|lane|issue|ticket|item)s?\s")
+ID = re.compile(r"#\d+|\bpull/\d+|\b(?i:PR|lane|issue|ticket|item)(?i:s)?\s+#?\d+(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)#?\d+)*"
+                r"|\b[A-Z]+\d*-\d{2,}\b|\b[A-Z]\d{2,}\b")
+SPAN = re.compile(r"\*\*(.+?)\*\*|\"([^\"\n]+)\"|\u201c([^\u201d\n]+)\u201d|(?<!\w)'([^'\n]+)'(?!\w)", re.S)
+FIELD_END = re.compile(r"(?i)\||\s\((?=\**(?:resumes|to|owner)\**\s*:)|\n(?=\s*\**(?:resumes|to|owner)\**\s*:)")
 FILLER = {"the", "a", "an", "to", "and", "i", "me", "my", "your", "you", "it", "this", "that", "these",
           "those", "of", "for", "on", "in", "now", "then", "will", "please", "so", "both", "with", "or", "ll", "d", "ve", "s", "re", "m"}
 WORD = re.compile(r"#?[a-z0-9]+")
@@ -100,7 +105,7 @@ def find_offers(reply):
             out.append({"word": m.group("word").lower(), "action": action, "key": key,
                         "numbers": {w for w in ws if NUMBER.search(w)}, "text": m.group(0).strip(),
                         "phrase": yes_phrase(text, m.start("word")),
-                        "ids": {t for i in ID.findall(action) for t in tokens(i) if NUMBER.search(t)}})
+                        "ids": ids_in(action)})
     return out
 
 
@@ -124,11 +129,23 @@ def waiting_rows(state_text):
     return _rows(state_text, True)
 
 
+def ids_in(text):
+    """The ids a text names: "#12", "PR 12" and "lane 12" read as "#12", "pull/12" too; "AB-12" as itself."""
+    out = set()
+    for m in ID.finditer(text or ""):
+        run = m.group(0)
+        out |= {run.lower()} if run[0].isupper() and not NAMED.match(run) else {"#" + n for n in re.findall(r"\d+", run)}
+    return out
+
+
 def holds_phrase(offer, row):
-    """The row holds the offer's bold yes phrase inside one `|` field, and the offer's ids anywhere."""
-    want = " " + " ".join(offer["phrase"]) + " "
-    return (any(want in " " + " ".join(tokens(field)) + " " for field in row.split("|"))
-            and offer["ids"] <= set(tokens(row)))
+    """The row holds the offer's bold yes phrase whole, and every id in the offer's sentence. Whole: a
+    bold span, a quoted span or the end of a field, so a longer phrase in the row ("yes to run the
+    release dry run") never records a shorter new one ("yes to run the release")."""
+    want = offer["phrase"]
+    whole = any(tokens(next(g for g in m.groups() if g)) == want for m in SPAN.finditer(row))
+    at_end = any((" " + " ".join(tokens(f))).endswith(" " + " ".join(want)) for f in FIELD_END.split(row))
+    return (whole or at_end) and offer["ids"] <= ids_in(row)
 
 
 def holds_words(offer, row):

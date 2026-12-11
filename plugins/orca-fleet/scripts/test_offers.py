@@ -61,7 +61,7 @@ class Find(unittest.TestCase):
         self.assertEqual(len(offers.find_offers('Reply "yes" to build the panel.')), 1)
         self.assertEqual(len(offers.find_offers("Reply yes if you want it added to the guide.")), 1)
         self.assertEqual(len(offers.find_offers("Reply yes for the lane to undo the rename.")), 1)
-        st = ("## Waiting on their yes\n* yes to all four recommendations (resumes: recs)\n"
+        st = ("## Waiting on their yes\n* yes to all four (resumes: recs)\n"
               "- build the tag panel now\n  **owner:** lane 3\n")
         self.assertEqual(offers.unrecorded("Reply **yes to all four**, or say which to change.", st), [])
         self.assertEqual(offers.unrecorded("Reply yes to build the tag panel now.", st), [])
@@ -87,6 +87,27 @@ class Find(unittest.TestCase):
             self.assertEqual(len(offers.unrecorded(reply, st)), 1, reply)
         both = "Reply **yes to the release merge hold** to start. Reply **yes to the seat tidy up** and I close them."
         self.assertEqual([o["phrase"][3] for o in offers.unrecorded(both, st)], ["seat"])
+
+    def test_a_longer_saved_phrase_does_not_cover_a_shorter_new_one(self):
+        for saved, new in (("run the release dry run", "run the release"), ("the release merge hold", "the release merge"),
+                           ("delete the test rows report", "delete the test rows")):
+            for row in (f"- **yes to {saved}** | resumes: h", f"- DONE yes to {saved} | resumes: h",
+                        f"- Reply yes to {saved} and I start. | resumes: h", f"- yes to {new}\n  {saved} | resumes: h"):
+                self.assertEqual(len(offers.unrecorded(f"Reply **yes to {new}** and I do it.",
+                                                       "## Waiting on their yes\n" + row + "\n")), 1, (row, new))
+
+    def test_a_phrase_counts_bold_quoted_or_ending_a_field(self):
+        for row in ("Reply **yes to the\n  tag panel** and I start | resumes: x", "DONE their 'yes to the tag panel' | resumes: x",
+                    'DONE "Yes to the tag panel" at 10:00 | resumes: x', "Reply yes to the tag panel. | resumes: x",
+                    "yes to the tag panel\n  **owner:** lane 3"):
+            self.assertEqual(offers.unrecorded("Reply **yes to the tag panel** when ready.", f"## Waiting on their yes\n- {row}\n"), [], row)
+
+    def test_ids_are_whole_ids(self):
+        st = "## Waiting on their yes\n- **yes to merge when green** PR 31 | lane 733 | AB-31 | asked 10 Dec 12:05, 44 | resumes: h\n"
+        for tail in ("merge #12", "merge PR #12", "merge PRs 31 and 44", "close lanes 733 and 764", "fix AB-12", "merge PR 733 and #44"):
+            self.assertEqual(len(offers.unrecorded(f"Reply **yes to merge when green** and I {tail}.", st)), 1, tail)
+        for tail in ("merge #31", "merge PR 31 within 60 minutes", "wait for lane 733", "fix AB-31", "check the M4 on UTF-8"):
+            self.assertEqual(offers.unrecorded(f"Reply **yes to merge when green** and I {tail}.", st), [], tail)
 
     def test_bold_phrase_row_needs_a_key_a_waiting_heading_and_one_field(self):
         reply = "Reply **yes to the release merge hold** and I start it."
