@@ -87,7 +87,8 @@ class Presence(unittest.TestCase):
         self.assertIsNone(self.ask())
 
     def test_cron_fired_command_is_not_presence_but_a_button_is(self):
-        self.write(typed(90), {"type": "system", "subtype": "scheduled_task_fire", "timestamp": iso(2)},
+        self.write(typed(90), {"type": "system", "subtype": "scheduled_task_fire", "timestamp": iso(2),
+                    "prompt": "/orca-fleet:conduct status"}, {"type": "file-history-snapshot"},
                    {"type": "user", "timestamp": iso(2), "message": {
                        "content": "<command-message>orca-fleet:conduct</command-message>"}})
         self.assertIn("90 minutes ago", self.ask())
