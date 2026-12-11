@@ -53,8 +53,10 @@ read that file now and follow it. The plugin never decides merge rights.
 If an orders, ledger or open-items path in the config does not exist, create it from the template
 of the same name.
 
-**`maxQueuedBuildsPerLane`** (optional, top level or per fleet, default 1): how many builds may
-queue behind a lane's current build (see Parallel by default). **`singleWriter`** (optional, top
+**`maxQueuedBuildsPerLane`** (optional, top level or per fleet, default 0): how many builds may
+queue behind a lane's current build (see Parallel by default). Above 0 the project has chosen to
+queue, and the queue gate lets such orders through. **`queueGate`** (optional, default on): `false`
+switches the queue gate off for the project. **`singleWriter`** (optional, top
 level or per fleet): a list of `{"name": "<resource>", "why": "<one line>"}` for resources only one
 stream may use at a time in this project (a local database stack, a deploy step, a file with one
 owner lane). Their names are the project's allowed `waits: single-writer: <name>` values; the
@@ -276,10 +278,23 @@ sequencing", after work had queued behind busy lanes with no reason written anyw
    numbers, with its five parts (Questions for the person, step 8). Starting a lane
    stays your own decision (below).
 
-**One queued build per lane** (config `maxQueuedBuildsPerLane`, default 1). The backlog stays per
-fleet, in the orders file; a lane holds its current build plus at most the cap queued behind it.
-Over the cap, the next build goes to a new or idle lane in the same turn. Why: a build queued three
-deep behind one lane waits for nothing but that lane.
+**No queued build behind a busy lane** (config `maxQueuedBuildsPerLane`, default 0). The backlog stays
+per fleet, in the orders file; a busy lane holds its current build and nothing queued behind it,
+unless the order names an allowed reason to wait (the list above). The next build goes to a new or
+idle lane in the same turn. Why: a build queued behind one lane waits for nothing but that lane; the
+default was 1 until 12 Dec 2026, and that one allowed build was exactly the order that sat behind a
+busy lane while the person waited.
+
+**The queue gate enforces it at the send** (`scripts/queue_gate.py`, PreToolUse hook on SendMessage).
+An order from you or the Admiral to a lane (a message naming an item id that is not in the lane's
+open `## Work in flight` rows) is refused while the lane is busy (peers shows `busy`, or it has a
+started row for another item), unless the message carries `waits: <reason>` from the list above.
+Free text ("lane is busy", "kept serial") is not a reason. The way through is the rule itself: start
+a new lane, or send to an idle one, and tell the person which lane took it. A correction to the
+lane's own item, a message with no item id, and a message whose first line starts with `FYI:` pass.
+Check a draft with `queue_gate.py --check --to <address> --message-file <file>`. Why: the rule
+above was rewritten three times and still failed nine times between 3 Nov and 11 Dec 2026, because
+nothing ran at the moment of the send.
 
 **Started means a receipt.** Every lane branch carries its item id (`<prefix>/<item id>-<slug>`,
 join-lane). A lane reports a build started only with a receipt: a pushed branch and sha, or for
@@ -884,7 +899,7 @@ a compaction or a handover. If it does not exist yet:
 Runs at the end of every status round, and alone when the person types `conduct nudge` (or a
 nudge cron sends it, in a config that still sets `crons.nudge`). For each lane that peers shows `idle` with work left in its queue (from its last report or the
 orders), send: "Nudge from <your name>: carry on with <its next item>, or tell me what blocks
-you." A lane over its cap (`maxQueuedBuildsPerLane`, see `lane_load.py`) is not told to carry on
+you." A lane over its cap (`maxQueuedBuildsPerLane`, default 0, see `lane_load.py`) is not told to carry on
 with the next: move its extra builds to a new or idle lane instead, and nudge it on its current
 one. An idle checker with an empty queue gets work, not a nudge to carry on: the tail of the longest
 checker queue over the cap (`lane_load.py --checkers`, CHECKER UNEVEN), else the next free item it

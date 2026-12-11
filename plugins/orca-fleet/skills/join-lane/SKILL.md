@@ -186,7 +186,7 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   without one: ask your reporter for it, or write your best list on the order and say so in your
   next report. When the work turns out to touch more, add the paths and tell your reporter.
 - **Over cap:** you hold your current build and at most the project's `maxQueuedBuildsPerLane`
-  (default 1) queued behind it. An order that would take you past it gets one answer: "over cap,
+  (default 0) queued behind it, besides orders that carry an allowed `waits:` reason. An order that would take you past it gets one answer: "over cap,
   ask my orchestrator". Never queue it quietly.
 - **Close your claims:** when a PR that carries a claimed number (a migration) merges, or you drop
   the item, run `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" unclaim <kind> <number> --by

@@ -67,10 +67,30 @@ class LaneLoad(unittest.TestCase):
         git = FakeGit([(SHA_A, "lane/IT-13-a")])
         lines, action = run(root, cfg, git)
         self.assertTrue(action)
+        self.assertIn("OVER CAP Lane 38: 2 queued (cap 0): IT-14, IT-15", "\n".join(lines))
+        cfg["maxQueuedBuildsPerLane"] = 1
+        lines, action = run(root, cfg, git)
         self.assertIn("OVER CAP Lane 38: 2 queued (cap 1): IT-14, IT-15", "\n".join(lines))
         cfg["maxQueuedBuildsPerLane"] = 2
         lines, action = run(root, cfg, git)
         self.assertFalse(action, lines)
+
+    def test_default_cap_zero_counts_only_undecided_orders(self):
+        # nothing started: the first order is the lane's next build, not a queued one
+        root, cfg = project("- IT-16 a | lane: Lane 39 | files: app/a.ts\n")
+        self.assertFalse(run(root, cfg, FakeGit())[1])
+        # a busy lane: an order with an allowed reason to wait is decided, one without is over the cap
+        root, cfg = project("- IT-13 a | lane: Lane 38 | files: app/a.ts\n"
+                            "- IT-14 b | lane: Lane 38 | files: app/b.ts | waits: budget\n",
+                            {"Lane 38": ["IT-13 started 10:00, branch lane/IT-13-a " + SHA_A[:9]]})
+        git = FakeGit([(SHA_A, "lane/IT-13-a")])
+        lines, action = run(root, cfg, git)
+        self.assertFalse(action, lines)
+        root, cfg = project("- IT-13 a | lane: Lane 38 | files: app/a.ts\n"
+                            "- IT-14 b | lane: Lane 38 | files: app/b.ts | waits: lane is busy\n",
+                            {"Lane 38": ["IT-13 started 10:00, branch lane/IT-13-a " + SHA_A[:9]]})
+        lines, action = run(root, cfg, git)
+        self.assertIn("OVER CAP Lane 38: 1 queued (cap 0): IT-14", "\n".join(lines))
 
     def test_started_without_receipt(self):
         root, cfg = project("- IT-20 x | lane: Lane 40 | files: app/x.ts\n",

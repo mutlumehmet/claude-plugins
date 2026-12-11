@@ -23,7 +23,8 @@ Reads (all paths from `.claude/orca-strator.json`; the project is found as fleet
     `git ls-tree -r --name-only <base>` for merged claims. No network writes by default: `--fetch`
     runs one `git fetch --quiet origin` first.
 
-Config keys: `maxQueuedBuildsPerLane` (top level or per fleet, default 1), `singleWriter` (a list of
+Config keys: `maxQueuedBuildsPerLane` (top level or per fleet, default 0: a busy lane takes no
+queued build; queue_gate.py refuses such an order at the send), `singleWriter` (a list of
 {name, why}, top level or per fleet).
 
 Output, per fleet:
@@ -265,7 +266,7 @@ def same_lane(a, b):
 
 def fleet_list(cfg, only=None):
     """[(fleet id, orders path, cap, single-writer names)]."""
-    top_cap = cfg.get("maxQueuedBuildsPerLane", 1)
+    top_cap = cfg.get("maxQueuedBuildsPerLane", 0)
     top_writers = writer_names(cfg.get("singleWriter"))
     top_orders = (cfg.get("files") or {}).get("orders")
     out = []
@@ -276,7 +277,7 @@ def fleet_list(cfg, only=None):
         f = f or {}
         orders = (f.get("files") or {}).get("orders") or top_orders
         cap = f.get("maxQueuedBuildsPerLane", top_cap)
-        out.append((fid, orders, int(cap if isinstance(cap, int) and cap >= 0 else 1),
+        out.append((fid, orders, int(cap if isinstance(cap, int) and cap >= 0 else 0),
                     top_writers | writer_names(f.get("singleWriter"))))
     return out
 
@@ -375,9 +376,14 @@ def analyse(cfg, root, git, claims=None, now=None, only=None, base_branch="main"
             rows = next((r for n, r in states.items() if same_lane(n, lane)), [])
             started = [r for r in rows if STARTED.search(r)]
             in_flight = {item_of(fields(r)[0]) for r in started}
-            queued = [o["item"] for o in orders if o["lane"] and same_lane(o["lane"], lane) and o["item"] not in in_flight]
-            if len(queued) > cap:
-                lines.append(f"  OVER CAP {lane}: {len(queued)} queued (cap {cap}): {', '.join(queued)}")
+            mine = [o for o in orders if o["lane"] and same_lane(o["lane"], lane) and o["item"] not in in_flight]
+            # An order that names why it waits (an allowed `waits:` or `stack on`) is decided, not queued;
+            # on a lane with nothing started, the first order is its next build, not a queued one.
+            undecided = [o for o in mine if not o["stack"] and not (o["waits"] and wait_allowed(o["waits"], writers))]
+            counted = undecided if started else undecided[1:]
+            queued = [o["item"] for o in mine]
+            if len(counted) > cap:
+                lines.append(f"  OVER CAP {lane}: {len(counted)} queued (cap {cap}): {', '.join(o['item'] for o in counted)}")
                 action = True
             elif queued:
                 lines.append(f"  queued {lane}: {', '.join(queued)}")
