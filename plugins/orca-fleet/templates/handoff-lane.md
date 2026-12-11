@@ -30,6 +30,6 @@ Each item keeps its `files:` line and any `waits:` reason, copied as written on 
 <whoever this lane reports to, the person, CI>
 
 A yes this lane asked the person for and did not get, or a drafted message not sent: one line each,
-with the exact yes sentence (opening with its goal and reason, so the successor can ask again
+with the exact yes sentence (with its five parts, so the successor can ask again
 with them), what is held behind it (draft text or file path), channel and recipient,
 and its open-items id.
