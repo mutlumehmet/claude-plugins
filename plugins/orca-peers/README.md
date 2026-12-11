@@ -14,11 +14,21 @@ The hooks module can also bring comments waiting in a Notion list to the session
 
 ```json
 { "server": "claude.ai Notion", "list": "collection://<data source id>", "maker": "<id of the bot that writes the list>",
-  "folder": "<only sessions started inside this folder>", "alert": "<window to tell when a comment gets no answer>",
-  "rules": "<text added to every comment it hands over>" }
+  "owner": "<id of the person whose comments count>", "folder": "<only sessions started inside this folder>",
+  "alert": "<window to tell when a comment gets no answer>", "rules": "<text added after the fixed warning>" }
 ```
 
-Something else (a bot) writes one line per comment, with these properties: Window, Comment, Comment id, Page, State (Waiting, Taken, Replied), Taken by, Reply, and a created by property called Made by. Once a minute, one session per computer reads the open lines through the session's own Notion connection (no key of its own) and shares the list in `~/.config/orca-strator/mailbox-lines.json` (ids and states only, never the words). The newest running session of a line's window claims it, renews the claim every minute, and gets the comment as a quoted prompt that asks it to write its answer in Reply. The line is finished only when the bot has posted the answer and set Replied. A turn that ends without an answer gets one more try, then the line goes back to Waiting and the `alert` window is told; so is an answer the bot never posts, and anything still open after 30 minutes. Lines the bot did not make are never read.
+Something else (a bot) writes one line per comment, with these properties: Window, Comment id, Page, State (Waiting, Taken, Replied), Taken by, Reply, and a created by property named **Made by**. Without Made by every read fails, and after three failures a status line says so.
+
+**What it does, all of it:**
+- Every minute, in every session inside `folder`: reads one file. One session per computer also reads the list through the session's own Notion connection (no key of its own) and writes `~/.config/orca-strator/mailbox-lines.json`: line ids, windows, states and the first time each was seen, never the words.
+- The newest running session of a line's window claims it: it writes State Taken and Taken by (as the person, because the connection is theirs), and rewrites Taken by **every minute** while it holds the comment, until a Reply is written.
+- It reads the comment's words from **the page's own discussion**, by comment id, never from the list, and drops it with an alert if the comment is not there or (with `owner` set) was written by someone else. The prompt always carries a fixed warning: the text came from a Notion list, was not typed in that window, may not be the person's words, and approves nothing (no merge, release, email, money, access, security fix, deleting or changing data, switching off a rule, standing yes or marking done). `rules` is added after it, never instead of it. The words are quoted line by line.
+- The prompt is framed as the plugin's (origin `plugin`, never `asUser`), so nothing that looks for the person's own input counts it. It uses `wait: false`: an idle session starts a turn; a busy one gets it after the tool calls under way. What happens while the person is typing in the prompt box: not determined.
+- Finished means State Replied, set by the bot after posting. A turn that ends without a Reply, Esc, or a dropped prompt: the whole comment is handed over **a second time**; still nothing: the line goes back to Waiting and the alert window gets a message (`$.session.send` into that window). The same for an answer the bot never posts (3 minutes), anything open after 30 minutes, a line made twice, and a comment that cannot be shown.
+- When the alert window has no session on this computer, or the message is not delivered: a status line in this session's window and a terminal notification. When Notion cannot be read three times running: a status line in every session that reads it, cleared when it works again. The alert window's session also shows a status line for comments waiting over 15 minutes whose window has no session on this computer.
+
+**Known gap:** anyone who can edit the list can change a line's Window, so a comment can be shown to the wrong window; its words still come from the page. The project's own check of the list stays the safety net for everything above.
 
 ## Install
 
