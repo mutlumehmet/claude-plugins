@@ -45,14 +45,14 @@ export function quote(text) {
 /** The connector takes a created-by filter only with the kind in front: bot://<id> (seen live 11 Dec 2026; a bare id is refused). */
 export const makerValue = (maker) => 'bot://' + String(maker ?? '').replace(/^((bot|user):\/\/)+/, '')
 
-/** A window name as the relay writes it (Admiral, Orchestrator <fleet>, Lane [<fleet> ]<n>), short; anything else is null.
- *  Anyone who can edit the list can change Window, so only this shape ever enters a prompt or a status line. */
 /** A Notion page link as the relay writes it; anything else (the cell is editable) is never shown or sent. */
 export function pageLink(v) {
   const t = String(v ?? '').trim()
   return t.length <= 300 && /^https:\/\/(app\.notion\.com|www\.notion\.so)\/[A-Za-z0-9\/_-]+(\?[A-Za-z0-9=&%._-]*)?$/.test(t) ? t : '(not a Notion page link)'
 }
 
+/** A window name as the relay writes it (Admiral, Orchestrator <fleet>, Lane [<fleet> ]<n>), short; anything else is null.
+ *  Anyone who can edit the list can change Window, so only this shape ever enters a prompt or a status line. */
 export function windowName(v) {
   const t = String(v ?? '').trim()
   return t.length <= 60 && /^(Admiral|Orchestrator [a-z][a-z0-9-]{0,30}|Lane (?:[a-z][a-z0-9-]{0,30} )?\d{1,4})$/i.test(t) ? t : null
