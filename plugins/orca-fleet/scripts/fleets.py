@@ -24,10 +24,14 @@ Usage:
                                                      every item under the note's "Where the work is" headings
                                                      (--no-work-items when the note lists none)
   fleets.py parked [--fleet <id>] [--json]           only the parked lanes
-  fleets.py lock take --by "<name>" [--fleet <id>] [--pr <N>] [--ttl <minutes, default 45>]
-  fleets.py lock release --by "<name>"
-  fleets.py lock show
-  fleets.py lock break --by "<name>"                 the Admiral only: drop someone else's lock
+  fleets.py lock take --by "<name>" [--fleet <id>] [--pr <N>] [--ttl <minutes, default 45>] [--repo <o/r>]
+  fleets.py lock take --job <name> --by "<name>" [--ttl <minutes>]   a lock owned by a job (no session)
+  fleets.py lock release --by "<name>" [--job <name>]
+  fleets.py lock show                                line 1 as always; line 2: "Job: x. Repo: o/r." when set
+  fleets.py lock break --by "<name>"                 the Admiral only: drop someone else's lock (never a live job lock)
+  fleets.py lock pass --pr <N> --words "<the person's exact words>" --by "<name>" [--repo <o/r>]
+                                                     one merge of one PR through a held lock, logged in passes.log
+  fleets.py lock passes                              open, used and expired passes
   fleets.py claim <resource> <value> --by "<name>" [--fleet <id>]
   fleets.py next <resource> --floor <n> --by "<name>" [--fleet <id>] [--width 4]
   fleets.py claims [<resource>] [--json] [--all]       open claims (--all: released ones too)
@@ -43,6 +47,12 @@ in a worktree of another repo still uses its project's lock), else the current f
 
 Never pipe `lock take` before `&&` (`lock take ... | tail -1 && merge`): the pipe hides the exit
 code and the merge runs without the lock. Run it on its own and check its exit code.
+
+The merge_hold.py hook (PreToolUse on Bash) makes the lock binding: it refuses `gh pr merge`, a PUT
+to `.../pulls/<N>/merge` and a GraphQL merge while any unexpired lock for that repo (or for no repo,
+or for a repo the command does not name) is held by another session or by a job. A job lock (taken
+with `--job`) is held by no session, so it lets nobody through; it lifts by its job or its expiry, and
+`lock break` refuses it. One PR may pass a held lock once with `lock pass` and the person's own words.
 
 `unclaim` keeps the row and records `releasedAt`, so the history stays. `claims` leaves released
 claims out (`--all` shows them); `next` still counts them, so a merged number is never handed out
@@ -75,6 +85,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
+import merge_hold  # noqa: E402
 import names  # noqa: E402
 import reporting  # noqa: E402
 
@@ -562,36 +573,69 @@ def cmd_parked(d, a):
 
 # ---------- merge lock ----------
 
+def same_session(held_sid, sid):
+    """The lock's session is this one, or the one this session was copied from by a seat move."""
+    return bool(held_sid) and bool(sid) and (held_sid == sid or held_sid == copied_from(sid))
+
+
+def lock_repo(a):
+    """The GitHub repo a lock or pass is for: --repo, else the project config's `repo`, else None."""
+    r = getattr(a, "repo", None) or project_config(a.root).get("repo")
+    return merge_hold.norm_repo(r) if r else None
+
+
+def lock_lines(held, expired):
+    """`lock show`: the first line keeps its old format (readers parse it); facts added later go on line 2."""
+    left = held["expiresAt"] - now()
+    first = (f"Held by {held['by']}{' (fleet ' + held['fleet'] + ')' if held.get('fleet') else ''}"
+             f"{' for #' + str(held['pr']) if held.get('pr') else ''}, "
+             f"{'EXPIRED ' + str(-left // 60) + ' min ago' if expired else str(left // 60) + ' min left'}.")
+    extra = " ".join(x for x in (f"Job: {held['job']}." if held.get("job") else "",
+                                 f"Repo: {held['repo']}." if held.get("repo") else "") if x)
+    return first + ("\n" + extra if extra else "")
+
+
+def may_take(held, sid, a):
+    """Taking over a live lock: a job lock only by the same job; a session lock only by its session (or
+    its seat-moved copy); an old lock with neither only by the same name. A job never takes another's lock."""
+    if held.get("job"):
+        return a.job == held["job"]
+    if a.job:
+        return False
+    if held.get("session"):
+        return same_session(held["session"], sid)
+    return held.get("by") == a.by
+
+
 def cmd_lock(d, a):
     path = d / "merge.lock"
+    if a.action == "passes":
+        return cmd_passes(d, a)
+    if a.action == "pass":
+        return cmd_pass(d, a)
     with locked(d):
         held = read(path, None)
         expired = bool(held) and held.get("expiresAt", 0) <= now()
         if a.action == "show":
-            if not held:
-                print("Free.")
-            else:
-                left = held["expiresAt"] - now()
-                print(f"Held by {held['by']}{' (fleet ' + held['fleet'] + ')' if held.get('fleet') else ''}"
-                      f"{' for #' + str(held['pr']) if held.get('pr') else ''}, "
-                      f"{'EXPIRED ' + str(-left // 60) + ' min ago' if expired else str(left // 60) + ' min left'}.")
+            print(lock_lines(held, expired) if held else "Free.")
             return 0
         if not a.by:
             print("--by is required.", file=sys.stderr)
             return 2
+        sid = None if a.job else (me() or {}).get("sessionId")
         if a.action == "take":
-            sid = (me() or {}).get("sessionId")
-            if held and not expired and held.get("session") != sid and held["by"] != a.by:
-                print(f"Held by {held['by']}{' for #' + str(held['pr']) if held.get('pr') else ''}; "
-                      f"wait and try again, or ask them.", file=sys.stderr)
+            if held and not expired and not may_take(held, sid, a):
+                print(f"Held by {held['by']}{' (job ' + held['job'] + ')' if held.get('job') else ''}"
+                      f"{' for #' + str(held['pr']) if held.get('pr') else ''}; wait and try again, or ask them.",
+                      file=sys.stderr)
                 # Last line on stdout too, so a reader of `| tail -1` sees it. Never pipe `lock take`
                 # before `&&`: the pipe hides this exit code and the merge runs without the lock.
                 print(f"REFUSED: lock NOT taken (held by {held['by']}). Do not merge.")
                 return 1
-            write(path, {"by": a.by, "session": sid, "fleet": a.fleet, "pr": a.pr, "takenAt": now(),
-                         "expiresAt": now() + 60 * a.ttl})
+            write(path, {"by": a.by, "session": sid, "job": a.job, "fleet": a.fleet, "pr": a.pr,
+                         "repo": lock_repo(a), "root": a.root, "takenAt": now(), "expiresAt": now() + 60 * a.ttl})
             note = f" (took over an expired lock from {held['by']})" if held and expired and held["by"] != a.by else ""
-            print(f"Lock taken by {a.by} for {a.ttl} min{note}.")
+            print(f"Lock taken by {a.by}{' as job ' + a.job if a.job else ''} for {a.ttl} min{note}.")
             if not has_config(a.root):
                 print(f"Note: {a.root} has no .claude/orca-strator.json, so this lock is only seen by commands run "
                       f"for this folder. Pass --project <the fleet's project> if the fleets share another one.",
@@ -599,7 +643,7 @@ def cmd_lock(d, a):
             return 0
         if a.action == "release":
             if not held:
-                elsewhere = other_locks(d, (me() or {}).get("sessionId"), a.by)
+                elsewhere = other_locks(d, sid, a.by)
                 if elsewhere:
                     for o, h in elsewhere:
                         print(f"No lock in this project ({d.name}), but {o.name} holds one by {h['by']}"
@@ -612,9 +656,17 @@ def cmd_lock(d, a):
                     return 0
                 print("Already free.")
                 return 0
-            sid = (me() or {}).get("sessionId")
+            if held.get("job"):
+                if a.job != held["job"]:
+                    print(f"Held by {held['by']} as job {held['job']}; only that job frees it (or its expiry). "
+                          f"For one urgent PR the person's own words open a pass: lock pass --pr <N> --words "
+                          f"\"<their words>\".", file=sys.stderr)
+                    return 1
+                path.unlink()
+                print("Lock released.")
+                return 0
             role, fleet = role_of(read(d / "directory.json", {}), sid)
-            mine_lock = (held.get("session") == sid) if held.get("session") else held["by"] == a.by
+            mine_lock = same_session(held.get("session"), sid) if held.get("session") else held["by"] == a.by
             successor = role == "orchestrator" and held.get("fleet") and fleet == held["fleet"]
             if not (mine_lock or successor):
                 print(f"Held by {held['by']}; only the holder, its fleet's current orchestrator "
@@ -629,6 +681,11 @@ def cmd_lock(d, a):
             if not adm or adm.get("sessionId") != mine.get("sessionId"):
                 print("Only the registered Admiral may break a lock.", file=sys.stderr)
                 return 1
+            if held and held.get("job") and not expired:
+                print(f"A job lock ({held['job']}) is never broken: it lifts by its job or its expiry. For one "
+                      f"urgent PR, the person's own words open a pass: lock pass --pr <N> --words \"<their words>\".",
+                      file=sys.stderr)
+                return 1
             if held:
                 path.unlink()
                 print(f"Broke the lock held by {held['by']}.")
@@ -636,6 +693,43 @@ def cmd_lock(d, a):
                 print("Already free.")
             return 0
     return 2
+
+
+def cmd_pass(d, a):
+    """One merge of one PR through a held lock, on the person's own words. Logged in passes.log."""
+    words = (a.words or "").strip()
+    if not a.pr or not words or not a.by:
+        print("lock pass needs --pr <N>, --words \"<the person's exact words>\" and --by \"<your name>\".",
+              file=sys.stderr)
+        return 2
+    repo = lock_repo(a)
+    with locked(d):
+        rec = {"pr": a.pr, "repo": repo, "words": words, "by": a.by, "session": (me() or {}).get("sessionId"),
+               "root": a.root, "createdAt": now(), "expiresAt": now() + 60 * merge_hold.PASS_TTL_MIN, "usedAt": None}
+        passes = read(d / "passes.json", [])
+        passes = passes if isinstance(passes, list) else []
+        passes.append(rec)
+        write(d / "passes.json", passes)
+        merge_hold.log_pass(d, "created", rec)
+    print(f"Pass written: {repo or 'any repo'} #{a.pr}, one merge, for {merge_hold.PASS_TTL_MIN} min. "
+          f"Words: \"{words}\". Logged in {d / 'passes.log'}.")
+    if not repo:
+        print("Note: no repo known for this project (no --repo, no `repo` in its config): the pass matches the PR "
+              "number in a merge whose repo is written in the command, or none.", file=sys.stderr)
+    return 0
+
+
+def cmd_passes(d, a):
+    passes = read(d / "passes.json", [])
+    if not isinstance(passes, list) or not passes:
+        print("No passes.")
+        return 0
+    for p in passes:
+        state = f"used {when(p['usedAt'])}" if p.get("usedAt") else (
+            "expired" if p.get("expiresAt", 0) <= now() else "open")
+        print(f"{p.get('repo') or 'any repo'} #{p.get('pr')}: {state}; by {p.get('by')} at {when(p.get('createdAt'))}; "
+              f"words \"{p.get('words')}\"")
+    return 0
 
 
 def other_locks(d, sid, by):
@@ -914,11 +1008,14 @@ def main():
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("lock")
-    p.add_argument("action", choices=["take", "release", "show", "break"])
+    p.add_argument("action", choices=["take", "release", "show", "break", "pass", "passes"])
     p.add_argument("--by")
     p.add_argument("--fleet")
     p.add_argument("--pr", type=int)
     p.add_argument("--ttl", type=int, default=45)
+    p.add_argument("--job", help="a lock owned by a job, not a session: only the same --job takes or frees it")
+    p.add_argument("--repo", help="owner/repo the lock or pass is for (default: the project config's repo)")
+    p.add_argument("--words", help="lock pass: the person's exact words allowing this one merge")
 
     p = sub.add_parser("claim")
     p.add_argument("resource")

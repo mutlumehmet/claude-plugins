@@ -209,7 +209,9 @@ must not collide are claimed first: `fleets.py next migration --floor <highest i
   answer later told the person the fix was not live when it was.
 - **Merging yourself** (only with a grant the rules file allows): take the merge lock first with
   `fleets.py lock take` on its own line and check its exit code; never pipe it before `&&`
-  (`lock take ... | tail -1 && gh pr merge` merges even when the take was refused). Release it
+  (`lock take ... | tail -1 && gh pr merge` merges even when the take was refused). A hook now
+  refuses a merge while someone else (another session or a job) holds the lock, so wait for it to
+  lift rather than retrying around it. Release it
   after the merge.
 - **A head that moved:** a grant from your reporter follows the rules file. When you merge on the
   person's own yes (given in your window, where the rules file lets lanes ask): unless the rules

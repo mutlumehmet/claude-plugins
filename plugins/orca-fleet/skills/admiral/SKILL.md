@@ -269,7 +269,12 @@ questions and re-asked asks always need them, so those stay in the chat; the mov
   with the reason when you cannot open it; a roll-up without one of them is not finished. Never mark a row done: only the person does. Why: the board went stale for days once
   the duty lived only in an orders file, because a missing row fails nothing.
 - **Merge lock:** `fleets.py lock show`. Held past its time by a session that is gone: break it
-  (`lock break --by "<your name>"`) and tell that fleet's orchestrator. When you take it yourself,
+  (`lock break --by "<your name>"`) and tell that fleet's orchestrator. A live job lock (line 2 of
+  `lock show` says `Job: <name>`, for example the release hold) is never broken: `lock break`
+  refuses it, and a hook refuses every merge while it is held, yours included. An urgent fix during
+  it needs no break: the person's own words in your window open a one-PR pass (`lock pass --pr <N>
+  --repo <o/r> --words "<their exact words>" --by "<your name>"`). `lock release --job <name>`
+  belongs to that job alone; never run it by hand to merge. When you take it yourself,
   run `lock take` on its own and check its exit code; never pipe it before `&&` (the pipe hides a
   refusal and the merge runs without the lock).
 - **Clashes:** two fleets touching the same files, two migrations in flight, a red default branch
