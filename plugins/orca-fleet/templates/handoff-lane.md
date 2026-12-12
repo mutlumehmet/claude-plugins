@@ -19,7 +19,7 @@ Written at <percent>% context. Start with `/orca-fleet:join-lane <this file>`.
 <the change being made: what is done, what is left, the exact next step>
 
 ## Queue after this
-At most the project's `maxQueuedBuildsPerLane` (default 1); more goes back to the orchestrator.
+At most the project's `maxQueuedBuildsPerLane` (default 0) without an allowed `waits:` reason; more goes back to the orchestrator.
 Each item keeps its `files:` line and any `waits:` reason, copied as written on the order.
 1. <next item, with its open-items id> | files: <paths or folders> | waits: <reason, only if it waits>
 

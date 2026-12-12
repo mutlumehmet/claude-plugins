@@ -78,7 +78,6 @@
     },
     "agentic": {
       "label": "agent layer",
-      "maxQueuedBuildsPerLane": 2,
       "files": {
         "orders": "notes/agentic-orders.md"
       },
@@ -110,7 +109,7 @@
     "checker": ["@fleetOrders"]
   },
   "freshnessPlugins": ["orca-move", "orca-peers"],
-  "maxQueuedBuildsPerLane": 1,
+  "maxQueuedBuildsPerLane": 0,
   "askGate": {
     "releaseCommands": ["\\bgh\\s+workflow\\s+run\\s+\\S*release\\S*"],
     "maxAgeHours": 24

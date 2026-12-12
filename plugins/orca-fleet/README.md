@@ -53,8 +53,11 @@ migration). Give each its own fleet: add a `fleets` map to the config, start eac
   waits only for a named reason on its order (`waits: overlap | single-writer: <name> | hold: <rule>
   | budget | seat`). Every order carries a `files:` line; `scripts/lane_load.py` compares it with
   the open remote branches and flags overlaps to stack or wait on, lanes over their queue cap
-  (`maxQueuedBuildsPerLane`, default 1), builds reported started with no receipt (branch and sha, or
-  a plan path), unknown wait reasons and abandoned claims. Lane branches carry the item id
+  (`maxQueuedBuildsPerLane`, default 0), builds reported started with no receipt (branch and sha, or
+  a plan path), unknown wait reasons and abandoned claims. The queue gate (`scripts/queue_gate.py`,
+  a hook on SendMessage) refuses an orchestrator's or the Admiral's order to a busy lane for an item
+  that is not its current work, unless the order carries one of those `waits:` reasons: start a new
+  lane instead. Lane branches carry the item id
   (`<prefix>/<item id>-<slug>`), and a hook holds a lane's message or reply that reports its own build
   started with no receipt (at most twice per text; quoted stage names and other roles are not read).
 - **The Admiral** starts and closes fleets, gives the person one hourly roll-up, runs the shared
@@ -116,7 +119,8 @@ Sessions talk with SendMessage. [`orca-peers`](../orca-peers) finds their addres
 | `rulesFiles` | The files each role must notice changing while it runs: a map from role (`*` for all, `admiral`, `orchestrator`, `lane`, `checker`, `solo`) to paths from the project root; `@fleetOrders` is the session's fleet orders file, `@admiralOrders` the Admiral's. Read by `scripts/freshness.py` | No | `{"*": ["CLAUDE.md"], "admiral": ["@admiralOrders"], "orchestrator": ["@fleetOrders", "@admiralOrders"], "lane": ["@fleetOrders"], "checker": ["@fleetOrders"]}` |
 | `freshnessPlugins` | Plugins besides orca-fleet whose updates a running session is told about (e.g. `["orca-move", "orca-peers"]`) | No | orca-fleet only |
 | `askGate.releaseCommands`, `askGate.maxAgeHours` | The ask gate (`scripts/ask_gate.py`): regexes for Bash commands that run a release (refused, like hand-over, conduct sleep and `fleets.py park`, while a waiting row is incomplete or stale), and the hours after which a row's `last told:` is stale | No | `["\\bgh\\s+workflow\\s+run\\s+(?:\\S*/)?\\S*release\\S*"]` (a `gh workflow run` of a workflow named like release), `24` |
-| `maxQueuedBuildsPerLane` | Builds that may queue behind a lane's current one, top level or per fleet; over it the next build goes to a new or idle lane (conduct, Parallel by default; `lane_load.py`) | No | `1` |
+| `maxQueuedBuildsPerLane` | Builds that may queue behind a lane's current one, top level or per fleet; over it the next build goes to a new or idle lane (conduct, Parallel by default; `lane_load.py`). Above 0, the queue gate lets such orders through | No | `0` |
+| `queueGate` | `false` switches off the queue gate (`scripts/queue_gate.py`), which refuses an order to a busy lane without an allowed `waits:` reason | No | on |
 | `singleWriter` | Resources only one stream may use at a time, top level or per fleet: a list of `{"name", "why"}`. Their names are the allowed `waits: single-writer: <name>` values besides the merge lock, a fixture record and a production step | No | none |
 | `seats.maxOrchestratorsPerAccount` | Most live orchestrators one account may hold; the seat block prints an `ORCHESTRATORS` ACTION line past it | No | `3` |
 | `admiral.files.rollupLog` | Folder of the Admiral's roll-up log, one file per day: each roll-up's whole seat block, its Order and Reason lines and the report lines kept out of the chat. The seats Stop check reads it | No | `<stateDir>/rollup-log` |
