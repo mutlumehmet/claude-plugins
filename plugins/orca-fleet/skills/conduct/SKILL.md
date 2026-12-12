@@ -481,6 +481,11 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/fleets.py" lock take --by "<your name>
 ```
 
 Exit 1 means another fleet holds it: wait for the next round and try again; never merge without it.
+A hook (`merge_hold.py`) now enforces this: it refuses any merge (`gh pr merge`, a PUT to
+`pulls/<N>/merge`, a GraphQL merge) while another session or a job (the release hold, say) holds an
+unexpired lock for that repo. An urgent fix during a hold does not break the lock: the person's own
+words, given in your window, open a one-PR pass (`fleets.py lock pass --pr <N> --repo <o/r> --words
+"<their exact words>" --by "<your name>"`), never a relayed yes.
 **Run `lock take` on its own line and check its exit code; never pipe it before `&&`**
 (`lock take ... | tail -1 && gh pr merge` merges even when the take was refused, because the pipe
 returns `tail`'s exit code). Why: one lane merged a PR without the lock that way. A refused take

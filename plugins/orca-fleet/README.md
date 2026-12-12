@@ -46,7 +46,24 @@ migration). Give each its own fleet: add a `fleets` map to the config, start eac
   Orchestrators agree merge order and shared files with each other; a lane may message another
   fleet's lane to coordinate, copying its own orchestrator, but takes orders only from its own.
 - **What they share is guarded.** Every merge into the shared branch takes the merge lock
-  (`fleets.py lock take`), so two fleets never merge at once. Numbers that must not collide
+  (`fleets.py lock take`), so two fleets never merge at once. The lock is binding, not advisory:
+  the merge hold hook (`scripts/merge_hold.py`, PreToolUse on Bash) refuses `gh pr merge`, a PUT
+  to `.../pulls/<N>/merge` and a GraphQL merge (`mergePullRequest`, `enablePullRequestAutoMerge`,
+  `enqueuePullRequest`) while any unexpired lock, in any project, is held by another session or by
+  a job. A lock records its repo (`--repo`, else the project config's `repo`) and blocks only
+  merges into that repo; a lock with no repo, or a merge whose repo is not written in the command
+  itself (`--repo`, a PR URL, the api path; a `cd`, `GH_REPO` or `git -C` in the same command makes
+  it unknown), blocks every merge. A scheduled job takes a **job lock** (`lock take --job <name>`):
+  it records no session, so it lets no session through (the Admiral included), only the same job
+  renews or frees it, and `lock break` refuses it while it is live. For one urgent PR, the person's
+  own words open a **pass**: `lock pass --pr <N> --repo <o/r> --words "<their words>" --by
+  "<name>"` lets that repo and PR through once, logged in the project's `passes.log`. Known gaps:
+  the GitHub web merge button and the GitHub apps (other repo collaborators with write access can
+  merge on the web); a seat (config dir) whose settings do not load orca-fleet; other routes (curl
+  or another HTTP client to the API; a command word built at run time, such as `G=gh; $G ...` or
+  `$(echo gh) ...`; a whole command in a variable, `bash -c "$CMD"`; a script language calling gh
+  in list form; a shell reading a file, `sh script.sh` or `bash < file`; gh aliases and gh
+  extensions; ssh to another machine); a pass is spent even when its merge then fails. Numbers that must not collide
   (migration numbers, lane numbers) are claimed with `fleets.py claim` or `fleets.py next`, and
   closed with `fleets.py unclaim` on merge or when the item is dropped.
 - **Parallel by default** (conduct, Starting and closing lanes). Work runs in parallel lanes and
