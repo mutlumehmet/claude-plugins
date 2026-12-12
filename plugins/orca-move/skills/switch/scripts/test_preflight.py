@@ -21,6 +21,7 @@ spec = importlib.util.spec_from_file_location("move", os.path.join(HERE, "move.p
 move = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(move)
 
+saved_mcp_health = move.mcp_health
 SID = "11111111-0000-4000-8000-000000000000"
 PARENT = "22222222-0000-4000-8000-000000000000"
 FORMER = "33333333-0000-4000-8000-000000000000"
@@ -166,6 +167,29 @@ class McpGaps(Base):
         self.assertEqual(len(todo), 1)
         self.assertIn("could not run `claude mcp list` as src", todo[0])
 
+    def test_e_a_missing_fork_parent_or_unreadable_transcript_keeps_every_gap_a_to_do(self):
+        self.health[str(self.src)] = {"claude.ai Wispr Flow": "ok"}
+        self.health[str(self.dst)] = {"claude.ai Wispr Flow": "auth"}
+        fork = json.dumps({"type": "user", "forkedFrom": {"sessionId": PARENT, "messageUuid": "m"}},
+                          separators=(",", ":"))
+        self.transcript(SID, fork, call("mcp__claude_ai_Notion__notion-fetch"))
+        self.assertIsNone(move.used_tools(str(self.src), {"sessionId": SID}))  # parent transcript gone
+        self.assertEqual(len(self.check()[0]), 1)
+        self.transcript(SID, call("mcp__claude_ai_Notion__notion-fetch"))
+        self.assertEqual(len(self.check([{"sessionId": SID, "formerNames": [{"sessionId": FORMER}]}])[0]), 1)
+        sub = self.proj / SID / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "agent-1.jsonl").mkdir()  # a "file" that cannot be read
+        self.assertIsNone(move.used_tools(str(self.src), {"sessionId": SID}))
+
+    def test_e_a_listing_that_exits_non_zero_is_unreadable(self):
+        saved = move.subprocess.run
+        move.subprocess.run = lambda *a, **k: type("R", (), {"returncode": 1, "stdout": "", "stderr": "Configuration error"})()
+        try:
+            self.assertIsNone(saved_mcp_health(str(self.src), self.cwd))
+        finally:
+            move.subprocess.run = saved
+
     def test_e_no_transcript_or_no_sessions_keeps_every_gap_a_to_do(self):
         self.health[str(self.src)] = {"claude.ai Wispr Flow": "ok"}
         self.health[str(self.dst)] = {"claude.ai Wispr Flow": "auth"}
@@ -268,9 +292,12 @@ class Trust(Base):
         os.makedirs(outside)
         self.assertEqual(len(self.trust_lines(outside)[0]), 1)
 
-    def test_g_home_never_counts(self):
-        self.assertIsNone(move.trusted_at({str(move.HOME): {"hasTrustDialogAccepted": True}},
-                                          os.path.join(str(move.HOME), "some", "folder")))
+    def test_g_home_and_above_never_count(self):
+        inside = os.path.join(str(move.HOME), "some", "folder")
+        self.assertIsNone(move.trusted_at({str(move.HOME): {"hasTrustDialogAccepted": True}}, inside))
+        self.assertIsNone(move.trusted_at({os.path.dirname(str(move.HOME)): {"hasTrustDialogAccepted": True}}, inside))
+        self.assertEqual(move.trusted_at({os.path.join(str(move.HOME), "some"): {"hasTrustDialogAccepted": True}}, inside),
+                         os.path.join(str(move.HOME), "some"))
 
     def test_g_trusted_on_the_source_through_a_parent_is_copied_by_fix(self):
         self.seat(self.src, {self.top: {"hasTrustDialogAccepted": True}})

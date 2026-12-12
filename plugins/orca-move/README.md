@@ -76,12 +76,12 @@ A seat the sessions never ran on lacks what they had: user-scope MCP servers, tr
 
 - the twin is logged in;
 - it has the user MCP servers the source has (`--fix` copies their settings);
-- each project folder is trusted, with the same `.mcp.json` servers approved (`--fix` copies). A folder inside a trusted folder counts as trusted, as Claude Code does (a subfolder of a trusted folder opens without the trust dialog); the home folder never counts;
+- each project folder is trusted, with the same `.mcp.json` servers approved (`--fix` copies). A folder inside a trusted folder counts as trusted, as Claude Code does (a subfolder of a trusted folder opens without the trust dialog); for a folder inside home, home and the folders above it never count;
 - Chrome is set up like the source when the source has it on (`--fix` copies the four Chrome keys);
 - every MCP server that works on the source also connects on the twin (`claude mcp list` run as the twin). Online servers need one sign-in per seat; preflight names them and the line that opens a setup window there (`CLAUDE_CONFIG_DIR=<dir> command claude`, where `command` skips a shell function named `claude` that might pick another seat). It never copies those logins: refresh tokens rotate, and two seats sharing one would log each other out.
 - a twin moved to for the first time runs your `after_new_seat` command once with `--fix`, if you set one.
 
-An MCP server the twin cannot use is a to-do only when a moving session called it: its transcript, the sessions it was copied from (`forkedFrom`, `formerNames`) and its subagents' transcripts are read for `mcp__<server>__` tool calls. Servers nobody called get a `warn:` line instead, and the move note lists them under `## MCP servers` so `after-move` reports them on arrival. When a transcript cannot be found, or `claude mcp list` fails on either seat, every gap stays a to-do. A server that must always block can be listed in the config key `mcp_always_needed`.
+An MCP server the twin cannot use is a to-do only when a moving session called it: its transcript, the sessions it was copied from (`forkedFrom`, `formerNames`) and its subagents' transcripts are read for `mcp__<server>__` tool calls. Servers nobody called get a `warn:` line instead, and the move note lists them under `## MCP servers` so `after-move` reports them on arrival. When any of those transcripts cannot be found or read, every gap stays a to-do; when `claude mcp list` fails on either seat (no run, timeout or non-zero exit), preflight refuses. A server that must always block can be listed in the config key `mcp_always_needed`.
 
 It prints "clean" or a numbered to-do list and exits 1 until clean. `go` and `move-all` run the same checks (without fixing) and refuse while a to-do is listed.
 

@@ -425,8 +425,8 @@ def used_tools(cfg_dir, rec):
     """The MCP tools (`mcp__<server>__<tool>`) a session called, read from its own transcript, every
     parent in its forkedFrom chain (a copied session starts a new file that names its parent), every
     id in its record's formerNames (an account-box copy made before 0.4.13 keeps the original id only
-    there), and each of those files' subagent transcripts. None when the session's own transcript
-    cannot be found: the caller then treats every server as used."""
+    there), and each of those files' subagent transcripts. None when any of those transcripts cannot
+    be found or read: the caller then treats every server as used (fail closed)."""
     sid = (rec or {}).get("sessionId")
     if not sid or not _transcript(cfg_dir, sid):
         return None
@@ -440,7 +440,7 @@ def used_tools(cfg_dir, rec):
         seen.add(s)
         path = _transcript(cfg_dir, s)
         if not path:
-            continue
+            return None
         for f in [path] + sorted(glob.glob(os.path.join(path[:-len(".jsonl")], "subagents", "*.jsonl"))):
             try:
                 with open(f, encoding="utf-8", errors="replace") as fh:
@@ -450,7 +450,7 @@ def used_tools(cfg_dir, rec):
                         if f == path and '"forkedFrom"' in line:
                             queue += _FORKED.findall(line)
             except OSError:
-                pass
+                return None
     return names
 
 
@@ -727,18 +727,22 @@ def write_seat(cfg_dir, change):
 
 
 def mcp_health(tdir, cwd):
-    """{server: state} from `claude mcp list` run as the target seat in cwd; None when it cannot run.
-    The state is "ok", "auth" (needs a sign-in) or "failed"."""
+    """{server: state} from `claude mcp list` run as the target seat in cwd; None when it cannot run
+    or exits non-zero (a config error exits 1 with nothing on stdout, which must not read as "no
+    servers"). The state is "ok", "auth" (needs a sign-in) or "failed"."""
     env = dict(C_ENV)
     if tdir == real("~/.claude"):
         env.pop("CLAUDE_CONFIG_DIR", None)
     else:
         env["CLAUDE_CONFIG_DIR"] = tdir
     try:
-        out = subprocess.run(["claude", "mcp", "list"], capture_output=True, text=True, timeout=120,
-                             env=env, cwd=cwd if os.path.isdir(cwd) else None).stdout
+        r = subprocess.run(["claude", "mcp", "list"], capture_output=True, text=True, timeout=120,
+                           env=env, cwd=cwd if os.path.isdir(cwd) else None)
     except (OSError, subprocess.SubprocessError):
         return None
+    if r.returncode != 0:
+        return None
+    out = r.stdout
     states = {}
     for line in out.splitlines():
         m = re.match(r"^([^\s:][^:]*?):\s.*\s-\s(.*)$", line.strip())
@@ -753,11 +757,15 @@ def trusted_at(projects, cwd):
     """The folder whose trust covers cwd on a seat: cwd itself or its nearest trusted ancestor. That is
     what Claude Code does (measured on 2.1.346 in a seeded temp config dir: a subfolder of a trusted
     folder opens without the trust dialog, inside a git repository or not; with nothing trusted the
-    dialog shows). Ancestors are whole path parts (/a/b never covers /a/b-x). The home folder never
-    counts. None when nothing covers it."""
+    dialog shows). Ancestors are whole path parts (/a/b never covers /a/b-x). For a folder inside home
+    the walk stops below home: home and the folders above it never count (not measured, so the
+    stricter rule). None when nothing covers it."""
     home = os.path.normpath(str(HOME))
     p = os.path.normpath(cwd)
+    inside_home = p.startswith(home + os.sep)
     while True:
+        if p == home and inside_home:
+            return None
         if p != home and (projects.get(p) or {}).get("hasTrustDialogAccepted"):
             return p
         parent = os.path.dirname(p)
