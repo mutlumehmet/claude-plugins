@@ -156,7 +156,10 @@ class Hook(Base):
                   "echo `gh pr merge 5 --repo example/app`",
                   "Q='mutation{mergePullRequest(input:{})}'; gh api graphql -f query=\"$Q\"",
                   'gh api graphql -f query="$(cat q.graphql)"',
-                  "gh pr merge --repo other/tool https://github.com/example/app/pull/5"):
+                  "gh pr merge --repo other/tool https://github.com/example/app/pull/5",
+                  'Q=$(cat m.graphql); gh api graphql -f query="${Q}"',
+                  'gh api graphql -F query="${QUERY}" -F id=PR_x',
+                  'echo "it\'s `gh pr merge 5 --repo example/app`"'):
             self.assertEqual(self.hook(c)[0], 2, c)
         self.assertEqual(self.hook("gh pr merge --repo example/app https://github.com/example/app/pull/5")[0], 2)
         self.assertEqual(self.hook("gh pr merge --repo other/tool https://github.com/other/tool/pull/5")[0], 0)

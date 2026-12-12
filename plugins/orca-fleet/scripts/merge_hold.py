@@ -283,7 +283,8 @@ def _opaque(args):
         if val is None:
             continue
         v = val.split("=", 1)[1] if "=" in val else val
-        if "$(" in v or "`" in v or (re.search(r"\$", v) and "{" not in v):
+        # GraphQL's own variables are $name, never ${...}: a ${VAR} is the shell's, so unreadable
+        if "$(" in v or "${" in v or "`" in v or (re.search(r"\$", v) and "{" not in v):
             return True
     return False
 
@@ -292,9 +293,9 @@ def _backticks(text):
     """Bodies of backtick substitutions outside single quotes (inside them a backtick runs nothing)."""
     out, quote, start = [], None, None
     for i, ch in enumerate(text):
-        if ch == "'" and quote in (None, "'") and start is None:
-            quote = None if quote == "'" else "'"
-        elif ch == "`" and quote is None:
+        if start is None and ch in "'\"" and quote in (None, ch):
+            quote = None if quote == ch else ch  # a ' inside "..." is an ordinary character, and the reverse
+        elif ch == "`" and quote != "'":
             if start is None:
                 start = i + 1
             else:
