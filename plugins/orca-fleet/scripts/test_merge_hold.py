@@ -172,6 +172,21 @@ class Hook(Base):
         self.assertEqual(self.hook("gh pr merge 5 --repo example/app")[0], 0)  # both projects passed
         self.assertEqual(self.hook("gh pr merge 5 --repo example/app")[0], 2)  # both spent
 
+    def test_one_pass_one_merge_even_twice_in_one_command(self):
+        self.fleets("lock", "take", "--job", "demo-hold", "--by", "Demo hold")
+        self.fleets("lock", "pass", "--pr", "5", "--words", "yes 5", "--by", "Lane A")
+        code, err = self.hook("gh pr merge 5 --repo example/app && gh pr merge 5 --repo example/app --auto")
+        self.assertEqual(code, 2, err)
+        self.assertIn("same PR twice", err)
+        self.assertEqual(self.hook("gh pr merge 5 --repo example/app")[0], 0)  # the pass was not spent by it
+
+    def test_ordinary_reads_with_dollars_backticks_or_names_still_run(self):
+        self.fleets("lock", "take", "--job", "demo-hold", "--by", "Demo hold")
+        for c in ("gh api graphql -f query='query($n:String!){repository(owner:\"a\",name:$n){id}}' -F n=app",
+                  "git commit -m 'docs: run `gh pr merge 5` after review'",
+                  "gh pr view 5; grep -rn mergePullRequest src/"):
+            self.assertEqual(self.hook(c)[0], 0, c)
+
     def test_graphql_from_a_file(self):
         self.fleets("lock", "take", "--job", "demo-hold", "--by", "Demo hold")
         q = os.path.join(self.project, "m.graphql")

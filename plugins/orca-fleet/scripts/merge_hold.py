@@ -273,6 +273,39 @@ def _graphql_text(args, cwd):
     return " ".join(texts)
 
 
+def _opaque(args):
+    """True when a graphql field value is not a readable document: a bare $VAR, $(...) or backticks. A real
+    document has braces, and its own GraphQL variables ($n) are part of it."""
+    for j, x in enumerate(args):
+        val = args[j + 1] if x in ("-f", "-F", "--field", "--raw-field") and j + 1 < len(args) else (
+            x.split("=", 1)[1] if x.startswith(("--field=", "--raw-field=")) else (
+                x[2:] if re.match(r"^-[fF].+", x) else None))
+        if val is None:
+            continue
+        v = val.split("=", 1)[1] if "=" in val else val
+        if "$(" in v or "`" in v or (re.search(r"\$", v) and "{" not in v):
+            return True
+    return False
+
+
+def _backticks(text):
+    """Bodies of backtick substitutions outside single quotes (inside them a backtick runs nothing)."""
+    out, quote, start = [], None, None
+    for i, ch in enumerate(text):
+        if ch == "'" and quote in (None, "'") and start is None:
+            quote = None if quote == "'" else "'"
+        elif ch == "`" and quote is None:
+            if start is None:
+                start = i + 1
+            else:
+                out.append(text[start:i])
+                start = None
+    return out
+
+
+GRAPHQL_CALL = re.compile(r"\bgh\b[^;&|\n]*\bapi\b[^;&|\n]*\bgraphql\b")
+
+
 def _gh(args, cwd):
     """Merges in one gh call's arguments (after `gh`)."""
     while args and args[0].startswith("-"):  # global flags, rare
@@ -302,7 +335,7 @@ def _gh(args, cwd):
         if pos[0] == "graphql":
             text = _graphql_text(rest, cwd)
             # A query that is a variable or a command substitution cannot be read: treat it as a merge.
-            if text is None or any(m in text for m in MUTATIONS) or re.search(r"[$`]", text):
+            if text is None or any(m in text for m in MUTATIONS) or _opaque(rest):
                 return [Merge("gh api graphql")]
             return []
         method = (_opt_value(rest, ["--method", "-X"]) or "").upper()
@@ -364,9 +397,9 @@ def find_merges(cmd, cwd=None, depth=0):
             merges += find_merges(text, cwd, depth + 1) if kind == "shell" else scan_text(text)
         if real and _base(real[0]) == "gh":
             merges += _gh(real[1:], cwd)
-    for inner in re.findall(r"`([^`]*)`", body_less):  # backtick command substitution
+    for inner in _backticks(body_less):  # backtick command substitution
         merges += find_merges(inner, cwd, depth + 1)
-    if not any(m.form == "gh api graphql" for m in merges) and re.search(r"\bgh\b", cmd) \
+    if not any(m.form == "gh api graphql" for m in merges) and GRAPHQL_CALL.search(cmd) \
             and any(x in cmd for x in MUTATIONS):
         merges.append(Merge("gh api graphql"))  # a merge mutation named anywhere next to gh (a variable, say)
     if UNKNOWN_CTX.search(cmd):
@@ -482,6 +515,8 @@ def check(cmd, sid, cwd=None, name_fn=my_name):
             to_spend += [(f[0], f[1], merge) for f in found]
             continue
         missing = [(d, h) for (d, h), f in zip(blocking, found) if not f]
+        if not missing:  # every lock has a pass, but an earlier merge in this command already claims it
+            return "orca-fleet merge hold: refused. This command merges the same PR twice; a pass opens one merge."
         d, h = missing[0]
         return refusal(d, h, merge, [x for x in blocking if x[0] != d])
     for d, i, merge in to_spend:
