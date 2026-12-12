@@ -17,7 +17,7 @@ It also holds one small mod: the part of a move that has to happen inside Claude
 ## How a move works
 
 1. `/orca-move:switch [account]` picks the target: the account you name, or the twin with the most quota left (from [`orca-quota`](../orca-quota) readings, when installed).
-2. `move.py preflight <account> --fix` checks the target seat (see [Preflight](#preflight)) and lists anything only you can do. The move waits until it is clean.
+2. `move.py preflight <account> --fix` checks the target seat (see [Preflight](#preflight)) and lists, numbered, anything only you can do. The move waits until it is clean. Servers the moving session never called only get a `warn:` line, written into the move note.
 3. It messages the sessions it works with (the orchestrator, lanes, checkers) that it is moving.
 4. It writes a move note, `~/.config/orca-strator/moves/<session id>.md`: its crons, background work worth restarting, who to tell afterwards and what it is waiting on. Then it deletes its crons.
 5. It writes a resume script, `~/.config/orca-strator/moves/<first 8 of the id>.sh`, and starts a detached helper.
@@ -38,7 +38,7 @@ Once you have said to move (or a standing rule allows it), `switch-all` runs it 
 python3 -I <orca-move>/skills/switch/scripts/move.py move-all <twin> [--account <from>] [--wait 60] [--force] [--assume-limited] [--dry-run] [--skip-preflight]
 ```
 
-It refuses until preflight is clean (`--skip-preflight` overrides). Then it moves every live session of the account from outside, in seconds, without asking each one to take a turn. That is why it also works for sessions already out of quota. For each session:
+It refuses while preflight lists a to-do for any session it moves (`--skip-preflight` overrides). Then it moves every live session of the account from outside, in seconds, without asking each one to take a turn. That is why it also works for sessions already out of quota. For each session:
 
 - **idle**, or **waiting at the usage limit**: it writes the resume script and a short move note (title, reporting line, fleet, the MCP servers it had, and `## Saved before the move`: the session's state file, its last commit and whether it had uncommitted changes), ends the process with SIGTERM, waits up to 30 seconds for it to exit, then opens a new Terminal window with the resume script. When Terminal cannot, it prints the line to paste.
 - **waiting on a question**: moved the same way, and its note gets a `## Re-ask on arrival` section: `after-move` asks the same question again (same options and previews), so it comes back waiting.
@@ -48,7 +48,7 @@ It refuses until preflight is clean (`--skip-preflight` overrides). Then it move
 
 "At its limit" means an orca-quota reading of 100% whose reset is still ahead, or `--assume-limited`. It prints one line per session, moved or skipped and why, then checks that each window it opened shows the session running on the target ("running on <twin>" or "NOT SEEN"), and moves the session it runs in last (through `switch`'s own exit). `--dry-run` prints the same lines and changes nothing.
 
-It ends other sessions' processes, so a Claude session runs it only once you have said to move (in that session, or as a standing rule in the project's rules file), and then runs it itself rather than handing you a line to paste or asking about each window. Its move notes list each session's crons, read from the transcript (every CronCreate since the process started, minus CronDelete), and every session it sent a message to, so `after-move` recreates the crons whatever the role and tells all of them the new address. Only when a transcript cannot be read does the note say the crons are unknown, and `after-move` rebuilds them from the project's `.claude/orca-strator.json` by role. `preflight` compares MCP servers both ways: a server working on the source that the target does not list at all (an account connector such as one added in claude.ai) is a to-do, and servers only the target has are noted.
+It ends other sessions' processes, so a Claude session runs it only once you have said to move (in that session, or as a standing rule in the project's rules file), and then runs it itself rather than handing you a line to paste or asking about each window. Its move notes list each session's crons, read from the transcript (every CronCreate since the process started, minus CronDelete), and every session it sent a message to, so `after-move` recreates the crons whatever the role and tells all of them the new address. Only when a transcript cannot be read does the note say the crons are unknown, and `after-move` rebuilds them from the project's `.claude/orca-strator.json` by role. `preflight` compares MCP servers both ways: a server working on the source that the target does not list at all (an account connector such as one added in claude.ai) is a to-do when a moving session called it, and servers only the target has are noted.
 
 `move-all` runs only on your say-so (or a standing rule). [`orca-quota`](../orca-quota)'s `/quota auto on` never runs it: it uses the five-hour watcher below.
 
@@ -72,27 +72,30 @@ Changed your mind after `switch` ran? `/orca-move:switch cancel` stops the helpe
 
 ## Preflight
 
-A seat the sessions never ran on lacks what they had: user-scope MCP servers, trust for the project folder, Chrome, and the logins of online MCP servers. Sessions moved there arrive without those tools. `move.py preflight <twin> [--account <from>] [--fix]` checks, for every project folder of the sessions moving:
+A seat the sessions never ran on lacks what they had: user-scope MCP servers, trust for the project folder, Chrome, and the logins of online MCP servers. Sessions moved there arrive without those tools. `move.py preflight <twin> [--account <from>] [--all] [--fix]` checks the sessions moving: run from inside a session, that session only (what `go` checks); with `--all`, or from outside, every live session of the seat (what `move-all` checks). For their project folders:
 
 - the twin is logged in;
 - it has the user MCP servers the source has (`--fix` copies their settings);
-- each project folder is trusted, with the same `.mcp.json` servers approved (`--fix` copies);
+- each project folder is trusted, with the same `.mcp.json` servers approved (`--fix` copies). A folder inside a trusted folder counts as trusted, as Claude Code does (a subfolder of a trusted folder opens without the trust dialog); the home folder never counts;
 - Chrome is set up like the source when the source has it on (`--fix` copies the four Chrome keys);
 - every MCP server that works on the source also connects on the twin (`claude mcp list` run as the twin). Online servers need one sign-in per seat; preflight names them and the line that opens a setup window there (`CLAUDE_CONFIG_DIR=<dir> command claude`, where `command` skips a shell function named `claude` that might pick another seat). It never copies those logins: refresh tokens rotate, and two seats sharing one would log each other out.
 - a twin moved to for the first time runs your `after_new_seat` command once with `--fix`, if you set one.
 
-It prints "clean" or a numbered to-do list and exits 1 until clean. `go` and `move-all` run the same checks (without fixing) and refuse while anything is listed.
+An MCP server the twin cannot use is a to-do only when a moving session called it: its transcript, the sessions it was copied from (`forkedFrom`, `formerNames`) and its subagents' transcripts are read for `mcp__<server>__` tool calls. Servers nobody called get a `warn:` line instead, and the move note lists them under `## MCP servers` so `after-move` reports them on arrival. When a transcript cannot be found, or `claude mcp list` fails on either seat, every gap stays a to-do. A server that must always block can be listed in the config key `mcp_always_needed`.
+
+It prints "clean" or a numbered to-do list and exits 1 until clean. `go` and `move-all` run the same checks (without fixing) and refuse while a to-do is listed.
 
 ## Setup
 
 Twins must already exist and be logged in on their own; this never reads or copies login tokens. Optional: the same `~/.config/orca-strator/config.yaml` that [`orca-peers`](../orca-peers) and [`orca-quota`](../orca-quota) read, pointing at an accounts file that names your accounts and marks twins with `twinOf` (see the orca-quota README). Without it, an account whose `projects/` is a link into another account's counts as that account's twin. An account may carry a `label` (a display name): every command that takes an account accepts its id or its label (case and spaces ignored), and `watch.py seats` shows `label (id)`.
 
-Two optional keys in that config file, both off by default:
+Three optional keys in that config file, all off by default:
 
 | Key | What it is for | Example |
 |---|---|---|
 | `resume_env_file` | A shell file of `KEY=value` lines sourced by every resume script before `claude` starts. A terminal opened before you added a key to your shell profile does not have it, and an MCP server needing it would fail. | `resume_env_file: ~/.config/mcp/secrets.env` |
 | `after_new_seat` | A command preflight `--fix` runs once the first time a twin is moved to, for example to restart an app that reads the accounts file only at start. | `after_new_seat: launchctl kickstart -k gui/501/com.example.sessions` |
+| `mcp_always_needed` | MCP servers that block a move even when the moving session never called them (comma list, names as `claude mcp list` shows them). Empty by default. | `mcp_always_needed: claude.ai Notion, sentry` |
 
 Install it in every account of the family (twins that share `plugins/` share it automatically), and install [`orca-peers`](../orca-peers) too, so a moving session can find the addresses of the sessions it tells.
 

@@ -22,13 +22,17 @@ move cannot be undone cheaply. So: preflight, dry run, run it, verify, then this
 
 1. **Plan:** run `move.py plan $ARGUMENTS` for the target (the account named, or the twin with most
    room). Stop if it refuses.
-2. **Preflight:** run `move.py preflight <target> --fix`. It copies the plain settings the target
-   lacks from this seat (user MCP servers, project trust, Chrome; never login tokens) and lists
-   what only the person can do, most often "sign in once on <target>: miro, notion, ..." with the
+2. **Preflight:** run `move.py preflight <target> --all --fix`. `--all` checks every live session
+   of this seat (without it, preflight checks only this session). It copies the plain settings
+   the target lacks from this seat (user MCP servers, project trust, Chrome; never login tokens)
+   and lists, numbered, what only the person can do, most often "sign in once on <target>:
+   miro, notion, ..." for servers one of the sessions has called, with the
    line that opens a setup window (`CLAUDE_CONFIG_DIR=<dir> command claude`; `command` skips a
    shell function named `claude` that could pick another seat). Show the list, wait until the
    person says it is done, and run preflight again until it says clean. `move-all` refuses
-   otherwise; `--skip-preflight` overrides, only when the person asks.
+   otherwise; `--skip-preflight` overrides, only when the person asks. A `warn:` line names
+   servers the target cannot use yet that none of the sessions ever called: it does not block,
+   `move-all` writes them into each move note, and after-move reports them on arrival.
 3. **Dry run:** run `move.py move-all <target> --dry-run --wait 0` and show its lines. What it does
    with each session:
    - idle, or waiting at the usage limit: moved;

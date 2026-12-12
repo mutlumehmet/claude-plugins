@@ -25,10 +25,19 @@ session never runs in two places at once.
 
 ## 1b. Preflight
 
-Run `move.py preflight <target> --fix`. It copies the plain settings the target seat lacks (user
-MCP servers, trust for this folder, Chrome) and lists what only the person can do, such as
-signing in once to online MCP servers on that seat. Show the list and wait until it says clean;
-`go` refuses otherwise (`go <target> --skip-preflight` only when the person asks).
+Run `move.py preflight <target> --fix`. It checks this session only (other sessions on the seat
+do not hold this move up), copies the plain settings the target seat lacks (user MCP servers,
+trust for this folder, Chrome) and lists, numbered, what only the person can do, such as
+signing in once on that seat to an MCP server this session has called. Show the numbered list
+and wait until it says clean; `go` refuses otherwise (`go <target> --skip-preflight` only when
+the person asks).
+
+A `warn:` line is not a to-do: it names servers the target cannot use yet that this session
+never called (its transcript, the sessions it was copied from and its subagents show no call).
+They do not block, because a server nobody used should not stop a move. `go` writes them into
+the move note under `## MCP servers`, and after-move reports them on arrival. Mention them to
+the person in one line. A folder counts as trusted when it or a parent folder is trusted on the
+target, as Claude Code itself does.
 
 ## 2. Tell the sessions this one works with
 
