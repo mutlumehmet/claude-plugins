@@ -184,6 +184,88 @@ class Discard(unittest.TestCase):
         self.assertEqual(alerts.discarded([(CMD, DRIFT), (CMD + " &>/dev/null", "")], [CHECK]), ["drift"])
 
 
+class Fleets(Base):
+    def setUp(self):
+        super().setUp()
+        cfg = {"alertChecks": [CHECK], "fleets": {
+            "ops": {"alertChecks": [dict(CHECK, owner="orchestrator", keptWords=["ops rule"])]},
+            "web": {"alertChecks": [dict(CHECK, name="links", command="node tools/links.mjs")]}}}
+        self.cfg = cfg
+        (self.root / ".claude" / "orca-strator.json").write_text(json.dumps(cfg))
+
+    def test_fleet_checks_are_merged_and_override_by_name(self):
+        every = alerts.checks(self.cfg)
+        self.assertEqual(sorted(alerts.key(c) for c in every), ["drift", "ops/drift", "web/links"])
+        ops = alerts.checks(self.cfg, fleet="ops")
+        self.assertEqual([alerts.key(c) for c in ops], ["ops/drift"])  # replaces the top-level drift
+        web = alerts.checks(self.cfg, fleet="web")
+        self.assertEqual(sorted(alerts.key(c) for c in web), ["drift", "web/links"])
+        self.assertEqual([alerts.key(c) for c in alerts.checks(self.cfg, fleet=None)], ["drift"])
+
+    def test_owner_must_be_in_the_checks_fleet(self):
+        ops_check = alerts.checks(self.cfg, fleet="ops")[0]
+        self.assertTrue(alerts.owns(ops_check, {"name": "Orchestrator ops #2", "role": "orchestrator", "fleet": "ops"}))
+        self.assertFalse(alerts.owns(ops_check, {"name": "Orchestrator web #4", "role": "orchestrator", "fleet": "web"}))
+
+    def test_fleet_rows_gate_only_that_fleet(self):
+        reason = self.stop("", name="Orchestrator ops #2")
+        self.assertIsNotNone(reason)
+        cfg = self.cfg
+        rows = alerts.overdue(self.root, cfg, now=time.time() + 5 * 3600)
+        self.assertEqual({r[1] for r in rows}, {"orchestrator@ops"})
+        self.assertIn("ops/drift", alerts.load_store(self.root))
+
+    def test_other_fleet_and_no_fleet_sessions_are_not_held_by_fleet_rows(self):
+        self.stop("", name="Orchestrator ops #2")  # stores ops/drift rows
+        cfg = json.loads((self.root / ".claude" / "orca-strator.json").read_text())
+        cfg["alertChecks"] = []  # only the fleets' own checks remain
+        (self.root / ".claude" / "orca-strator.json").write_text(json.dumps(cfg))
+        self.assertIsNone(self.stop("", name="Orchestrator web #4", command="git status", output="clean",
+                                    prompt="conduct status"))
+        self.assertIsNone(self.stop("", name="Solo helper", command="git status", output="clean",
+                                    prompt="conduct status"))
+
+    def test_copies_never_share_acks(self):
+        rows = alerts.parse(DRIFT)
+        alerts.refresh(self.root, self.cfg, now=1000, force=True,
+                       runner=lambda c, r: (rows if c["name"] == "drift" else [], False))
+        acked = "\n".join(f"- {r['id']} fixed, stage moved | to: Lane 2" for r in rows) + "\n"
+        self.assertIsNone(self.stop(acked, name="Orchestrator web #4"))  # web acks the top-level copy
+        late = alerts.overdue(self.root, self.cfg, now=time.time() + 9 * 3600)
+        self.assertEqual({r[1] for r in late}, {"orchestrator@ops"})  # ops's own copy stays overdue
+
+    def test_top_level_copy_stays_for_no_fleet_owners_when_every_fleet_replaces_it(self):
+        cfg = {"alertChecks": [dict(CHECK, owner="admiral")],
+               "fleets": {"ops": {"alertChecks": [CHECK]}, "web": {"alertChecks": [CHECK]}}}
+        (self.root / ".claude" / "orca-strator.json").write_text(json.dumps(cfg))
+        self.assertEqual(sorted(alerts.key(c) for c in alerts.checks(cfg)), ["drift", "ops/drift", "web/drift"])
+        self.state.write_text("")
+        transcript(self.tx, "conduct status", CMD, DRIFT)
+        rec = {"name": "Admiral #3", "role": "admiral", "stateFile": str(self.state)}
+        self.assertIsNotNone(alerts.check_reply({"cwd": str(self.root), "transcript_path": str(self.tx)},
+                                                {"record": rec}))
+        alerts.refresh(self.root, cfg, force=True, runner=lambda c, r: ([], False))  # resolved: run clears it
+        transcript(self.tx, "conduct status", "git status", "clean")
+        self.assertIsNone(alerts.check_reply({"cwd": str(self.root), "transcript_path": str(self.tx)},
+                                             {"record": rec}))
+
+    def test_two_fleets_own_checks_never_share_acks(self):
+        cfg = {"fleets": {"ops": {"alertChecks": [dict(CHECK, command="node a.mjs")]},
+                          "web": {"alertChecks": [dict(CHECK, command="node b.mjs")]}}}
+        (self.root / ".claude" / "orca-strator.json").write_text(json.dumps(cfg))
+        rows = [{"id": "drift:T1:x", "kind": "stage", "text": "board"}]
+        alerts.refresh(self.root, cfg, now=1000, force=True, runner=lambda c, r: (rows, False))
+        self.assertIsNone(self.stop("- drift:T1:x fixed | to: Lane 2\n", name="Orchestrator ops #2",
+                                    command="node a.mjs", output="ACTION drift:T1:x stage board"))
+        late = alerts.overdue(self.root, cfg, now=time.time() + 9 * 3600)
+        self.assertEqual([(r[0], r[1]) for r in late], [("drift:T1:x", "orchestrator@web")])
+
+    def test_kept_words_come_from_the_fleet_entry(self):
+        (self.root / "ops.md").write_text("# ops\n\nThe ops rule lets these wait.\n")
+        kept = "\n".join(f"- Kept: {r['id']} because ops.md:3" for r in alerts.parse(DRIFT))
+        self.assertIsNone(self.stop(kept + "\n", name="Orchestrator ops #2"))
+
+
 class Overdue(Base):
     def test_overdue_after_hours_and_named_in_rollup(self):
         self.stop("")  # stores the rows, none acked

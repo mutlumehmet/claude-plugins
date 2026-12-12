@@ -99,12 +99,36 @@ def parse(text):
     return rows
 
 
-def checks(cfg):
-    out = []
-    for c in (cfg or {}).get("alertChecks") or []:
-        if isinstance(c, dict) and c.get("name") and c.get("command"):
-            out.append(c)
+ALL = object()
+
+
+def _valid(lst):
+    return [c for c in lst or [] if isinstance(c, dict) and c.get("name") and c.get("command")]
+
+
+def checks(cfg, fleet=ALL):
+    """The configured checks: top-level `alertChecks`, plus `fleets.<id>.alertChecks` tagged with
+    their fleet. With `fleet` given (a session's fleet, or None for none), only the top-level checks
+    and that fleet's, where a fleet entry replaces a top-level one of the same name, as other fleet
+    keys lay over the top level. With ALL (the default), every top-level check and every check of
+    every fleet, so `run` and `overdue` see every copy any session can own. Acks are never shared
+    between copies: each copy is acked by its own owners."""
+    cfg = cfg or {}
+    top = _valid(cfg.get("alertChecks"))
+    fleets = cfg.get("fleets") if isinstance(cfg.get("fleets"), dict) else {}
+    ids = list(fleets) if fleet is ALL else ([fleet] if fleet in fleets else [])
+    out = list(top)
+    for fid in ids:
+        own = [dict(c, fleet=fid) for c in _valid((fleets.get(fid) or {}).get("alertChecks"))]
+        if fleet is not ALL:
+            out = [c for c in out if c["name"] not in {o["name"] for o in own}]
+        out += own
     return out
+
+
+def key(check):
+    """The store key of a check: its name, prefixed by its fleet for a fleet's own check."""
+    return f"{check['fleet']}/{check['name']}" if check.get("fleet") else check["name"]
 
 
 def owns(check, record):
@@ -114,8 +138,23 @@ def owns(check, record):
         return False
     import session_record as sr
     name = str((record or {}).get("name") or "")
+    if check.get("fleet") and check["fleet"] != session_fleet(record):
+        return False
     role = (record or {}).get("role") or sr.role_of(name)
     return owner == str(role or "").lower() or bool(re.search(r"\b" + re.escape(owner) + r"\b", name.lower()))
+
+
+def session_fleet(record):
+    """The fleet a session recorded, else the one its name carries, else None."""
+    if (record or {}).get("fleet"):
+        return record["fleet"]
+    import names
+    return names.fleet_of(str((record or {}).get("name") or ""))
+
+
+def owner_label(check):
+    """`owner`, or `owner@fleet` for a fleet's own check (so the roll-up names which fleet)."""
+    return f"{check.get('owner')}@{check['fleet']}" if check.get("fleet") else str(check.get("owner"))
 
 
 def store_path(root):
@@ -199,13 +238,13 @@ def run_check(check, root):
 def refresh(root, cfg, only=None, now=None, force=False, runner=run_check):
     """The store, with every check (or those in `only`) run unless run in the last CACHE_SECONDS."""
     now = now or time.time()
-    names = {c["name"] for c in only} if only is not None else None
+    wanted = {key(c) for c in only} if only is not None else None
     with locked(root):
         store = load_store(root)
-        due = [c for c in checks(cfg) if (names is None or c["name"] in names) and (
-            force or not (store.get(c["name"]) or {}).get("ranAt")
-            or now - float(store[c["name"]]["ranAt"]) >= CACHE_SECONDS)]
-    results = {c["name"]: runner(c, root) for c in due}  # outside the lock: a check may take minutes
+        due = [c for c in checks(cfg) if (wanted is None or key(c) in wanted) and (
+            force or not (store.get(key(c)) or {}).get("ranAt")
+            or now - float(store[key(c)]["ranAt"]) >= CACHE_SECONDS)]
+    results = {key(c): runner(c, root) for c in due}  # outside the lock: a check may take minutes
     with locked(root):
         store = load_store(root)
         for name, (rows, keep) in results.items():
@@ -258,7 +297,7 @@ def unacked(store, owned, state_text, root, state_path, now=None):
     now = now or time.time()
     out = []
     for c in owned:
-        for rid, row in ((store.get(c["name"]) or {}).get("rows") or {}).items():
+        for rid, row in ((store.get(key(c)) or {}).get("rows") or {}).items():
             if has_receipt(rid, state_text):
                 row["ackedAt"] = row.get("ackedAt") or now
                 continue
@@ -275,13 +314,14 @@ def overdue(root, cfg, now=None):
     """[(id, owner, hours, text)] for rows not acked within their check's overdueHours."""
     now = now or time.time()
     store = load_store(root)
+    every = checks(cfg)
     out = []
-    for c in checks(cfg):
+    for c in every:
         limit = float(c.get("overdueHours") or DEFAULT_OVERDUE_HOURS) * 3600
-        for rid, row in ((store.get(c["name"]) or {}).get("rows") or {}).items():
+        for rid, row in ((store.get(key(c)) or {}).get("rows") or {}).items():
             age = now - float(row.get("firstSeen") or now)
             if not row.get("ackedAt") and age >= limit:
-                out.append((rid, c.get("owner"), int(age // 3600), row.get("text") or ""))
+                out.append((rid, owner_label(c), int(age // 3600), row.get("text") or ""))
     return out
 
 
@@ -376,7 +416,7 @@ def check_reply(data, ctx):
         cfg = json.loads((Path(root) / sr.CONFIG_NAME).read_text())
     except (OSError, ValueError):
         return None
-    owned = [c for c in checks(cfg) if owns(c, rec)]
+    owned = [c for c in checks(cfg, fleet=session_fleet(rec)) if owns(c, rec)]
     if not owned:
         return None
     turn = read_turn(data.get("transcript_path"))
@@ -397,7 +437,7 @@ def check_reply(data, ctx):
         for c in owned:  # rows the turn's own runs printed are added; only `alerts.py run` drops rows
             printed = [o for cmd, o in turn[0] if _runs_of(c, cmd)]
             if printed:
-                store[c["name"]] = merge_rows(store.get(c["name"]) or {}, parse(printed[-1]), now, keep=True)
+                store[key(c)] = merge_rows(store.get(key(c)) or {}, parse(printed[-1]), now, keep=True)
         bad = unacked(store, owned, state_text, root, state_path)
         save_store(root, store)
     return message(bad, state_path or "your state file") if bad else None
@@ -428,9 +468,9 @@ def main(argv=None):
     store = refresh(root, cfg, force=a.force)
     n = 0
     for c in checks(cfg):
-        for rid, row in ((store.get(c["name"]) or {}).get("rows") or {}).items():
+        for rid, row in ((store.get(key(c)) or {}).get("rows") or {}).items():
             n += 1
-            print(f"ACTION {rid} {row.get('kind')} {row.get('text')}  [owner {c.get('owner')}"
+            print(f"ACTION {rid} {row.get('kind')} {row.get('text')}  [owner {owner_label(c)}"
                   f"{', acked' if row.get('ackedAt') else ''}]")
     print(f"{n} alert row(s)." if n else "No alert rows.")
     return 3 if n else 0
