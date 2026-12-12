@@ -58,10 +58,10 @@ migration). Give each its own fleet: add a `fleets` map to the config, start eac
   renews or frees it, and `lock break` refuses it while it is live. For one urgent PR, the person's
   own words open a **pass**: `lock pass --pr <N> --repo <o/r> --words "<their words>" --by
   "<name>"` lets that repo and PR through once, logged in the project's `passes.log`. Known gaps:
-  the GitHub web merge button and the GitHub apps; a seat (config dir) whose settings do not load
-  orca-fleet; other routes (curl or another HTTP client to the API, a script file that runs gh, an
-  alias or shell function); a pass is spent even when its merge then fails. A later step is a
-  GitHub ruleset on the repo, set by the repo's owner account. Numbers that must not collide
+  the GitHub web merge button and the GitHub apps (other repo collaborators with write access can
+  merge on the web); a seat (config dir) whose settings do not load orca-fleet; other routes (curl
+  or another HTTP client to the API, a script file that runs gh, an alias or shell function); a
+  pass is spent even when its merge then fails. Numbers that must not collide
   (migration numbers, lane numbers) are claimed with `fleets.py claim` or `fleets.py next`, and
   closed with `fleets.py unclaim` on merge or when the item is dropped.
 - **Parallel by default** (conduct, Starting and closing lanes). Work runs in parallel lanes and
