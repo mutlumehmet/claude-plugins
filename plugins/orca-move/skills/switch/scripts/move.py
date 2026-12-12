@@ -11,7 +11,12 @@ old tab failed when tty numbers were reused.
                         --fix copies the plain settings from the source seat (never login tokens)
                         and runs the config's `after_new_seat` command once per new seat; what is
                         left is a to-do list (sign in to these servers once, in a setup window).
-                        `go` and `move-all` refuse while it lists anything, unless --skip-preflight.
+                        An MCP server the target cannot use blocks only when a moving session
+                        called it (its transcript, fork parents and subagents) or the config's
+                        `mcp_always_needed` lists it; the rest are warn lines, written into the
+                        move note for after-move. From inside a session it checks that session;
+                        --all (or a run from outside) checks every live session of the seat.
+                        `go` and `move-all` refuse while it lists a to-do, unless --skip-preflight.
   plan [account]       says what would happen: this session, its account and family, the target
                         (named, or the twin with most quota left per orca-quota's readings), and
                         the resume script. Changes nothing.
@@ -30,11 +35,11 @@ old tab failed when tty numbers were reused.
                         once the person has said to move (or a standing rule allows it), and never
                         hands the person the line; a terminal works too.
 
-Usage: move.py preflight <account> [--account <from>] [--fix]
+Usage: move.py preflight <account> [--account <from>] [--all] [--fix]
        move.py plan [account] [--json] | move.py go <account> [--skip-preflight] | move.py cancel | move.py status
        move.py move-all <account> [--account <from>] [--wait N] [--force] [--assume-limited] [--dry-run] [--skip-preflight]
-Reads ~/.config/orca-strator/config.yaml (`accounts_file:`, and the optional `resume_env_file:` and
-`after_new_seat:`). Never reads or copies login tokens: each account must be logged in on its own.
+Reads ~/.config/orca-strator/config.yaml (`accounts_file:`, and the optional `resume_env_file:`,
+`after_new_seat:` and `mcp_always_needed:`). Never reads or copies login tokens: each account must be logged in on its own.
 """
 
 import glob
@@ -407,6 +412,54 @@ def first_cwd(cfg_dir, sid, fallback):
     return fallback
 
 
+def _transcript(cfg_dir, sid):
+    hits = glob.glob(os.path.join(cfg_dir, "projects", "*", f"{os.path.basename(sid)}.jsonl"))
+    return hits[0] if hits else None
+
+
+_TOOL_USE = re.compile(r'"type":"tool_use","id":"[^"]*","name":"(mcp__[^"]+)"')
+_FORKED = re.compile(r'"forkedFrom":\{"sessionId":"([^"]+)"')
+
+
+def used_tools(cfg_dir, rec):
+    """The MCP tools (`mcp__<server>__<tool>`) a session called, read from its own transcript, every
+    parent in its forkedFrom chain (a copied session starts a new file that names its parent), every
+    id in its record's formerNames (an account-box copy made before 0.4.13 keeps the original id only
+    there), and each of those files' subagent transcripts. None when any of those transcripts cannot
+    be found or read: the caller then treats every server as used (fail closed)."""
+    sid = (rec or {}).get("sessionId")
+    if not sid or not _transcript(cfg_dir, sid):
+        return None
+    queue = [sid] + [f.get("sessionId") for f in (rec.get("formerNames") or [])
+                     if isinstance(f, dict) and f.get("sessionId")]
+    seen, names = set(), set()
+    while queue:
+        s = queue.pop()
+        if s in seen:
+            continue
+        seen.add(s)
+        path = _transcript(cfg_dir, s)
+        if not path:
+            return None
+        for f in [path] + sorted(glob.glob(os.path.join(path[:-len(".jsonl")], "subagents", "*.jsonl"))):
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        if '"tool_use"' in line:
+                            names.update(_TOOL_USE.findall(line))
+                        if f == path and '"forkedFrom"' in line:
+                            queue += _FORKED.findall(line)
+            except OSError:
+                return None
+    return names
+
+
+def tool_prefix(server):
+    """The prefix Claude Code gives a server's tools: every character outside [A-Za-z0-9_-] becomes _
+    ("claude.ai Notion" -> mcp__claude_ai_Notion__)."""
+    return "mcp__" + re.sub(r"[^A-Za-z0-9_-]", "_", server) + "__"
+
+
 def used(ident):
     """Highest live percent of an account's saved readings, or None when orca-quota has none."""
     try:
@@ -503,6 +556,7 @@ def plan(target=None):
         "autoExit": mod_loaded(rec["pid"], rec.get("procStart"), cur_dir),
         "fromDir": cur_dir,
         "toDir": tdir,
+        "formerNames": rec.get("formerNames") or [],
     }
 
 
@@ -609,12 +663,17 @@ def go(target, skip_preflight=False):
         print(p["why"])
         return 1
     if not skip_preflight:
-        todo, _ = preflight_checks(p["from"], p["to"], [p["cwd"]], fix=False, health=True)
+        me = {"sessionId": p["session"], "formerNames": p.get("formerNames") or []}
+        todo, fixed = preflight_checks(p["from"], p["to"], [p["cwd"]], fix=False, health=True, sessions=[me])
         if todo:
-            print_preflight(p["from"], p["to"], todo, [])
+            print_preflight(p["from"], p["to"], todo, fixed)
             print("Refused: fix the list above first (`move.py preflight " + p["to"] + " --fix`), "
                   "or move anyway with --skip-preflight.")
             return 1
+        for line in fixed:
+            if isinstance(line, Warn):
+                print(line)
+        note_unsigned(Path(p["note"]), p["to"], warned(fixed))
     MOVES.mkdir(parents=True, exist_ok=True)
     Path(p["script"]).write_text("#!/bin/sh\n# orca-move: resume this session in " + p["to"] + "\n" + p["body"], encoding="utf-8")
     (MOVES / f"{p['session'][:8]}.json").write_text(json.dumps(p, indent=2))
@@ -668,18 +727,22 @@ def write_seat(cfg_dir, change):
 
 
 def mcp_health(tdir, cwd):
-    """{server: state} from `claude mcp list` run as the target seat in cwd; None when it cannot run.
-    The state is "ok", "auth" (needs a sign-in) or "failed"."""
+    """{server: state} from `claude mcp list` run as the target seat in cwd; None when it cannot run
+    or exits non-zero (a config error exits 1 with nothing on stdout, which must not read as "no
+    servers"). The state is "ok", "auth" (needs a sign-in) or "failed"."""
     env = dict(C_ENV)
     if tdir == real("~/.claude"):
         env.pop("CLAUDE_CONFIG_DIR", None)
     else:
         env["CLAUDE_CONFIG_DIR"] = tdir
     try:
-        out = subprocess.run(["claude", "mcp", "list"], capture_output=True, text=True, timeout=120,
-                             env=env, cwd=cwd if os.path.isdir(cwd) else None).stdout
+        r = subprocess.run(["claude", "mcp", "list"], capture_output=True, text=True, timeout=120,
+                           env=env, cwd=cwd if os.path.isdir(cwd) else None)
     except (OSError, subprocess.SubprocessError):
         return None
+    if r.returncode != 0:
+        return None
+    out = r.stdout
     states = {}
     for line in out.splitlines():
         m = re.match(r"^([^\s:][^:]*?):\s.*\s-\s(.*)$", line.strip())
@@ -690,14 +753,70 @@ def mcp_health(tdir, cwd):
     return states
 
 
+def trusted_at(projects, cwd):
+    """The folder whose trust covers cwd on a seat: cwd itself or its nearest trusted ancestor. That is
+    what Claude Code does (measured on 2.1.346 in a seeded temp config dir: a subfolder of a trusted
+    folder opens without the trust dialog, inside a git repository or not; with nothing trusted the
+    dialog shows). Ancestors are whole path parts (/a/b never covers /a/b-x). For a folder inside home
+    the walk stops below home: home and the folders above it never count (not measured, so the
+    stricter rule). None when nothing covers it."""
+    home = os.path.normpath(str(HOME))
+    p = os.path.normpath(cwd)
+    inside_home = p.startswith(home + os.sep)
+    while True:
+        if p == home and inside_home:
+            return None
+        if p != home and (projects.get(p) or {}).get("hasTrustDialogAccepted"):
+            return p
+        parent = os.path.dirname(p)
+        if parent == p:
+            return None
+        p = parent
+
+
+class Warn(str):
+    """A preflight line that does not block the move: servers the target cannot use yet that the moving
+    sessions never called. `names` lists them for the move note."""
+    def __new__(cls, text, names):
+        o = super().__new__(cls, text)
+        o.names = sorted(names)
+        return o
+
+
+def warned(lines):
+    return sorted({n for line in lines if isinstance(line, Warn) for n in line.names})
+
+
+def note_unsigned(note, target, names):
+    """Writes the servers preflight let through into the move note's `## MCP servers` section, so
+    after-move checks them on arrival and tells the person."""
+    if not names:
+        return
+    line = (f"not working on {target} at the move (this session never called them; sign in with /mcp "
+            f"there when one is needed): {', '.join(names)}\n")
+    text = note.read_text() if note.exists() else ""
+    if line in text:
+        return
+    if "## MCP servers\n" in text:
+        text = text.replace("## MCP servers\n", "## MCP servers\n" + line, 1)
+    else:
+        text = text.rstrip("\n") + ("\n\n" if text else "") + "## MCP servers\n" + line
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text(text)
+
+
 def setup_line(tdir):
     if tdir == real("~/.claude"):
         return "env -u CLAUDE_CONFIG_DIR command claude"
     return f"CLAUDE_CONFIG_DIR={shlex.quote(tdir)} command claude"
 
 
-def preflight_checks(src, target, cwds, fix=False, health=True):
-    """Returns (todo, fixed): lines the person still has to act on, and lines --fix took care of."""
+def preflight_checks(src, target, cwds, fix=False, health=True, sessions=None):
+    """Returns (todo, fixed): lines the person still has to act on, and lines --fix took care of
+    (plus "note: " and "warn: " lines; a warn line is a Warn, carrying the server names). sessions:
+    the pid records of the sessions moving. An MCP server the target cannot use blocks only when one
+    of them called it (or config `mcp_always_needed` lists it); else it is a warn line. Without
+    sessions, or when a transcript cannot be found, every such server blocks."""
     accs = accounts()
     sdir, tdir = accs[src]["dir"], accs[target]["dir"]
     s, t = read_seat(sdir), read_seat(tdir)
@@ -717,14 +836,24 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
         want = {k: sp.get(cwd, {}).get(k) for k in PROJECT_KEYS if sp.get(cwd, {}).get(k) not in (None, [], False)}
         have = tp.get(cwd, {})
         gap = {k: v for k, v in want.items() if have.get(k) in (None, [], False)}
-        if not gap:
-            if not have.get("hasTrustDialogAccepted") and not sp.get(cwd, {}).get("hasTrustDialogAccepted"):
-                todo.append(f"{cwd} is not trusted on {target} (nor on {src}): open `{setup_line(tdir)}` there once and accept.")
+        covered = trusted_at(tp, cwd)
+        if covered:  # a trusted parent folder on the target covers it, as Claude Code does
+            gap.pop("hasTrustDialogAccepted", None)
+        if gap:
+            if fix and write_seat(tdir, lambda d, c=cwd, g=gap: d.setdefault("projects", {}).setdefault(c, {}).update(g)):
+                fixed.append(f"copied project settings for {cwd}: {', '.join(sorted(gap))}")
+            else:
+                todo.append(f"{cwd} on {target} lacks {', '.join(sorted(gap))} (--fix copies them from {src})")
+        if covered or "hasTrustDialogAccepted" in gap:
             continue
-        if fix and write_seat(tdir, lambda d, c=cwd, g=gap: d.setdefault("projects", {}).setdefault(c, {}).update(g)):
-            fixed.append(f"copied project settings for {cwd}: {', '.join(sorted(gap))}")
+        via = trusted_at(sp, cwd)  # trusted on the source only through a parent folder: copy that one
+        if not via:
+            todo.append(f"{cwd} is not trusted on {target} (nor on {src}): open `{setup_line(tdir)}` there once and accept.")
+        elif fix and write_seat(tdir, lambda d, c=via: d.setdefault("projects", {}).setdefault(c, {}).update(
+                {"hasTrustDialogAccepted": True})):
+            fixed.append(f"copied project settings for {via}: hasTrustDialogAccepted (covers {cwd})")
         else:
-            todo.append(f"{cwd} on {target} lacks {', '.join(sorted(gap))} (--fix copies them from {src})")
+            todo.append(f"{via} (which covers {cwd}) is not trusted on {target} (--fix copies it from {src})")
     # Chrome: copy the source's keys when Chrome is on there
     if s.get("claudeInChromeDefaultEnabled"):
         gap = {k: s[k] for k in CHROME_KEYS if k in s and t.get(k) != s[k]}
@@ -742,9 +871,15 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
             if states is None:
                 todo.append(f"could not run `claude mcp list` as {target}; check its MCP servers by hand.")
                 break
-            before = mcp_health(sdir, cwd) or {}
+            before = mcp_health(sdir, cwd)
+            if before is None:  # without the source's list nothing can be ruled out: refuse
+                todo.append(f"could not run `claude mcp list` as {src}, so which servers work there is "
+                            "unknown; run preflight again, or check the MCP servers by hand.")
+                break
+            # Only a server that works on the source is a gap the move makes. One the source does
+            # not list at all (an account connector nobody signed in to there) goes on the note line.
             for name, state in states.items():
-                if state == "ok" or (before and before.get(name, "ok") != "ok"):
+                if state == "ok" or before.get(name) != "ok":
                     continue
                 (auth if state == "auth" else bad).add(name)
                 where.setdefault(name, cwd)
@@ -753,7 +888,23 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
             for name, state in before.items():
                 if state == "ok" and name not in states:
                     absent.add(name)
-            extra.update(n for n in states if before and n not in before)
+            extra.update(n for n in states if n not in before)
+        # Block only on what the moving sessions called; the rest is a warn line and goes in the note
+        used_set = None
+        if sessions:
+            used_set = set()
+            for r in sessions:
+                got = used_tools(sdir, r)
+                if got is None:
+                    used_set = None
+                    break
+                used_set |= got
+        always = {n.strip() for n in (read_config().get("mcp_always_needed") or "").split(",") if n.strip()}
+
+        def needed(name):
+            return used_set is None or name in always or any(u.startswith(tool_prefix(name)) for u in used_set)
+        unused = sorted(n for n in auth | bad | absent if not needed(n))
+        auth, bad, absent = ({n for n in g if needed(n)} for g in (auth, bad, absent))
         if auth:
             cwd = where[sorted(auth)[0]]
             todo.append(f"sign in once on {target}: {', '.join(sorted(auth))}. Open a window, "
@@ -767,6 +918,11 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
                         f"or added with `claude mcp add` as {target})")
         if extra:
             fixed.append(f"note: {target} has servers {src} does not: {', '.join(sorted(extra))}")
+        if unused:
+            fixed.append(Warn(f"warn: {target} cannot use {', '.join(unused)} yet (sign-in needed, failing or "
+                              f"missing there), but the moving session never called {'it' if len(unused) == 1 else 'them'}: "
+                              "not a blocker. The move note lists them and after-move reports them on arrival; "
+                              f"sign in with /mcp on {target} when one is needed.", unused))
     # a seat moved to for the first time: run the person's own hook (config `after_new_seat`)
     seen = SEATS_SEEN.read_text().split() if SEATS_SEEN.exists() else []
     hook = read_config().get("after_new_seat")
@@ -789,12 +945,15 @@ def preflight_checks(src, target, cwds, fix=False, health=True):
 def print_preflight(src, target, todo, fixed):
     print(f"preflight {src} -> {target}: " + ("clean" if not todo else f"{len(todo)} to do"))
     for line in fixed:
-        print(line if line.startswith("note: ") else "fixed: " + line)
+        print(line if line.startswith(("note: ", "warn: ")) else "fixed: " + line)
     for i, line in enumerate(todo, 1):
         print(f"{i}. {line}")
 
 
-def preflight(target, account=None, fix=False):
+def preflight(target, account=None, fix=False, all_sessions=False):
+    """Run from inside a session on the source seat, it checks that session only (what `go` checks).
+    With all_sessions, or from outside (a terminal, or --account naming a seat this caller does not
+    run on), it checks every live session of the source seat (what `move-all` checks)."""
     accs = accounts()
     cur_dir = real(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
     src = account or next((k for k, v in accs.items() if v["dir"] == cur_dir), None)
@@ -802,8 +961,12 @@ def preflight(target, account=None, fix=False):
         print(f"Unknown account {target if src in accs else src or cur_dir}. Known: {', '.join(accs)}.")
         return 2
     src_dir = accs[src]["dir"]
-    cwds = [first_cwd(src_dir, r["sessionId"], r.get("cwd") or str(HOME)) for r in live_records(src_dir)]
-    todo, fixed = preflight_checks(src, target, cwds, fix=fix)
+    me = this_session(src_dir) if src_dir == cur_dir and not all_sessions else None
+    recs = [me] if me and me.get("sessionId") else live_records(src_dir)
+    cwds = [first_cwd(src_dir, r["sessionId"], r.get("cwd") or str(HOME)) for r in recs]
+    todo, fixed = preflight_checks(src, target, cwds, fix=fix, sessions=recs)
+    print("checking " + ("this session only (--all checks every live session of " + src + ")" if me
+                         else f"every live session of {src} ({len(recs)})"))
     print_preflight(src, target, todo, fixed)
     return 0 if not todo else 1
 
@@ -1089,7 +1252,7 @@ def send_term(pid):
         return False
 
 
-def prepare(rec, src, target, accs):
+def prepare(rec, src, target, accs, unsigned=()):
     """Writes the resume script, the move record and the move note for one session. Returns the record."""
     sid = rec["sessionId"]
     src_dir, tdir = accs[src]["dir"], accs[target]["dir"]
@@ -1110,6 +1273,7 @@ def prepare(rec, src, target, accs):
     if not note.exists():  # a note the session wrote itself (switch) is better than ours
         note.write_text(note_text(rec, src, target, src_dir))
     add_sections(note, rec, src_dir, cwd)
+    note_unsigned(note, target, list(unsigned))
     return p
 
 
@@ -1151,12 +1315,15 @@ def move_all(target, account=None, wait=60, force=False, dry=False, assume_limit
     me_sid = me.get("sessionId") if me else None
     at_limit = assume_limited or limited(src)
     recs = [r for r in live_records(src_dir) if r["sessionId"] != me_sid]
+    unsigned = []
     if not skip_preflight:
-        cwds = [first_cwd(src_dir, r["sessionId"], r.get("cwd") or str(HOME)) for r in recs + ([me] if me_sid else [])]
-        todo, _ = preflight_checks(src, target, cwds, fix=False, health=True)
-        print_preflight(src, target, todo, [])
+        moving = recs + ([me] if me_sid else [])
+        cwds = [first_cwd(src_dir, r["sessionId"], r.get("cwd") or str(HOME)) for r in moving]
+        todo, fixed = preflight_checks(src, target, cwds, fix=False, health=True, sessions=moving)
+        print_preflight(src, target, todo, [line for line in fixed if isinstance(line, Warn)])
+        unsigned = warned(fixed)
         if todo and not dry:
-            print(f"Refused: fix the list above first (`move.py preflight {target} --account {src} --fix`), "
+            print(f"Refused: fix the list above first (`move.py preflight {target} --account {src} --all --fix`), "
                   "or move anyway with --skip-preflight.")
             return 1
     verb = "would move" if dry else "moved"
@@ -1171,7 +1338,7 @@ def move_all(target, account=None, wait=60, force=False, dry=False, assume_limit
             print(f"{verb} {title}: {why}")
             counts["moved"] += 1
             return
-        ok, msg = end_and_resume(prepare(rec, src, target, accs))
+        ok, msg = end_and_resume(prepare(rec, src, target, accs, unsigned))
         print(f"{'moved' if ok else 'skipped'} {title}: {msg}")
         if ok and "new window" in msg:
             opened.append(rec)
@@ -1239,6 +1406,7 @@ def move_all(target, account=None, wait=60, force=False, dry=False, assume_limit
                 MOVES.mkdir(parents=True, exist_ok=True)
                 note.write_text(note_text(me, src, target, src_dir))
             add_sections(note, me, src_dir, first_cwd(src_dir, me_sid, me.get("cwd") or str(HOME)))
+            note_unsigned(note, target, unsigned)
             go(target, skip_preflight=True)
             counts["moved"] += 1
     print(f"done: {counts['moved']} {verb}, {counts['skipped']} skipped.")
@@ -1436,7 +1604,7 @@ def main():
         return go(rest[0], skip_preflight="--skip-preflight" in rest)
     if cmd == "preflight" and rest and not rest[0].startswith("-"):
         acct = rest[rest.index("--account") + 1] if "--account" in rest[:-1] else None
-        return preflight(rest[0], account=acct, fix="--fix" in rest)
+        return preflight(rest[0], account=acct, fix="--fix" in rest, all_sessions="--all" in rest)
     if cmd == "move-all" and rest and not rest[0].startswith("-"):
         target, opts = rest[0], rest[1:]
         def opt(name, default=None):

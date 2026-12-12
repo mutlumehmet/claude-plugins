@@ -31,7 +31,10 @@ background jobs ended; its message address changed.
      named `claude` may have overridden the variable.
    - **MCP servers:** every server under `## MCP servers` should show up as tools
      (`mcp__<server>__...`). Use ToolSearch with each server's name, since servers still
-     connecting appear late. List each one missing.
+     connecting appear late. List each one missing. A line "not working on <account> at the
+     move" names servers preflight let through because this session never called them: report
+     each still missing as "not signed in on <account>, sign in with /mcp when it is needed",
+     not as a failure of the move.
    - **Chrome:** when the old session had Chrome (the resume line carried `--chrome`, visible with
      `ps -o command= -p $PPID`), the `mcp__claude-in-chrome__*` tools should exist.
    Put any gap at the very top of the report, with the fix: "sign in to <server> on <account>
