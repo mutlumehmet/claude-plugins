@@ -77,7 +77,7 @@ REASON = ("Queue gate: {lane} is busy ({why}). This order names {items}, which {
 
 
 LED_REASON = ("Queue gate: this message is about {lane}'s own item {lead}, but it also names {items} in a way "
-              "that reads as new work. If {items} is only news or a dependency, say it as news "
+              "that reads as new work. If it is only news or a dependency, say it as news "
               "(\"{lead}: rebase, <item> merged first\") or add `waits: <reason>`; if it is new work, start a "
               "new lane for it.")
 
@@ -280,7 +280,7 @@ def decide(message, sender, target, cfg, cwd=None):
     if m and wait_ok(m.group(1), writers):
         return None
     items = ", ".join(new[:6]) + (f" and {len(new) - 6} more" if len(new) > 6 else "")
-    if named[0] in current:
+    if named[0] in current and len(new) == 1:  # one other item, led by its own: maybe a dependency worded as work
         return LED_REASON.format(lane=name, lead=named[0], items=items)
     return REASON.format(lane=name, why="; ".join(busy), items=items, verb="is" if len(new) == 1 else "are",
                          them="it" if len(new) == 1 else "them", cap=cap)
