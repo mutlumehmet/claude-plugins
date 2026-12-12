@@ -60,8 +60,10 @@ migration). Give each its own fleet: add a `fleets` map to the config, start eac
   "<name>"` lets that repo and PR through once, logged in the project's `passes.log`. Known gaps:
   the GitHub web merge button and the GitHub apps (other repo collaborators with write access can
   merge on the web); a seat (config dir) whose settings do not load orca-fleet; other routes (curl
-  or another HTTP client to the API, a script file that runs gh, an alias or shell function); a
-  pass is spent even when its merge then fails. Numbers that must not collide
+  or another HTTP client to the API; a command word built at run time, such as `G=gh; $G ...` or
+  `$(echo gh) ...`; a whole command in a variable, `bash -c "$CMD"`; a script language calling gh
+  in list form; a shell reading a file, `sh script.sh` or `bash < file`; gh aliases and gh
+  extensions; ssh to another machine); a pass is spent even when its merge then fails. Numbers that must not collide
   (migration numbers, lane numbers) are claimed with `fleets.py claim` or `fleets.py next`, and
   closed with `fleets.py unclaim` on merge or when the item is dropped.
 - **Parallel by default** (conduct, Starting and closing lanes). Work runs in parallel lanes and

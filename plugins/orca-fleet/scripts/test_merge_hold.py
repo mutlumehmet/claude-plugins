@@ -183,6 +183,32 @@ class Hook(Base):
         self.assertIn("same PR twice", err)
         self.assertEqual(self.hook("gh pr merge 5 --repo example/app")[0], 0)  # the pass was not spent by it
 
+    def test_validator_sweep_forms_block(self):
+        """Sweep on 0483c0b (S9-1713): variables, here-strings, process substitution, eval, wrappers."""
+        self.fleets("lock", "take", "--job", "demo-hold", "--by", "Demo hold")
+        for c in ('gh api -XPUT "repos/example/app/pulls/$N/merge"',
+                  'gh api -XPUT "repos/example/app/pulls/${N}/merge"',
+                  'gh api -X "$M" repos/example/app/pulls/5/merge',
+                  'P=repos/example/app/pulls/5/merge; gh api -X PUT "$P"',
+                  "gh api https://api.github.com/graphql -f query=@/no/such/q.graphql",
+                  "gh api /graphql -f query='mutation{mergePullRequest(input:{}){clientMutationId}}'",
+                  'a=(pr merge 5); gh "${a[@]}"',
+                  'c="pr merge"; gh $c 5',
+                  'f(){ gh "$@"; }; f pr merge 5',
+                  "gh pr $'merge' 5",
+                  "bash <<< 'gh pr merge 5'",
+                  'sh <<<"gh pr merge 5"',
+                  "bash <(echo 'gh pr merge 5')",
+                  "source <(echo 'gh pr merge 5')",
+                  'eval "$(echo gh pr merge 5)"',
+                  "eval $(printf 'gh pr merge %s' 5)",
+                  "arch -arm64 gh pr merge 5",
+                  "parallel gh pr merge ::: 5",
+                  "flock /tmp/x gh pr merge 5",
+                  "script -q /dev/null gh pr merge 5"):
+            self.assertEqual(self.hook(c)[0], 2, c)
+        self.assertEqual(self.hook("gh api graphql -F owner=\"$OWNER\" -f query='query($owner:String!){repository(owner:$owner,name:\"x\"){id}}'")[0], 0)
+
     def test_ordinary_reads_with_dollars_backticks_or_names_still_run(self):
         self.fleets("lock", "take", "--job", "demo-hold", "--by", "Demo hold")
         for c in ("gh api graphql -f query='query($n:String!){repository(owner:\"a\",name:$n){id}}' -F n=app",

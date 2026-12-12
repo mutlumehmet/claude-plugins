@@ -25,8 +25,10 @@ A pass: `fleets.py lock pass --pr <N> --words "<the person's exact words>"` lets
 PR through once (repo and PR must be known from the command); the hook spends it and logs it in the
 lock's project folder (passes.log).
 
-Known gaps (README): the GitHub web button and apps, curl or another HTTP client, a script file that
-runs gh, an alias or shell function, and any seat that does not load orca-fleet.
+Known gaps (README): the GitHub web button and apps; curl or another HTTP client; a command word built
+at run time (`G=gh; $G ...`, `$(echo gh) ...`) or a whole command in a variable (`bash -c "$CMD"`); a
+script language calling gh in list form; a shell reading a file (`sh script.sh`, `bash < file`); gh
+aliases and extensions; ssh to another machine; any seat that does not load orca-fleet.
 
 Never breaks a Bash call on its own error: an exception lets the command through and goes to stderr.
 """
@@ -51,14 +53,15 @@ MUTATIONS = ("mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullReque
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
 SCRIPTERS = {"python", "python3", "node", "perl", "ruby", "osascript"}
 SIMPLE_WRAPPERS = {"sudo", "doas", "env", "command", "builtin", "exec", "nohup", "nice", "caffeinate", "time",
-                   "xargs", "watch", "stdbuf", "chronic", "unbuffer"}
+                   "xargs", "watch", "stdbuf", "chronic", "unbuffer", "arch", "parallel", "ionice", "chrt"}
+FILE_WRAPPERS = {"flock", "script"}  # options, then one file argument, then the command
 TRANSPARENT = {"{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time"}
 CONTROL = set(";&|()")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 UNKNOWN_CTX = re.compile(r"(?:^|[\s;&|(`])(?:cd|pushd)(?:\s|$)|\bGH_REPO=|\bGH_HOST=|\bgit\s+-C\b")
 SHELL_PIPE = re.compile(r"\|\s*(?:\S*/)?(?:sudo\s+)?(?:bash|sh|zsh|dash|ksh|fish)\b(?!\s+-c)")
 PR_URL = re.compile(r"^(?:https?://)?(?:[\w.-]+/)?([\w.-]+)/([\w.-]+)/pull/(\d+)(?:[/?#].*)?$")
-API_MERGE = re.compile(r"pulls/(\d+)/merge/?(?:\?.*)?$")
+API_MERGE = re.compile(r"pulls/([^/]+)/merge/?(?:\?.*)?$")
 API_PATH = re.compile(r"^(?:https?://[^/]+)?/?(?:api/v3/)?repos/([\w.-]+)/([\w.-]+)/pulls/(\d+)/merge/?(?:\?.*)?$")
 # Value-taking options of `gh pr merge` and `gh api`, so their values are not read as the positional.
 PR_MERGE_VALUED = {"--repo", "-R", "--body", "-b", "--body-file", "-F", "--subject", "-t",
@@ -186,6 +189,12 @@ def _unwrap(words):
                                       or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[i])):
                 i += 2 if words[i] in ("-n", "-I", "-u", "-C") else 1
             continue
+        if b in FILE_WRAPPERS:
+            i += 1
+            while i < len(words) and words[i].startswith("-"):
+                i += 1
+            i += 1  # the lock file or typescript file
+            continue
         if b in ("timeout", "gtimeout"):
             i += 1
             while i < len(words) and words[i].startswith("-"):
@@ -202,6 +211,9 @@ def _unwrap(words):
         if b in SHELLS:
             for j in range(i + 1, len(words)):
                 x = words[j]
+                if x.startswith("<<<"):  # here-string fed to the shell
+                    nested.append(("shell", x[3:] or (words[j + 1] if j + 1 < len(words) else "")))
+                    return [], nested
                 if re.match(r"^-[a-z]*c[a-z]*$", x) and j + 1 < len(words):
                     nested.append(("shell", words[j + 1]))
                     return [], nested
@@ -282,7 +294,9 @@ def _opaque(args):
                 x[2:] if re.match(r"^-[fF].+", x) else None))
         if val is None:
             continue
-        v = val.split("=", 1)[1] if "=" in val else val
+        if not val.startswith("query="):  # other fields carry shell variables in ordinary reads
+            continue
+        v = val.split("=", 1)[1]
         # GraphQL's own variables are $name, never ${...}: a ${VAR} is the shell's, so unreadable
         if "$(" in v or "${" in v or "`" in v or (re.search(r"\$", v) and "{" not in v):
             return True
@@ -304,13 +318,18 @@ def _backticks(text):
     return out
 
 
-GRAPHQL_CALL = re.compile(r"\bgh\b[^;&|\n]*\bapi\b[^;&|\n]*\bgraphql\b")
+PROC_SUB = re.compile(r"(?:^|[\s;&|(])(?:\S*/)?(?:bash|sh|zsh|dash|ksh|fish|source|\.)\s+<\(")
+EVAL = re.compile(r"(?:^|[\s;&|(])eval\b")
+GRAPHQL_CALL = re.compile(r"\bgh\b[^;&|\n]*\bapi\b[^;&|\n]*graphql\b")
 
 
 def _gh(args, cwd):
     """Merges in one gh call's arguments (after `gh`)."""
     while args and args[0].startswith("-"):  # global flags, rare
         args = args[1:]
+    # A subcommand built from a variable, array or "$@" cannot be read: count it as a merge, target unknown.
+    if args and ("$" in args[0] or (args[0] == "pr" and len(args) > 1 and "$" in args[1])):
+        return [Merge("gh <subcommand from a variable>")]
     if len(args) >= 2 and args[0] == "pr" and args[1] == "merge":
         rest = args[2:]
         if "--disable-auto" in rest:
@@ -333,18 +352,23 @@ def _gh(args, cwd):
         pos = _positionals(rest, API_VALUED)
         if not pos:
             return []
-        if pos[0] == "graphql":
+        if re.sub(r"^(?:https?://[^/]+)?/*(?:api/)?", "", pos[0]).rstrip("/") == "graphql":
             text = _graphql_text(rest, cwd)
             # A query that is a variable or a command substitution cannot be read: treat it as a merge.
             if text is None or any(m in text for m in MUTATIONS) or _opaque(rest):
                 return [Merge("gh api graphql")]
             return []
         method = (_opt_value(rest, ["--method", "-X"]) or "").upper()
+        put = method == "PUT" or "$" in method or "`" in method  # a method from a variable may be PUT
         tail = API_MERGE.search(pos[0])
-        if tail and method == "PUT":
+        if put and tail:
             # gh fills {owner}/{repo} and :owner/:repo from the folder's remote: only a literal path names the repo
             m = API_PATH.match(pos[0])
-            return [Merge("gh api PUT pulls/N/merge", f"{m.group(1)}/{m.group(2)}" if m else None, int(tail.group(1)))]
+            n = tail.group(1)
+            return [Merge("gh api PUT pulls/N/merge", f"{m.group(1)}/{m.group(2)}" if m else None,
+                          int(n) if n.isdigit() else None)]
+        if put and re.search(r"[$`]", pos[0]):  # the whole path from a variable
+            return [Merge("gh api PUT <path from a variable>")]
     return []
 
 
@@ -386,8 +410,8 @@ def find_merges(cmd, cwd=None, depth=0):
             merges += find_merges(m.group(3), cwd, depth + 1) if re.search(r"\b(?:bash|sh|zsh|dash|ksh|fish)\b", opener) \
                 else scan_text(m.group(3))
         body_less = body_less.replace(m.group(3), "")
-    if SHELL_PIPE.search(body_less):
-        merges += scan_text(body_less)
+    if SHELL_PIPE.search(body_less) or PROC_SUB.search(body_less) or EVAL.search(body_less):
+        merges += scan_text(body_less)  # text fed to a shell, a process substitution or eval: scan it
     try:
         cmds = _commands(body_less)
     except ValueError:
