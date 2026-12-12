@@ -1,0 +1,6 @@
+// The value $.mcp.call returned to a hooks module for notion-query-data-sources (the openLines query), captured live on 11 Dec 2026 23:28 UTC
+// by a throwaway hooks module (turn.complete -> $.mcp.call -> JSON.stringify to a file), through the claude.ai Notion connector.
+// Byte for byte as captured, except every Notion id (line page urls and Comment ids, dashed and undashed forms in step) ->
+// a fixed fake id of the same shape (feedNNNN-0000-4000-8000-00000000NNNN), consistent with the get-comments fixture.
+// Nothing else changed (it holds no email or words; window names are kept).
+export default {"content":[{"type":"text","text":"{\"results\":[{\"Taken by\":\"\",\"Window\":\"Orchestrator structure\",\"Comment id\":\"feed000a-0000-4000-8000-00000000000a\",\"State\":\"Waiting\",\"url\":\"https://app.notion.com/p/feed000b00004000800000000000000b\"},{\"Taken by\":\"\",\"Window\":\"Orchestrator structure\",\"Comment id\":\"feed000c-0000-4000-8000-00000000000c\",\"State\":\"Waiting\",\"url\":\"https://app.notion.com/p/feed000d00004000800000000000000d\"},{\"Taken by\":\"\",\"Window\":\"Orchestrator structure\",\"Comment id\":\"feed000e-0000-4000-8000-00000000000e\",\"State\":\"Waiting\",\"url\":\"https://app.notion.com/p/feed000f00004000800000000000000f\"}],\"has_more\":false}"}],"isError":false}
