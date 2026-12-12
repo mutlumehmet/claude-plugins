@@ -145,6 +145,33 @@ class Hook(Base):
         for f in forms:
             self.assertEqual(self.hook(f)[0], 2, f)
 
+    def test_unreadable_targets_fail_closed(self):
+        """Validator run on the diff: placeholders, variables, backticks, a URL against --repo (S9-1713)."""
+        self.fleets("lock", "take", "--job", "demo-hold", "--by", "Demo hold")
+        for c in ("gh api -X PUT 'repos/{owner}/{repo}/pulls/5/merge'",
+                  "gh api -X PUT repos/:owner/:repo/pulls/5/merge",
+                  "gh api -X PUT repos/$O/app/pulls/5/merge",
+                  "R=other; gh pr merge 5 --repo $R/tool",
+                  'gh pr merge 5 --repo "${OWNER}/tool"',
+                  "echo `gh pr merge 5 --repo example/app`",
+                  "Q='mutation{mergePullRequest(input:{})}'; gh api graphql -f query=\"$Q\"",
+                  'gh api graphql -f query="$(cat q.graphql)"',
+                  "gh pr merge --repo other/tool https://github.com/example/app/pull/5"):
+            self.assertEqual(self.hook(c)[0], 2, c)
+        self.assertEqual(self.hook("gh pr merge --repo example/app https://github.com/example/app/pull/5")[0], 2)
+        self.assertEqual(self.hook("gh pr merge --repo other/tool https://github.com/other/tool/pull/5")[0], 0)
+
+    def test_a_pass_opens_only_its_own_projects_lock(self):
+        self.fleets("lock", "take", "--job", "demo-hold", "--by", "Demo hold")
+        other = tempfile.mkdtemp()
+        self.fleets("lock", "take", "--by", "Lane A", session="sa", project=other)
+        self.fleets("lock", "pass", "--pr", "5", "--repo", "example/app", "--words", "yes 5", "--by", "Lane A",
+                    project=other)
+        self.assertEqual(self.hook("gh pr merge 5 --repo example/app")[0], 2)  # the job lock has no pass
+        self.fleets("lock", "pass", "--pr", "5", "--words", "yes 5", "--by", "Lane A")
+        self.assertEqual(self.hook("gh pr merge 5 --repo example/app")[0], 0)  # both projects passed
+        self.assertEqual(self.hook("gh pr merge 5 --repo example/app")[0], 2)  # both spent
+
     def test_graphql_from_a_file(self):
         self.fleets("lock", "take", "--job", "demo-hold", "--by", "Demo hold")
         q = os.path.join(self.project, "m.graphql")

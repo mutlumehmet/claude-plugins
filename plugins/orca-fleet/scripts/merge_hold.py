@@ -58,6 +58,7 @@ HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*(?=\n|
 UNKNOWN_CTX = re.compile(r"(?:^|[\s;&|(`])(?:cd|pushd)(?:\s|$)|\bGH_REPO=|\bGH_HOST=|\bgit\s+-C\b")
 SHELL_PIPE = re.compile(r"\|\s*(?:\S*/)?(?:sudo\s+)?(?:bash|sh|zsh|dash|ksh|fish)\b(?!\s+-c)")
 PR_URL = re.compile(r"^(?:https?://)?(?:[\w.-]+/)?([\w.-]+)/([\w.-]+)/pull/(\d+)(?:[/?#].*)?$")
+API_MERGE = re.compile(r"pulls/(\d+)/merge/?(?:\?.*)?$")
 API_PATH = re.compile(r"^(?:https?://[^/]+)?/?(?:api/v3/)?repos/([\w.-]+)/([\w.-]+)/pulls/(\d+)/merge/?(?:\?.*)?$")
 # Value-taking options of `gh pr merge` and `gh api`, so their values are not read as the positional.
 PR_MERGE_VALUED = {"--repo", "-R", "--body", "-b", "--body-file", "-F", "--subject", "-t",
@@ -74,7 +75,7 @@ def now():
 
 def norm_repo(r):
     """owner/repo, lower case, from `o/r`, `HOST/o/r`, a URL or with `.git`; None when it is not one."""
-    if not r:
+    if not r or re.search(r"[$`{}*~:\\]", str(r)):  # a variable, glob or placeholder: not a literal repo
         return None
     s = re.sub(r"^[a-z]+://", "", str(r).strip().lower()).rstrip("/")
     s = re.sub(r"\.git$", "", s)
@@ -286,7 +287,10 @@ def _gh(args, cwd):
         if pos:
             m = PR_URL.match(pos[0])
             if m:
-                repo, pr = repo or f"{m.group(1)}/{m.group(2)}", int(m.group(3))
+                url_repo = f"{m.group(1)}/{m.group(2)}"
+                # gh takes the repo from the URL; a --repo that disagrees makes the target unknown
+                repo = url_repo if not repo or norm_repo(repo) == norm_repo(url_repo) else "$unknown"
+                pr = int(m.group(3))
             elif pos[0].lstrip("#").isdigit():
                 pr = int(pos[0].lstrip("#"))
         return [Merge("gh pr merge", repo, pr)]
@@ -297,13 +301,16 @@ def _gh(args, cwd):
             return []
         if pos[0] == "graphql":
             text = _graphql_text(rest, cwd)
-            if text is None or any(m in text for m in MUTATIONS):
+            # A query that is a variable or a command substitution cannot be read: treat it as a merge.
+            if text is None or any(m in text for m in MUTATIONS) or re.search(r"[$`]", text):
                 return [Merge("gh api graphql")]
             return []
         method = (_opt_value(rest, ["--method", "-X"]) or "").upper()
-        m = API_PATH.match(pos[0])
-        if m and method == "PUT":
-            return [Merge("gh api PUT pulls/N/merge", f"{m.group(1)}/{m.group(2)}", int(m.group(3)))]
+        tail = API_MERGE.search(pos[0])
+        if tail and method == "PUT":
+            # gh fills {owner}/{repo} and :owner/:repo from the folder's remote: only a literal path names the repo
+            m = API_PATH.match(pos[0])
+            return [Merge("gh api PUT pulls/N/merge", f"{m.group(1)}/{m.group(2)}" if m else None, int(tail.group(1)))]
     return []
 
 
@@ -357,6 +364,11 @@ def find_merges(cmd, cwd=None, depth=0):
             merges += find_merges(text, cwd, depth + 1) if kind == "shell" else scan_text(text)
         if real and _base(real[0]) == "gh":
             merges += _gh(real[1:], cwd)
+    for inner in re.findall(r"`([^`]*)`", body_less):  # backtick command substitution
+        merges += find_merges(inner, cwd, depth + 1)
+    if not any(m.form == "gh api graphql" for m in merges) and re.search(r"\bgh\b", cmd) \
+            and any(x in cmd for x in MUTATIONS):
+        merges.append(Merge("gh api graphql"))  # a merge mutation named anywhere next to gh (a variable, say)
     if UNKNOWN_CTX.search(cmd):
         for m in merges:
             m.repo = None
@@ -464,12 +476,14 @@ def check(cmd, sid, cwd=None, name_fn=my_name):
         blocking = [(d, h) for d, h in locks if blocks(h, merge) and not holder(h, sid, name)]
         if not blocking:
             continue
-        found = find_pass([d for d, _ in blocking], merge)
-        if found and found not in [(d, i) for d, i, _ in to_spend]:
-            to_spend.append((found[0], found[1], merge))
+        # Every blocking lock needs a pass written in its own project: one project's pass never opens another's lock.
+        found = [find_pass([d], merge) for d, _ in blocking]
+        if all(found) and not any(f in [(d, i) for d, i, _ in to_spend] for f in found):
+            to_spend += [(f[0], f[1], merge) for f in found]
             continue
-        d, h = blocking[0]
-        return refusal(d, h, merge, blocking[1:])
+        missing = [(d, h) for (d, h), f in zip(blocking, found) if not f]
+        d, h = missing[0]
+        return refusal(d, h, merge, [x for x in blocking if x[0] != d])
     for d, i, merge in to_spend:
         if not spend(d, i, merge, sid):
             return "orca-fleet merge hold: refused. The pass for this PR was spent by another merge a moment ago."
